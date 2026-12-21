@@ -2,7 +2,7 @@
 
 A [DFDL 1.0](docs/DFDL%20spec%20GFD.240.pdf) (OGF GFD.240) processor written in Rust. DFDL describes text and binary data formats with annotated XML Schema; a processor uses the description to parse data into an infoset and to write it back.
 
-Status: the parser and the unparser are in progress; the `dfdl` command can parse but not yet unparse. The generation of Rust parsers and serializers from a schema is planned (see [Roadmap](#roadmap)).
+Status: the parser and the unparser are in progress. The generation of Rust parsers and serializers from a schema is planned (see [Roadmap](#roadmap)).
 
 ## Usage
 
@@ -73,6 +73,44 @@ Data location: byte 13 (bit 104)
 ```
 
 Other options: `-r NAME` picks the root element, `--validate` checks facets and occurrence counts, and `dfdl parse --help` lists all of them.
+
+### Unparse an infoset
+
+`dfdl unparse` reads an XML infoset from a file or stdin and writes the data to stdout, or to the file given with `-o`. Parse a file, change a value and write it back:
+
+```sh
+./target/release/dfdl parse -s examples/points/points.dfdl.xsd examples/points/points.csv > points.xml
+sed 's|<y>-7</y>|<y>99</y>|' points.xml | ./target/release/dfdl unparse -s examples/points/points.dfdl.xsd
+```
+
+```text
+origin,0,0
+peak,12,99
+valley,-3,4
+```
+
+In the readings schema, `count` has `dfdl:outputValueCalc="{ fn:count(../reading) }"`, so the unparser computes it, and the infoset can leave it out:
+
+```sh
+printf '<ex:record xmlns:ex="urn:example:readings"><version>2</version><reading>5</reading><reading>-1</reading></ex:record>' \
+  | ./target/release/dfdl unparse -s examples/readings/readings.dfdl.xsd | od -An -tx1
+```
+
+```text
+ 02 00 02 00 05 ff ff
+```
+
+When the infoset does not match the schema, the command says which element is wrong and exits with status 1:
+
+```sh
+printf '<ex:points xmlns:ex="urn:example:points"><point><name>a</name><x>abc</x><y>1</y></point></ex:points>' \
+  | ./target/release/dfdl unparse -s examples/points/points.dfdl.xsd
+```
+
+```text
+Unparse Error: 'abc' is not a valid xs:int
+Schema context: element x Location line 24 column 15 in .../examples/points/points.dfdl.xsd
+```
 
 ### Run TDML test suites
 
