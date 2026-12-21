@@ -285,9 +285,11 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
         markup::push_frame(st, DelimKind::Terminator, l.clone(), tc);
     }
     let content_start = st.pos;
-    let r = match &e.content {
-        Content::Simple(s) => unparse_simple(st, e, s, node, tc.as_ref()),
-        Content::Complex(t) => unparse_complex(st, e, t, node),
+    let r = match &e.length {
+        Length::Prefixed { prefix, includes_prefix_length, units } => {
+            unparse_prefixed(st, e, node, tc.as_ref(), *prefix, *includes_prefix_length, *units)
+        }
+        _ => unparse_content(st, e, node, tc.as_ref()),
     };
     if terminator.is_some() && tc.is_some() {
         st.delims.pop();
@@ -311,6 +313,63 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
     st.write_fill(e.common.trailing_skip_bits, fill);
     st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
     statements::set_variables(st, &e.common.statements, cur)
+}
+
+fn unparse_content(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
+    match &e.content {
+        Content::Simple(s) => unparse_simple(st, e, s, node, tc),
+        Content::Complex(t) => unparse_complex(st, e, t, node),
+    }
+}
+
+/// The most times a length prefix and its content are written until the length is right.
+const MAX_PREFIX_TRIES: usize = 4;
+
+/// Writes a length prefix and the content after it (spec 12.3.5). The content length is not
+/// known before the content is written, so the prefix is written with a guess first, and both
+/// are written again while the guess is wrong.
+fn unparse_prefixed(
+    st: &mut PState<'_>,
+    e: &Element,
+    node: NodeId,
+    tc: Option<&TextCtx>,
+    prefix: ElementId,
+    includes: bool,
+    units: LengthUnits,
+) -> PResult<()> {
+    let what = e.common.description.as_str();
+    let start = st.pos;
+    let vars = st.vars.borrow().clone();
+    let mut guess = 0;
+    for _ in 0..MAX_PREFIX_TRIES {
+        let pe = st.schema.element(prefix);
+        let prim = pe.simple().map(|s| s.prim).unwrap_or(PrimType::Long);
+        let pn = st.infoset.add(Some(node), pe.name.clone(), Some(prim), prefix.0);
+        let v = Value::Integer(guess.into()).cast_to(prim).map_err(|m| st.ue_for(what, m))?;
+        st.infoset.node_mut(pn).value = Some(v);
+        let r = unparse_element(st, prefix, pn);
+        st.infoset.remove_last(pn);
+        r?;
+        let prefix_bits = st.pos - start;
+        let content_start = st.pos;
+        unparse_content(st, e, node, tc)?;
+        let mut bits = st.pos - content_start;
+        if includes {
+            bits += prefix_bits;
+        }
+        let n = match units {
+            LengthUnits::Bits => bits,
+            LengthUnits::Bytes => bits.div_ceil(8),
+            LengthUnits::Characters => bits / tc.and_then(|tc| tc.charset.fixed_width()).unwrap_or(8) as u64,
+        };
+        if n == guess {
+            return Ok(());
+        }
+        guess = n;
+        st.truncate_output(start);
+        *st.vars.borrow_mut() = vars.clone();
+    }
+    Err(st.ue_for(what, "The length prefix does not match the length of the content"))
 }
 
 /// A value of the type `prim` that stands in for a value that is not known yet.
