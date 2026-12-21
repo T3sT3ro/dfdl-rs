@@ -122,6 +122,8 @@ pub struct TermCommon {
     pub encoding: Option<Prop<Charset>>,
     pub encoding_error_policy: EncodingErrorPolicy,
     pub bit_order: BitOrder,
+    /// dfdl:fillByte: fills alignment, skips and unused space when unparsing.
+    pub fill_byte: u8,
     pub statements: Statements,
 }
 
