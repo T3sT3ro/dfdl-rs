@@ -107,14 +107,16 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
 }
 
 /// The most passes of one unparse. Each pass knows the lengths and values of the one before.
-const MAX_UNPARSE_PASSES: usize = 4;
+const MAX_UNPARSE_PASSES: usize = 8;
 
 /// Writes the augmented infoset. A dfdl:outputValueCalc that needs a length or value of data
 /// that comes later gets a placeholder, and the next pass writes everything again with the
-/// lengths and values of this pass.
+/// lengths and values of this pass. Values computed from placeholders can be wrong, so the
+/// passes repeat until the output no longer changes.
 fn unparse_passes(st: &mut PState<'_>, root: ElementId, node: dfdl_core::infoset::NodeId) -> state::PResult<()> {
     let vars = st.vars.borrow().clone();
     let warnings = st.warnings.len();
+    let mut previous: Option<(Vec<u8>, u64)> = None;
     for pass in 1..=MAX_UNPARSE_PASSES {
         st.out = dfdl_io::BitWriter::new();
         st.pos = 0;
@@ -125,11 +127,17 @@ fn unparse_passes(st: &mut PState<'_>, root: ElementId, node: dfdl_core::infoset
         st.provisional.clear();
         st.placeholders = pass < MAX_UNPARSE_PASSES;
         let r = features::element::unparse_element(st, root, node);
-        if st.provisional.is_empty() {
+        if !st.provisional.is_empty() {
+            previous = Some((Vec::new(), u64::MAX));
+            continue;
+        }
+        let output = (st.out.as_bytes().to_vec(), st.out.bit_len());
+        if r.is_err() || previous.as_ref().is_none_or(|p| *p == output) {
             return r;
         }
+        previous = Some(output);
     }
-    unreachable!("the last pass does not write placeholders")
+    Ok(())
 }
 
 fn bind_variables(st: &mut PState<'_>, vars: &[ExternalVariable]) -> state::PResult<()> {
