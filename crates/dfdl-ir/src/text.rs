@@ -107,22 +107,16 @@ pub fn plain_text(prop: &str, v: &str, allow_empty: bool) -> Result<String, Stri
     }
     let lit = parse_literal(v, EntityRules::DELIMITER)?;
     let mut out = String::new();
-    let mut classes = Vec::new();
     for p in &lit.parts {
         match p {
             LiteralPart::Char(c) => out.push(*c),
             LiteralPart::Byte(b) => {
                 return Err(format!("DFDL Byte Entity (%#r{b:02X};) is not allowed in {prop}"));
             }
-            LiteralPart::Nl => classes.push("%NL;"),
-            LiteralPart::Wsp => classes.push("%WSP;"),
-            LiteralPart::WspStar => classes.push("%WSP*;"),
-            LiteralPart::WspPlus => classes.push("%WSP+;"),
+            _ => {}
         }
     }
-    if lit.is_es() {
-        classes.push("%ES;");
-    }
+    let classes = lit.class_names();
     if !classes.is_empty() {
         return Err(format!("{prop} contains disallowed character class(es): {}", classes.join(", ")));
     }

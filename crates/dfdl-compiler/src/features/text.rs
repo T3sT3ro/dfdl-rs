@@ -33,8 +33,9 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
         ..Default::default()
     };
     if padding.pad || padding.trim {
-        let pc = ps.req(&format!("text{class}PadCharacter"))?;
-        padding.pad_char = Some(pad_char(ps, &pc.value)?);
+        let name = format!("text{class}PadCharacter");
+        let pc = ps.req(&name)?;
+        padding.pad_char = Some(pad_char(ps, &name, &pc.value)?);
         padding.justification = Some(ps.req_enum(&format!("text{class}Justification"), Justification::parse)?);
     }
     if padding.pad {
@@ -48,8 +49,13 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
     Ok(TextRep { padding, truncate, escape_scheme, number, boolean, calendar })
 }
 
-fn pad_char(ps: &PropSet, v: &str) -> Result<char, Diagnostic> {
-    let lit = dfdl_ir::literals::parse_literal(v.trim(), EntityRules::PLAIN).map_err(|m| ps.sde(m))?;
+/// A pad character: one character or one byte entity.
+fn pad_char(ps: &PropSet, name: &str, v: &str) -> Result<char, Diagnostic> {
+    let lit = dfdl_ir::literals::parse_literal(v.trim(), EntityRules::DELIMITER).map_err(|m| ps.sde(m))?;
+    let classes = lit.class_names();
+    if !classes.is_empty() {
+        return Err(ps.sde(format!("{name} contains disallowed character class(es): {}", classes.join(", "))));
+    }
     match lit.parts.as_slice() {
         [LiteralPart::Char(c)] => Ok(*c),
         [LiteralPart::Byte(b)] => Ok(*b as char),

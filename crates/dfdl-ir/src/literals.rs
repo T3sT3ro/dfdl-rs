@@ -33,6 +33,25 @@ impl Literal {
         self.parts.is_empty()
     }
 
+    /// The character class entities in the literal, for properties that do not allow them.
+    pub fn class_names(&self) -> Vec<&'static str> {
+        let mut names: Vec<&'static str> = self
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                LiteralPart::Nl => Some("%NL;"),
+                LiteralPart::Wsp => Some("%WSP;"),
+                LiteralPart::WspStar => Some("%WSP*;"),
+                LiteralPart::WspPlus => Some("%WSP+;"),
+                _ => None,
+            })
+            .collect();
+        if self.is_es() {
+            names.push("%ES;");
+        }
+        names
+    }
+
     /// True if the literal can match zero characters (`%ES;` or only `%WSP*;`).
     pub fn can_match_empty(&self) -> bool {
         self.parts.iter().all(|p| *p == LiteralPart::WspStar)
