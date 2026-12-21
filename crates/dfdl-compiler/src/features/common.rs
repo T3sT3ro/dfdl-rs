@@ -5,7 +5,7 @@ use crate::props::PropSet;
 use dfdl_core::props::{AlignmentUnits, BitOrder, EncodingErrorPolicy};
 use dfdl_core::{Diagnostic, PrimType};
 use dfdl_io::Charset;
-use dfdl_ir::literals::{EntityRules, parse_literal_list};
+use dfdl_ir::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_list};
 use dfdl_ir::markup::DelimList;
 use dfdl_ir::{Markup, Prop, Statements, TermCommon};
 
@@ -52,6 +52,7 @@ pub fn lower_term_common(
     };
     let encoding_error_policy =
         ps.enum_or("encodingErrorPolicy", EncodingErrorPolicy::parse, EncodingErrorPolicy::Replace)?;
+    let fill_byte = if has_rep { lower_fill_byte(ps, encoding.as_ref())? } else { 0 };
     Ok(TermCommon {
         loc: ps.loc.clone(),
         description,
@@ -62,8 +63,30 @@ pub fn lower_term_common(
         encoding,
         encoding_error_policy,
         bit_order,
+        fill_byte,
         statements,
     })
+}
+
+/// dfdl:fillByte: a byte entity, or a character whose encoding is one byte.
+fn lower_fill_byte(ps: &PropSet, encoding: Option<&Prop<Charset>>) -> Result<u8, Diagnostic> {
+    let Some(v) = ps.get("fillByte") else { return Ok(0) };
+    let lit =
+        parse_literal(v.value.trim(), EntityRules::PLAIN).map_err(|m| ps.sde(format!("Property fillByte: {m}")))?;
+    let one_byte = match lit.parts.as_slice() {
+        [LiteralPart::Byte(b)] => Some(*b),
+        [LiteralPart::Char(c)] => {
+            let charset = encoding.and_then(Prop::as_const).copied().unwrap_or(Charset::Iso8859_1);
+            let mut units = Vec::new();
+            let ok = charset.encode(*c, |u, w| units.push((u, w)));
+            match units.as_slice() {
+                [(u, 8)] if ok => Some(*u as u8),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    one_byte.ok_or_else(|| ps.sde(format!("Property fillByte must be a single byte, not '{}'", v.value.trim())))
 }
 
 /// Common properties of an element; text content needs an encoding.
