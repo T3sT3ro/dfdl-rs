@@ -535,7 +535,10 @@ fn write_text_value(
 fn too_long(st: &PState<'_>, what: &str, have: u64, room: u64, units: &str) -> crate::state::PErr {
     st.ue_for(
         what,
-        format!("The data is {have} {units} long, which is more than the specified length of {room} {units}"),
+        format!(
+            "Data too long: the data is {have} {units} long, which is more than the specified length of {room} {units}. \
+             Unable to truncate the data."
+        ),
     )
 }
 
