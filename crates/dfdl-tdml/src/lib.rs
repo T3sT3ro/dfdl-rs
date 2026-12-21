@@ -1,0 +1,204 @@
+//! A runner for TDML (Test Data Markup Language) files, the test format of Apache Daffodil.
+//!
+//! Only parser test cases run; unparser test cases are reported as skipped until the
+//! unparser exists. Expected errors match as case-insensitive substrings of the
+//! diagnostics, as in Daffodil.
+
+pub mod compare;
+pub mod document;
+pub mod suite;
+
+use dfdl::{CompileOptions, Diagnostic, FileResolver, ParseOptions, Processor, SchemaResolver, ValidationMode};
+use dfdl_core::xml::XmlDocument;
+use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use suite::{Config, Suite, TestCase, TestKind};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Status {
+    Pass,
+    Fail,
+    Skip,
+}
+
+#[derive(Clone, Debug)]
+pub struct TestResult {
+    pub name: String,
+    pub status: Status,
+    /// Why the test failed or was skipped.
+    pub message: String,
+}
+
+pub struct Runner {
+    resolver: FileResolver,
+}
+
+type Compiled = Result<Arc<Processor>, Vec<Diagnostic>>;
+
+/// Compiled schemas by model, root and configuration.
+type Cache = HashMap<(Option<String>, Option<String>, Option<String>), Compiled>;
+
+impl Runner {
+    /// `resource_roots` are the directories that absolute and classpath-like schema
+    /// locations resolve against.
+    pub fn new(resource_roots: Vec<PathBuf>) -> Self {
+        Runner { resolver: FileResolver::new(resource_roots) }
+    }
+
+    /// Runs the test cases of a suite whose names `filter` accepts.
+    pub fn run(&self, suite: &Suite, filter: &dyn Fn(&str) -> bool) -> Vec<TestResult> {
+        let mut cache = Cache::new();
+        let mut out = Vec::new();
+        for t in suite.tests.iter().filter(|t| filter(&t.name)) {
+            let r = catch_unwind(AssertUnwindSafe(|| self.run_test(suite, t, &mut cache)));
+            let (status, message) = match r {
+                Ok(r) => r,
+                Err(p) => {
+                    let m =
+                        p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()));
+                    (Status::Fail, format!("panic: {}", m.unwrap_or_default()))
+                }
+            };
+            out.push(TestResult { name: t.name.clone(), status, message });
+        }
+        out
+    }
+
+    fn config(&self, suite: &Suite, t: &TestCase) -> Result<Config, String> {
+        let Some(name) = &t.config else { return Ok(Config::default()) };
+        if let Some(c) = suite.configs.get(name) {
+            return Ok(c.clone());
+        }
+        let base = suite.path.to_string_lossy();
+        let path = self.resolver.locate(name, Some(&base)).ok_or_else(|| format!("Config '{name}' was not found"))?;
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let doc = roxmltree::Document::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(suite::read_config(doc.root_element()))
+    }
+
+    fn compile(&self, suite: &Suite, t: &TestCase, config: &Config) -> Result<Compiled, String> {
+        let model = t
+            .model
+            .as_deref()
+            .or_else(|| (suite.schemas.len() == 1).then(|| suite.schemas.keys().next().unwrap().as_str()));
+        let model = model.ok_or("The test case has no model")?;
+        let doc: Arc<XmlDocument> = match suite.schemas.get(model) {
+            Some(s) => Arc::new(dfdl_xml::read_document(&s.text, &s.uri)?),
+            None => {
+                let base = suite.path.to_string_lossy();
+                self.resolver.resolve(model, Some(&base))?
+            }
+        };
+        let mut opts = CompileOptions { root: t.root.clone().map(|r| (t.root_ns.clone(), r)), ..Default::default() };
+        if let Some(p) = config.unqualified_path_step_policy {
+            opts.unqualified_path_step_policy = p;
+        }
+        Ok(Processor::compile(&self.resolver, doc, opts).map(Arc::new).map_err(|d| d.0))
+    }
+
+    fn run_test(&self, suite: &Suite, t: &TestCase, cache: &mut Cache) -> (Status, String) {
+        if t.kind == TestKind::Unparser {
+            return (Status::Skip, "unparser test cases are not supported yet".into());
+        }
+        if !t.implementations.iter().any(|i| i == "daffodil") {
+            return (Status::Skip, "the test case is not for Daffodil".into());
+        }
+        let config = match self.config(suite, t) {
+            Ok(c) => c,
+            Err(m) => return (Status::Fail, m),
+        };
+        let key = (t.model.clone(), t.root.clone(), t.config.clone());
+        if !cache.contains_key(&key) {
+            match self.compile(suite, t, &config) {
+                Ok(c) => {
+                    cache.insert(key.clone(), c);
+                }
+                Err(m) => return (Status::Fail, format!("cannot load the schema: {m}")),
+            }
+        }
+        let processor = match &cache[&key] {
+            Ok(p) => p.clone(),
+            Err(diags) => return expect_errors(t, diags, "schema compilation failed"),
+        };
+        let dir = suite.path.parent().unwrap_or(Path::new("."));
+        let data = match t.document.as_deref().map(|p| document::build(p, dir)) {
+            Some(Ok(d)) => d,
+            Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
+            None => return (Status::Fail, "the test case has no document".into()),
+        };
+        let validation = match t.validation.as_str() {
+            "on" => ValidationMode::Full,
+            "limited" => ValidationMode::Limited,
+            _ => ValidationMode::Off,
+        };
+        let variables = config
+            .variables
+            .iter()
+            .map(|(ns, local, value)| dfdl_runtime::ExternalVariable {
+                ns: ns.clone(),
+                local: local.clone(),
+                value: value.clone(),
+            })
+            .collect();
+        let opts = ParseOptions { validation, variables };
+        let out = processor.parse_bits(&data.bytes, data.bit_len, &opts);
+        let mut diags: Vec<Diagnostic> = processor.warnings().to_vec();
+        diags.extend(out.diagnostics.iter().cloned());
+        if let Some(e) = &out.error {
+            diags.push(e.clone());
+            return expect_errors(t, &diags, "parse failed");
+        }
+        if out.bits_consumed < data.bit_len {
+            let left = data.bit_len - out.bits_consumed;
+            diags.push(Diagnostic::parse_error(format!(
+                "Left over data. Consumed {} bit(s) with at least {left} bit(s) remaining.",
+                out.bits_consumed
+            )));
+            return expect_errors(t, &diags, "parse left data over");
+        }
+        if !t.errors.is_empty() {
+            return (Status::Fail, format!("expected errors {:?}, but the parse succeeded", t.errors));
+        }
+        if !t.validation_errors.is_empty() {
+            let r = match_strings(&t.validation_errors, &diags);
+            if let Err(m) = r {
+                return (Status::Fail, format!("validation errors do not match: {m}"));
+            }
+        }
+        match &t.infoset {
+            Some(Ok(e)) => match compare::compare(&out.infoset, e) {
+                Ok(()) => (Status::Pass, String::new()),
+                Err(m) => (Status::Fail, m),
+            },
+            Some(Err(m)) => (Status::Fail, format!("bad expected infoset: {m}")),
+            None => (Status::Pass, String::new()),
+        }
+    }
+}
+
+/// Checks that each expected string occurs in some diagnostic, ignoring case.
+fn match_strings(expected: &[String], diags: &[Diagnostic]) -> Result<(), String> {
+    let all: Vec<String> = diags.iter().map(|d| d.to_string().to_lowercase()).collect();
+    for e in expected {
+        let e = e.trim().to_lowercase();
+        if !all.iter().any(|d| d.contains(&e)) {
+            return Err(format!("'{e}' not found in: {}", all.join(" | ")));
+        }
+    }
+    Ok(())
+}
+
+fn expect_errors(t: &TestCase, diags: &[Diagnostic], what: &str) -> (Status, String) {
+    let errors: Vec<&Diagnostic> = diags.iter().filter(|d| d.kind.is_error()).collect();
+    if t.errors.is_empty() {
+        let msg = errors.first().map(|d| d.to_string()).unwrap_or_default();
+        return (Status::Fail, format!("{what}: {msg}"));
+    }
+    let errs: Vec<Diagnostic> = errors.into_iter().cloned().collect();
+    match match_strings(&t.errors, &errs) {
+        Ok(()) => (Status::Pass, String::new()),
+        Err(m) => (Status::Fail, format!("wrong error: {m}")),
+    }
+}
