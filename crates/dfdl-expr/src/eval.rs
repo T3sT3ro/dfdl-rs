@@ -155,11 +155,12 @@ impl<'c, C: Context> Evaluator<'c, C> {
                             NodeTest::AnyNode => step.to_string(),
                         };
                         ExprError::runtime_sde(format!(
-                            "Value {idx} is out of range for the '{name}' array with length {len} (in the path '{p}')"
+                            "Expression Evaluation Error: Value {idx} is out of range for the '{name}' array \
+                             with length {len} (in the path '{p}')"
                         ))
                     }
                     _ => ExprError::dynamic(format!(
-                        "The path '{p}' matched no element: nothing matched the step '{step}'"
+                        "Expression Evaluation Error: Child element {step} does not exist (in the path '{p}')"
                     )),
                 });
             }
