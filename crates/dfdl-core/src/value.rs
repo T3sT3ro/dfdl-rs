@@ -271,6 +271,14 @@ impl Calendar {
         Ok(())
     }
 
+    /// Nanoseconds since 1970-01-01T00:00:00Z. A value without a time zone counts as UTC.
+    pub fn unix_nanos(&self) -> i128 {
+        let days = days_from_civil(self.year, self.month as u32, self.day as u32);
+        let secs = days * 86_400 + self.hour as i64 * 3600 + self.minute as i64 * 60 + self.second as i64
+            - self.tz_minutes.unwrap_or(0) as i64 * 60;
+        secs as i128 * 1_000_000_000 + self.nanos as i128
+    }
+
     /// Adds a number of seconds and nanoseconds; the time zone stays the same.
     pub fn plus_seconds(&self, secs: i64, nanos: u32) -> Calendar {
         let days = days_from_civil(self.year, self.month as u32, self.day as u32);
