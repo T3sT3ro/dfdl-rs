@@ -25,6 +25,13 @@ pub struct ExprCtx<'s, 'a> {
 }
 
 impl ExprCtx<'_, '_> {
+    /// An error for a value that is not known yet. Unparsing counts these, because a later
+    /// pass may know the value.
+    fn not_yet(&self, msg: String) -> ExprError {
+        self.st.pending.set(self.st.pending.get() + 1);
+        ExprError::dynamic(msg)
+    }
+
     fn real(&self, n: NodeRef) -> Result<NodeId, ExprError> {
         match n {
             NodeRef::Real(id) => Ok(id),
@@ -76,7 +83,10 @@ impl Context for ExprCtx<'_, '_> {
         if node.prim.is_none() {
             return Err(ExprError::dynamic(format!("Element {} is complex and has no value", node.name)));
         }
-        node.value.clone().ok_or_else(|| ExprError::dynamic(format!("Element {} does not have a value yet", node.name)))
+        if self.st.provisional.contains(&id) {
+            return Err(self.not_yet(format!("Element {} does not have a value yet", node.name)));
+        }
+        node.value.clone().ok_or_else(|| self.not_yet(format!("Element {} does not have a value yet", node.name)))
     }
 
     fn nilled(&self, n: NodeRef) -> Option<bool> {
@@ -101,14 +111,14 @@ impl Context for ExprCtx<'_, '_> {
     fn value_length(&self, n: NodeRef, units: LengthUnits) -> Result<u64, ExprError> {
         let id = self.real(n)?;
         let node = self.st.infoset.node(id);
-        let (s, e) = node.content_range.ok_or_else(|| ExprError::dynamic("The value length is not known yet"))?;
+        let (s, e) = node.content_range.ok_or_else(|| self.not_yet("The value length is not known yet".into()))?;
         length_in(units, e - s, node.value.as_ref())
     }
 
     fn content_length(&self, n: NodeRef, units: LengthUnits) -> Result<u64, ExprError> {
         let id = self.real(n)?;
         let node = self.st.infoset.node(id);
-        let (s, e) = node.content_range.ok_or_else(|| ExprError::dynamic("The content length is not known yet"))?;
+        let (s, e) = node.content_range.ok_or_else(|| self.not_yet("The content length is not known yet".into()))?;
         length_in(units, e - s, node.value.as_ref())
     }
 

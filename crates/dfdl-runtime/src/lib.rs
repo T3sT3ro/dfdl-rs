@@ -97,13 +97,39 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
     st.limit = u64::MAX;
     let r = bind_variables(&mut st, &opts.variables)
         .and_then(|()| features::augment::build(&mut st, root, input))
-        .and_then(|node| features::element::unparse_element(&mut st, root, node));
+        .and_then(|node| unparse_passes(&mut st, root, node));
     let error = match r {
         Ok(()) => None,
         Err(PErr::Parse(d)) | Err(PErr::Sde(d)) => Some(d),
     };
     let out = std::mem::take(&mut st.out);
     UnparseOutcome { bit_len: out.bit_len(), data: out.into_bytes(), diagnostics: st.warnings, error }
+}
+
+/// The most passes of one unparse. Each pass knows the lengths and values of the one before.
+const MAX_UNPARSE_PASSES: usize = 4;
+
+/// Writes the augmented infoset. A dfdl:outputValueCalc that needs a length or value of data
+/// that comes later gets a placeholder, and the next pass writes everything again with the
+/// lengths and values of this pass.
+fn unparse_passes(st: &mut PState<'_>, root: ElementId, node: dfdl_core::infoset::NodeId) -> state::PResult<()> {
+    let vars = st.vars.borrow().clone();
+    let warnings = st.warnings.len();
+    for pass in 1..=MAX_UNPARSE_PASSES {
+        st.out = dfdl_io::BitWriter::new();
+        st.pos = 0;
+        st.bit_order = dfdl_io::BitOrder::MostSignificantBitFirst;
+        *st.vars.borrow_mut() = vars.clone();
+        st.warnings.truncate(warnings);
+        st.occurs_index.clear();
+        st.provisional.clear();
+        st.placeholders = pass < MAX_UNPARSE_PASSES;
+        let r = features::element::unparse_element(st, root, node);
+        if st.provisional.is_empty() {
+            return r;
+        }
+    }
+    unreachable!("the last pass does not write placeholders")
 }
 
 fn bind_variables(st: &mut PState<'_>, vars: &[ExternalVariable]) -> state::PResult<()> {
