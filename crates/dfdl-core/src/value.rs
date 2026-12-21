@@ -636,7 +636,7 @@ pub fn check_integer_range(ty: PrimType, i: &BigInt) -> Result<(), String> {
     if let Some((lo, hi)) = ty.integer_range()
         && (i < &lo || hi.as_ref().is_some_and(|h| i > h))
     {
-        return Err(format!("Value {i} is out of range for type {ty}"));
+        return Err(format!("Value {i} is not a valid {ty}: it is out of range for type {ty}"));
     }
     Ok(())
 }
