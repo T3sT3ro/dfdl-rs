@@ -216,7 +216,9 @@ pub fn optional_item(
         Err(PErr::Parse(_)) if !pou.resolved => {
             st.reset(&m);
             match sep.as_ref() {
-                Some(s) if item.can_be_empty && s.positional() && s.empty_item(st, item)? => Optional::Empty,
+                Some(s) if item.can_be_empty && (s.positional() || !item.array) && s.empty_item(st, item)? => {
+                    Optional::Empty
+                }
                 _ => Optional::Absent,
             }
         }
