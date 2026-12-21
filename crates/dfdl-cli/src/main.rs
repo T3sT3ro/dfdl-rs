@@ -1,7 +1,7 @@
-//! The `dfdl` command: parse data with a DFDL schema, or run TDML test suites.
+//! The `dfdl` command: parse and unparse data with a DFDL schema, or run TDML test suites.
 
 use clap::{Args, Parser, Subcommand};
-use dfdl::{Options, ParseOptions, Processor, ValidationMode};
+use dfdl::{Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
 use dfdl_tdml::suite::Suite;
 use dfdl_tdml::{Runner, Status, TestResult};
 use std::io::{Read, Write};
@@ -12,7 +12,7 @@ use std::sync::Mutex;
 const DEFAULT_RESOURCES_DIR: &str = "conformance/daffodil/resources";
 
 #[derive(Parser)]
-#[command(name = "dfdl", about = "Parse data with a DFDL schema, or run TDML test suites.")]
+#[command(name = "dfdl", about = "Parse and unparse data with a DFDL schema, or run TDML test suites.")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -22,23 +22,31 @@ struct Cli {
 enum Command {
     /// Parse input data using a DFDL schema and print the infoset as XML.
     Parse(ParseArgs),
+    /// Write data from an XML infoset using a DFDL schema.
+    Unparse(UnparseArgs),
     /// Run TDML test suites.
     Test(TestArgs),
 }
 
 #[derive(Args)]
-struct ParseArgs {
+struct SchemaArgs {
     /// The DFDL schema
     #[arg(short = 's', long = "schema", value_name = "FILE")]
     schema: PathBuf,
 
-    /// The root element (default: the first global element)
-    #[arg(short = 'r', long = "root", value_name = "NAME")]
-    root: Option<String>,
-
     /// A directory that schema locations resolve against
     #[arg(short = 'I', long = "resources", value_name = "DIR")]
     resources: Vec<PathBuf>,
+}
+
+#[derive(Args)]
+struct ParseArgs {
+    #[command(flatten)]
+    schema: SchemaArgs,
+
+    /// The root element (default: the first global element)
+    #[arg(short = 'r', long = "root", value_name = "NAME")]
+    root: Option<String>,
 
     /// Check facets and occurrence bounds after parsing
     #[arg(long)]
@@ -46,6 +54,23 @@ struct ParseArgs {
 
     /// Data file to parse (reads from stdin if omitted)
     data_file: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct UnparseArgs {
+    #[command(flatten)]
+    schema: SchemaArgs,
+
+    /// The root element (default: the root element of the infoset)
+    #[arg(short = 'r', long = "root", value_name = "NAME")]
+    root: Option<String>,
+
+    /// Write the data to this file (default: stdout)
+    #[arg(short = 'o', long = "output", value_name = "FILE")]
+    output: Option<PathBuf>,
+
+    /// XML infoset to unparse (reads from stdin if omitted)
+    infoset_file: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -85,6 +110,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let res = match cli.command {
         Command::Parse(args) => parse(args),
+        Command::Unparse(args) => unparse(args),
         Command::Test(args) => test(args),
     };
     match res {
@@ -96,31 +122,42 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse(args: ParseArgs) -> Result<ExitCode, String> {
-    let resources = resolve_resources(args.resources);
-    let mut opts = Options { resource_roots: resources, ..Default::default() };
-    opts.compile.root = args.root.map(|r| (None, r));
+/// Compiles the schema. Prints the diagnostics and returns `None` if it has errors.
+fn compile(args: SchemaArgs, root: Option<(Option<String>, String)>) -> Result<Option<Processor>, String> {
+    let mut opts = Options { resource_roots: resolve_resources(args.resources), ..Default::default() };
+    opts.compile.root = root;
     std::fs::metadata(&args.schema).map_err(|e| format!("{}: {e}", args.schema.display()))?;
-    let p = match Processor::compile_file(&args.schema, &opts) {
-        Ok(p) => p,
+    match Processor::compile_file(&args.schema, &opts) {
+        Ok(p) => {
+            for w in p.warnings() {
+                eprintln!("{w}");
+            }
+            Ok(Some(p))
+        }
         Err(diags) => {
             for d in &diags.0 {
                 eprintln!("{d}");
             }
-            return Ok(ExitCode::FAILURE);
+            Ok(None)
         }
-    };
-    for w in p.warnings() {
-        eprintln!("{w}");
     }
-    let data = match args.data_file {
-        Some(f) => std::fs::read(&f).map_err(|e| format!("{}: {e}", f.display()))?,
+}
+
+/// Reads a file, or stdin without one.
+fn read_input(file: Option<&Path>) -> Result<Vec<u8>, String> {
+    match file {
+        Some(f) => std::fs::read(f).map_err(|e| format!("{}: {e}", f.display())),
         None => {
             let mut v = Vec::new();
-            std::io::stdin().read_to_end(&mut v).map_err(|e| e.to_string())?;
-            v
+            std::io::stdin().read_to_end(&mut v).map_err(|e| format!("stdin: {e}"))?;
+            Ok(v)
         }
-    };
+    }
+}
+
+fn parse(args: ParseArgs) -> Result<ExitCode, String> {
+    let Some(p) = compile(args.schema, args.root.map(|r| (None, r)))? else { return Ok(ExitCode::FAILURE) };
+    let data = read_input(args.data_file.as_deref())?;
     let validation = if args.validate { ValidationMode::Limited } else { ValidationMode::Off };
     let out = p.parse(&data, &ParseOptions { validation, ..Default::default() });
     for d in &out.diagnostics {
@@ -135,6 +172,41 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
     if left > 0 {
         eprintln!("{}", left_over(&data, out.bits_consumed));
         return Ok(ExitCode::FAILURE);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
+    let source = args.infoset_file.as_ref().map_or("stdin".to_string(), |f| f.display().to_string());
+    let bytes = read_input(args.infoset_file.as_deref())?;
+    let text = String::from_utf8(bytes).map_err(|e| format!("{source}: the infoset is not UTF-8: {e}"))?;
+    let input = dfdl::from_xml(&text).map_err(|e| format!("{source}: {e}"))?;
+    let root = match args.root {
+        Some(r) => (None, r),
+        None => (Some(input.name.ns.clone()), input.name.local.clone()),
+    };
+    let Some(p) = compile(args.schema, Some(root))? else { return Ok(ExitCode::FAILURE) };
+    let out = p.unparse(&input, &UnparseOptions::default());
+    for d in &out.diagnostics {
+        eprintln!("{d}");
+    }
+    if let Some(e) = &out.error {
+        eprintln!("{e}");
+        return Ok(ExitCode::FAILURE);
+    }
+    match &args.output {
+        Some(f) => std::fs::write(f, &out.data).map_err(|e| format!("{}: {e}", f.display()))?,
+        None => {
+            let mut o = std::io::stdout().lock();
+            o.write_all(&out.data).and_then(|()| o.flush()).map_err(|e| format!("stdout: {e}"))?;
+        }
+    }
+    if !out.bit_len.is_multiple_of(8) {
+        eprintln!(
+            "The data is {} bits long, so the last {} bits of the last byte are not used",
+            out.bit_len,
+            8 - out.bit_len % 8
+        );
     }
     Ok(ExitCode::SUCCESS)
 }
