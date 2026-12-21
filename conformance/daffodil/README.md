@@ -1,0 +1,10 @@
+# Apache Daffodil test suite
+
+TDML test suites and base schemas from [Apache Daffodil](https://github.com/apache/daffodil) `v4.3.1` (commit `020ada67`), Apache License 2.0 (see `LICENSE` and `NOTICE`).
+
+`resources/` merges two Daffodil resource roots, so that absolute schema locations such as `/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd` resolve against it:
+
+- `daffodil-test/src/test/resources/`
+- `daffodil-core/src/main/resources/org/apache/daffodil/xsd/`
+
+The files are unmodified. To update them, run `scripts/fetch-daffodil-tests.sh <tag>`.
