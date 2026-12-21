@@ -159,8 +159,11 @@ impl<'c, C: Context> Evaluator<'c, C> {
                              with length {len} (in the path '{p}')"
                         ))
                     }
-                    _ => ExprError::dynamic(format!(
-                        "Expression Evaluation Error: Child element {step} does not exist (in the path '{p}')"
+                    // Spec appendix B: a path to an element that does not exist is a schema
+                    // definition error; fn:exists and fn:empty test for existence instead.
+                    _ => ExprError::runtime_sde(format!(
+                        "Expression Evaluation Error: Child element {} does not exist (in the path '{p}')",
+                        step.message_name()
                     )),
                 });
             }

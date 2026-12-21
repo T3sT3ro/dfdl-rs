@@ -233,13 +233,14 @@ fn paths() {
 
 #[test]
 fn path_errors() {
+    // A path to an element that does not exist is a schema definition error (appendix B).
     let e = err("../ex:missing");
-    assert_eq!(e.kind, ExprErrorKind::Dynamic);
+    assert_eq!(e.kind, ExprErrorKind::RuntimeSde);
     assert!(e.message.contains("../ex:missing"), "{}", e.message);
     let e = err("xs:int(../../ex:hdr/ex:nope) + 1");
     assert!(e.message.contains("../../ex:hdr/ex:nope"), "{}", e.message);
     let e = err("/ex:other/ex:a");
-    assert_eq!(e.kind, ExprErrorKind::Dynamic);
+    assert_eq!(e.kind, ExprErrorKind::RuntimeSde);
     for (text, idx) in [("../ex:arr[4]", "4"), ("../ex:arr[0]", "0"), ("../ex:arr[-1]", "-1")] {
         let e = err(text);
         assert_eq!(e.kind, ExprErrorKind::RuntimeSde, "{text}");
