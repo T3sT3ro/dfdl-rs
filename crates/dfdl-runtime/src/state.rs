@@ -222,7 +222,11 @@ impl<'a> PState<'a> {
     }
 
     /// Writes `bits` bits of the fill byte (unparsing).
-    pub fn write_fill(&mut self, bits: u64, fill: u8) {
+    pub fn write_fill(&mut self, bits: u64, fill: Option<u8>, what: &str) -> PResult<()> {
+        if bits == 0 {
+            return Ok(());
+        }
+        let fill = fill.ok_or_else(|| self.sde(what, "Property fillByte is not defined."))?;
         let mut left = bits;
         while left > 0 {
             let n = left.min(8) as u32;
@@ -230,13 +234,15 @@ impl<'a> PState<'a> {
             left -= n as u64;
         }
         self.pos = self.out.bit_len();
+        Ok(())
     }
 
     /// Writes fill up to the next multiple of `bits` (unparsing).
-    pub fn write_align(&mut self, bits: u64, fill: u8) {
+    pub fn write_align(&mut self, bits: u64, fill: Option<u8>, what: &str) -> PResult<()> {
         if bits > 1 && !self.pos.is_multiple_of(bits) {
-            self.write_fill(bits - self.pos % bits, fill);
+            return self.write_fill(bits - self.pos % bits, fill, what);
         }
+        Ok(())
     }
 
     /// Evaluates with `f`, and tells whether a failure came from a value that a later
