@@ -1,14 +1,15 @@
 //! A runner for TDML (Test Data Markup Language) files, the test format of Apache Daffodil.
 //!
-//! Only parser test cases run; unparser test cases are reported as skipped until the
-//! unparser exists. Expected errors match as case-insensitive substrings of the
-//! diagnostics, as in Daffodil.
+//! Parser and unparser test cases run; round trips are not checked yet. Expected errors
+//! match as case-insensitive substrings of the diagnostics, as in Daffodil.
 
 pub mod compare;
 pub mod document;
 pub mod suite;
 
-use dfdl::{CompileOptions, Diagnostic, FileResolver, ParseOptions, Processor, SchemaResolver, ValidationMode};
+use dfdl::{
+    CompileOptions, Diagnostic, FileResolver, ParseOptions, Processor, SchemaResolver, UnparseOptions, ValidationMode,
+};
 use dfdl_core::xml::XmlDocument;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -100,9 +101,6 @@ impl Runner {
     }
 
     fn run_test(&self, suite: &Suite, t: &TestCase, cache: &mut Cache) -> (Status, String) {
-        if t.kind == TestKind::Unparser {
-            return (Status::Skip, "unparser test cases are not supported yet".into());
-        }
         if !t.implementations.iter().any(|i| i == "daffodil") {
             return (Status::Skip, "the test case is not for Daffodil".into());
         }
@@ -124,6 +122,18 @@ impl Runner {
             Err(diags) => return expect_errors(t, diags, "schema compilation failed"),
         };
         let dir = suite.path.parent().unwrap_or(Path::new("."));
+        let variables: Vec<dfdl_runtime::ExternalVariable> = config
+            .variables
+            .iter()
+            .map(|(ns, local, value)| dfdl_runtime::ExternalVariable {
+                ns: ns.clone(),
+                local: local.clone(),
+                value: value.clone(),
+            })
+            .collect();
+        if t.kind == TestKind::Unparser {
+            return unparse_test(t, &processor, variables, dir);
+        }
         let data = match t.document.as_deref().map(|p| document::build(p, dir)) {
             Some(Ok(d)) => d,
             Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
@@ -134,15 +144,6 @@ impl Runner {
             "limited" => ValidationMode::Limited,
             _ => ValidationMode::Off,
         };
-        let variables = config
-            .variables
-            .iter()
-            .map(|(ns, local, value)| dfdl_runtime::ExternalVariable {
-                ns: ns.clone(),
-                local: local.clone(),
-                value: value.clone(),
-            })
-            .collect();
         let opts = ParseOptions { validation, variables };
         let out = processor.parse_bits(&data.bytes, data.bit_len, &opts);
         let mut diags: Vec<Diagnostic> = processor.warnings().to_vec();
@@ -177,6 +178,57 @@ impl Runner {
             None => (Status::Pass, String::new()),
         }
     }
+}
+
+/// Unparses the infoset of an unparser test case and compares the data with its document.
+fn unparse_test(
+    t: &TestCase,
+    processor: &Processor,
+    variables: Vec<dfdl_runtime::ExternalVariable>,
+    dir: &Path,
+) -> (Status, String) {
+    let input = match &t.infoset {
+        Some(Ok(e)) => e.to_input(),
+        Some(Err(m)) => return (Status::Fail, format!("bad infoset: {m}")),
+        None => return (Status::Fail, "the test case has no infoset".into()),
+    };
+    let out = processor.unparse(&input, &UnparseOptions { variables });
+    let mut diags: Vec<Diagnostic> = processor.warnings().to_vec();
+    diags.extend(out.diagnostics.iter().cloned());
+    if let Some(e) = &out.error {
+        diags.push(e.clone());
+        return expect_errors(t, &diags, "unparse failed");
+    }
+    if !t.errors.is_empty() {
+        return (Status::Fail, format!("expected errors {:?}, but the unparse succeeded", t.errors));
+    }
+    let expected = match t.document.as_deref().map(|p| document::build(p, dir)) {
+        Some(Ok(d)) => d,
+        Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
+        None => return (Status::Fail, "the test case has no document".into()),
+    };
+    if out.bit_len != expected.bit_len || out.data != expected.bytes {
+        return (
+            Status::Fail,
+            format!(
+                "data differs: expected {} bits {}, got {} bits {}",
+                expected.bit_len,
+                hex(&expected.bytes),
+                out.bit_len,
+                hex(&out.data)
+            ),
+        );
+    }
+    (Status::Pass, String::new())
+}
+
+/// The first bytes of data in hexadecimal, for messages.
+fn hex(data: &[u8]) -> String {
+    let mut s: String = data.iter().take(64).map(|b| format!("{b:02X}")).collect();
+    if data.len() > 64 {
+        s.push_str("...");
+    }
+    s
 }
 
 /// Checks that each expected string occurs in some diagnostic, ignoring case.
