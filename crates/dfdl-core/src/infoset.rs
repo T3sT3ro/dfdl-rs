@@ -38,8 +38,8 @@ pub struct Node {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct InputElement {
     pub name: QName,
-    /// The element is nil (`xsi:nil="true"` in XML).
-    pub nil: bool,
+    /// The value of the element's `xsi:nil` attribute, if it has one.
+    pub nil: Option<String>,
     /// The text of a simple element.
     pub text: String,
     pub children: Vec<InputElement>,

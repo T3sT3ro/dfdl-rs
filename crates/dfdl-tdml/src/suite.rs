@@ -58,6 +58,8 @@ pub struct ENode {
     pub ns: String,
     pub local: String,
     pub nil: bool,
+    /// The value of the `xsi:nil` attribute, if any.
+    pub nil_attr: Option<String>,
     pub text: String,
     pub children: Vec<ENode>,
 }
@@ -67,7 +69,7 @@ impl ENode {
     pub fn to_input(&self) -> InputElement {
         InputElement {
             name: QName::new(self.ns.clone(), self.local.clone()),
-            nil: self.nil,
+            nil: self.nil_attr.clone(),
             text: self.text.clone(),
             children: self.children.iter().map(ENode::to_input).collect(),
         }
@@ -333,16 +335,17 @@ fn expected_infoset(d: Node<'_, '_>, tdml_path: &Path) -> Result<ENode, String> 
 }
 
 fn enode(n: Node<'_, '_>) -> ENode {
-    let nil = n.attributes().any(|a| {
-        a.namespace() == Some("http://www.w3.org/2001/XMLSchema-instance")
-            && a.name() == "nil"
-            && a.value().trim() == "true"
-    });
+    let nil_attr = n
+        .attributes()
+        .find(|a| a.namespace() == Some("http://www.w3.org/2001/XMLSchema-instance") && a.name() == "nil")
+        .map(|a| a.value().to_string());
+    let nil = nil_attr.as_deref().is_some_and(|v| matches!(v.trim(), "true" | "1"));
     let children: Vec<ENode> = n.children().filter(|c| c.is_element()).map(enode).collect();
     ENode {
         ns: n.tag_name().namespace().unwrap_or("").to_string(),
         local: n.tag_name().name().to_string(),
         nil,
+        nil_attr,
         text: if children.is_empty() { text_of(n) } else { String::new() },
         children,
     }
