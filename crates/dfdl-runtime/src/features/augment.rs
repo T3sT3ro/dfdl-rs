@@ -10,6 +10,7 @@ use dfdl_ir::{Choice, Content, ElementId, Schema, Term};
 
 /// Builds the augmented infoset for the root element `root`.
 pub fn build(st: &mut PState<'_>, root: ElementId, input: &InputElement) -> PResult<NodeId> {
+    check_hidden(st, root)?;
     let e = st.schema.element(root);
     if !matches(st.schema, root, input) {
         return Err(st.ue_for(
@@ -190,6 +191,59 @@ fn occurrences(
         }
     }
     Ok(())
+}
+
+/// True if a simple element gets a value without the infoset: from a default or from
+/// dfdl:outputValueCalc. Complex elements depend on their children.
+fn defaultable(e: &dfdl_ir::Element) -> bool {
+    e.default.is_some() || e.output_value_calc.is_some() || e.input_value_calc.is_some() || e.simple().is_none()
+}
+
+/// Checks that hidden groups can be unparsed: their required elements need a default value
+/// or dfdl:outputValueCalc (spec 14.5). Of a hidden choice, only the first branch is
+/// unparsed (spec 15.1.4).
+pub fn check_hidden(st: &PState<'_>, root: ElementId) -> PResult<()> {
+    check_hidden_element(st, root, false)
+}
+
+fn check_hidden_element(st: &PState<'_>, id: ElementId, in_choice: bool) -> PResult<()> {
+    let e = st.schema.element(id);
+    if e.hidden && e.occurs.min > 0 && !defaultable(e) {
+        let what = if in_choice { "hidden choice" } else { "hidden group" };
+        return Err(st.sde(
+            &e.common.description,
+            format!(
+                "Element(s) of {what} must define dfdl:outputValueCalc or a default value, or be optional: \
+                 the required element {} is not defaultable",
+                e.name.expanded()
+            ),
+        ));
+    }
+    match &e.content {
+        Content::Complex(t) => check_hidden_term(st, t, in_choice),
+        Content::Simple(_) => Ok(()),
+    }
+}
+
+fn check_hidden_term(st: &PState<'_>, t: &Term, in_choice: bool) -> PResult<()> {
+    match t {
+        Term::Element(id) => check_hidden_element(st, *id, in_choice),
+        Term::Sequence(s) => s.children.iter().try_for_each(|c| check_hidden_term(st, c, in_choice)),
+        Term::Choice(c) if term_is_hidden(st.schema, t) => match c.branches.first() {
+            Some(b) => check_hidden_term(st, b, true),
+            None => Ok(()),
+        },
+        Term::Choice(c) => c.branches.iter().try_for_each(|b| check_hidden_term(st, b, in_choice)),
+    }
+}
+
+/// True if the first element in a term is hidden.
+fn term_is_hidden(schema: &Schema, t: &Term) -> bool {
+    match t {
+        Term::Element(id) => schema.element(*id).hidden,
+        Term::Sequence(s) => s.children.first().is_some_and(|c| term_is_hidden(schema, c)),
+        Term::Choice(c) => c.branches.first().is_some_and(|b| term_is_hidden(schema, b)),
+    }
 }
 
 /// Selects the branch whose first element is the next input element, or else the first
