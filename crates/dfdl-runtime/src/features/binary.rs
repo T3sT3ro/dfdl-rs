@@ -278,3 +278,105 @@ fn parse_calendar(
         }
     }
 }
+
+/// Writes a non-negative number in `bits` bits (unparsing).
+fn write_big_unsigned(st: &mut PState<'_>, v: &BigInt, bits: u64, bo: ByteOrder) {
+    let bit_order = st.bit_order;
+    if bits <= 64 {
+        let x: u64 = v.try_into().unwrap_or(0);
+        st.out.write_unsigned(x, bits as u32, io_byte_order(bo), bit_order);
+    } else {
+        let mut le = v.to_bytes_le().1;
+        le.resize(bits.div_ceil(8) as usize, 0);
+        if bo == ByteOrder::BigEndian {
+            le.reverse();
+        }
+        st.out.write_bytes(&le, bit_order);
+    }
+    st.pos = st.out.bit_len();
+}
+
+/// Writes a simple value with binary representation (unparsing), the inverse of [`parse`].
+/// `bits` is the length of the content region, if it is known.
+pub fn unparse(
+    st: &mut PState<'_>,
+    s: &SimpleType,
+    v: &Value,
+    bits: Option<u64>,
+    node: NodeRef,
+    fill: u8,
+    what: &str,
+) -> PResult<()> {
+    let b = s.binary.as_ref().expect("binary representation");
+    let bo = expr_ctx::prop(st, &b.byte_order, Some(node), what, |v| {
+        ByteOrder::parse(&v.to_canonical_string()).ok_or_else(|| format!("Invalid byteOrder '{v}'"))
+    })?;
+    let need =
+        |st: &PState<'_>| bits.ok_or_else(|| st.sde(what, format!("The length of a binary {} is not known", s.prim)));
+    match (s.prim, v) {
+        (PrimType::HexBinary, Value::HexBinary(bytes)) => {
+            let len = bytes.len() as u64 * 8;
+            if let Some(n) = bits
+                && len > n
+            {
+                return Err(st.ue_for(
+                    what,
+                    format!("Data length {len} bits exceeds the available length of {n} bits for {}", s.prim),
+                ));
+            }
+            let bit_order = st.bit_order;
+            st.out.write_bytes(bytes, bit_order);
+            st.pos = st.out.bit_len();
+            if let Some(n) = bits {
+                st.write_fill(n - len, fill);
+            }
+        }
+        (PrimType::Boolean, Value::Boolean(x)) => {
+            let n = need(st)?;
+            let raw = match (*x, b.boolean_true) {
+                (false, _) => b.boolean_false,
+                (true, Some(t)) => t,
+                (true, None) => !b.boolean_false & if n >= 64 { u64::MAX } else { (1u64 << n) - 1 },
+            };
+            write_big_unsigned(st, &BigInt::from(raw), n, bo);
+        }
+        (PrimType::Float, Value::Float(f)) if b.float_rep == BinaryFloatRep::Ieee => {
+            write_big_unsigned(st, &BigInt::from(f.to_bits()), 32, bo);
+        }
+        (PrimType::Double, Value::Double(d)) if b.float_rep == BinaryFloatRep::Ieee => {
+            write_big_unsigned(st, &BigInt::from(d.to_bits()), 64, bo);
+        }
+        (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep == BinaryNumberRep::Binary => {
+            let n = need(st)?;
+            let (signed, _) = check_number_length(st, b, p, n, what)?;
+            let int = match v {
+                Value::Decimal(d) => {
+                    let (digits, scale) = d.as_bigint_and_exponent();
+                    let shift = b.decimal_virtual_point as i64 - scale;
+                    if shift < 0 {
+                        return Err(st.ue_for(
+                            what,
+                            format!("The value {d} has more fraction digits than binaryDecimalVirtualPoint allows"),
+                        ));
+                    }
+                    digits * BigInt::from(10).pow(shift as u32)
+                }
+                other => other.as_bigint().ok_or_else(|| st.ue_for(what, format!("{other} is not an integer")))?,
+            };
+            let (lo, hi) = if signed {
+                (-(BigInt::from(1) << (n - 1)), (BigInt::from(1) << (n - 1)) - 1)
+            } else {
+                (BigInt::from(0), (BigInt::from(1) << n) - 1)
+            };
+            if int < lo || int > hi {
+                return Err(st.ue_for(what, format!("Value {int} does not fit in {n} bits")));
+            }
+            let raw = if int.sign() == Sign::Minus { int + (BigInt::from(1) << n) } else { int };
+            write_big_unsigned(st, &raw, n, bo);
+        }
+        (p, _) => {
+            return Err(st.ue_for(what, format!("Unparsing binary {p} with this representation is not supported")));
+        }
+    }
+    Ok(())
+}

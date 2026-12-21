@@ -3,14 +3,14 @@
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::length::{self, Region};
 use crate::features::markup::{self, TextCtx, text_ctx};
-use crate::features::{binary, nil, parse_term, statements, text};
+use crate::features::{binary, nil, parse_term, statements, text, unparse_term};
 use crate::state::{DelimKind, PResult, PState};
 use dfdl_core::infoset::NodeId;
-use dfdl_core::props::Representation;
+use dfdl_core::props::{DelimiterPolicy, LengthUnits, NilKind, Representation};
 use dfdl_core::{PrimType, Value};
 use dfdl_io::Charset;
 use dfdl_ir::literals::Literal;
-use dfdl_ir::{Content, Element, ElementId, SimpleType, Term};
+use dfdl_ir::{Content, Element, ElementId, Length, SimpleType, Term};
 
 /// Parses one occurrence of an element and adds it to the infoset under `st.parent`.
 ///
@@ -231,6 +231,238 @@ fn complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId, tc: Opti
     r?;
     if let Some(end) = end {
         st.pos = end;
+    }
+    st.infoset.node_mut(node).content_range = Some((start, st.pos));
+    Ok(())
+}
+
+/// Writes one occurrence of an element, the node `node` of the augmented infoset (unparsing).
+pub fn unparse_element(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PResult<()> {
+    let loc = &st.schema.element(id).common.loc;
+    unparse_element_inner(st, id, node).map_err(|e| e.with_loc(loc))
+}
+
+fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PResult<()> {
+    let schema = st.schema;
+    let e = schema.element(id);
+    let what = e.common.description.as_str();
+    if e.input_value_calc.is_some() {
+        return Ok(());
+    }
+    let cur = Some(NodeRef::Real(node));
+    if let Some(ovc) = &e.output_value_calc {
+        let prim = e.simple().map(|s| s.prim).unwrap_or(PrimType::String);
+        let v = expr_ctx::eval(st, ovc, cur, what)?;
+        let v = v.cast_to(prim).map_err(|m| st.ue_for(what, m))?;
+        st.infoset.node_mut(node).value = Some(v);
+    }
+    let fill = e.common.fill_byte;
+    st.use_bit_order(e.common.bit_order, what)?;
+    st.write_fill(e.common.leading_skip_bits, fill);
+    st.write_align(e.common.alignment_bits, fill);
+    let tc = match &e.common.encoding {
+        Some(_) => Some(text_ctx(st, &e.common, cur)?),
+        None => None,
+    };
+    let new_line = e.common.markup.output_new_line.as_str();
+    let data_start = st.pos;
+    if let Some(p) = &e.common.markup.initiator {
+        let tc = tc.as_ref().ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+        let list = markup::delims(st, p, cur, what)?;
+        markup::write_delim(st, tc, &list, new_line, what)?;
+    }
+    let content_start = st.pos;
+    match &e.content {
+        Content::Simple(s) => unparse_simple(st, e, s, node, tc.as_ref())?,
+        Content::Complex(t) => unparse_complex(st, e, t, node)?,
+    }
+    // dfdl:emptyValueDelimiterPolicy and dfdl:nilValueDelimiterPolicy (spec 12.2, 13.16).
+    let empty = st.pos == content_start;
+    let policy = match &e.nil {
+        Some(n) if st.infoset.node(node).nilled => n.delimiter_policy,
+        _ => e.empty_value_delimiter_policy,
+    };
+    if empty && matches!(policy, DelimiterPolicy::None | DelimiterPolicy::Terminator) {
+        st.truncate_output(data_start);
+    }
+    if let Some(p) = &e.common.markup.terminator
+        && !(empty && matches!(policy, DelimiterPolicy::None | DelimiterPolicy::Initiator))
+    {
+        let tc = tc.as_ref().ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+        let list = markup::delims(st, p, cur, what)?;
+        markup::write_delim(st, tc, &list, new_line, what)?;
+    }
+    st.write_fill(e.common.trailing_skip_bits, fill);
+    st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
+    statements::set_variables(st, &e.common.statements, cur)
+}
+
+/// The length of a content region in bits, or in characters of a variable-width encoding.
+fn unparse_region(st: &PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>) -> PResult<Option<Region>> {
+    let what = e.common.description.as_str();
+    let Length::Explicit { length, units } = &e.length else { return Ok(None) };
+    let n = expr_ctx::prop(st, length, Some(NodeRef::Real(node)), what, expr_ctx::to_u64)?;
+    Ok(Some(match units {
+        LengthUnits::Bits => Region::Bits(n),
+        LengthUnits::Bytes => Region::Bits(n * 8),
+        LengthUnits::Characters => match tc.and_then(|tc| tc.charset.fixed_width()) {
+            Some(w) => Region::Bits(n * w as u64),
+            None => Region::Chars(n),
+        },
+    }))
+}
+
+fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
+    let what = e.common.description.as_str();
+    let fill = e.common.fill_byte;
+    if s.representation == Representation::Text || st.infoset.node(node).nilled {
+        let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+        st.write_align(tc.charset.alignment_bits() as u64, fill);
+    }
+    let region = unparse_region(st, e, node, tc)?;
+    let start = st.pos;
+    let n = st.infoset.node(node);
+    if n.nilled {
+        let tc = tc.expect("checked above");
+        let spec = e.nil.as_ref().ok_or_else(|| st.sde(what, "The element is nilled but has no nil representation"))?;
+        let text = match spec.kind {
+            NilKind::LiteralCharacter => {
+                let c = spec.literals.first().map(|l| l.unparse_text("")).unwrap_or_default();
+                let width = match region {
+                    Some(Region::Chars(k)) => k,
+                    Some(Region::Bits(b)) => b / tc.charset.min_width() as u64,
+                    Some(Region::Delimited) | None => 1,
+                };
+                c.repeat(width as usize)
+            }
+            NilKind::LiteralValue => {
+                spec.literals.first().map(|l| l.unparse_text(&e.common.markup.output_new_line)).unwrap_or_default()
+            }
+            NilKind::LogicalValue => spec.logical_values.first().cloned().unwrap_or_default(),
+        };
+        write_text_value(st, e, s, tc, &text, region)?;
+    } else {
+        let v = n.value.clone().ok_or_else(|| st.ue_for(what, format!("Element {} has no value", e.name)))?;
+        match s.representation {
+            Representation::Text => {
+                let tc = tc.expect("checked above");
+                let rep = s.text.as_ref().expect("text representation");
+                let text = text::format(st, s.prim, rep, &v, node, what)?;
+                write_text_value(st, e, s, tc, &text, region)?;
+            }
+            Representation::Binary => {
+                let bits = match region {
+                    Some(Region::Bits(b)) => Some(b),
+                    Some(Region::Delimited) | None => None,
+                    Some(Region::Chars(_)) => {
+                        return Err(st.sde(what, "lengthUnits 'characters' is not allowed for binary data"));
+                    }
+                };
+                binary::unparse(st, s, &v, bits, NodeRef::Real(node), fill, what)?;
+            }
+        }
+    }
+    st.infoset.node_mut(node).content_range = Some((start, st.pos));
+    Ok(())
+}
+
+/// Writes the text of a simple element: padded or truncated to a specified length, and
+/// with fill for the bits that remain (spec 12.3.7.1).
+fn write_text_value(
+    st: &mut PState<'_>,
+    e: &Element,
+    s: &SimpleType,
+    tc: &TextCtx,
+    text: &str,
+    region: Option<Region>,
+) -> PResult<()> {
+    let what = e.common.description.as_str();
+    let padding = s.text.as_ref().map(|t| t.padding.clone()).unwrap_or_default();
+    let truncate = s.prim == PrimType::String && s.text.as_ref().is_some_and(|t| t.truncate);
+    let left = padding.justification != Some(dfdl_core::props::Justification::Right);
+    let chars: Vec<char> = text.chars().collect();
+    let encoded = |cs: &[char]| -> u64 { cs.iter().map(|c| tc.charset.encoded_bits(*c).unwrap_or(8) as u64).sum() };
+    match region {
+        None => {
+            let min = padding.output_min_length;
+            let text = if padding.pad { text::pad(text, &padding, min) } else { text.to_string() };
+            markup::write_text(st, tc, &text, what)
+        }
+        Some(Region::Chars(n)) => {
+            let mut cs = chars;
+            if cs.len() as u64 > n {
+                if !truncate {
+                    return Err(too_long(st, what, cs.len() as u64, n, "characters"));
+                }
+                cs = if left { cs[..n as usize].to_vec() } else { cs[cs.len() - n as usize..].to_vec() };
+            }
+            let t: String = cs.iter().collect();
+            let t = if padding.pad || padding.pad_char.is_some() { text::pad(&t, &padding, n) } else { t };
+            markup::write_text(st, tc, &t, what)
+        }
+        Some(Region::Bits(n)) => {
+            let mut cs = chars;
+            if encoded(&cs) > n {
+                if !truncate {
+                    return Err(too_long(st, what, encoded(&cs), n, "bits"));
+                }
+                while encoded(&cs) > n {
+                    if left {
+                        cs.pop();
+                    } else {
+                        cs.remove(0);
+                    }
+                }
+            }
+            let mut t: String = cs.iter().collect();
+            if padding.pad
+                && let Some(pc) = padding.pad_char
+            {
+                let room = n - encoded(&cs);
+                let k = room / tc.charset.encoded_bits(pc).unwrap_or(8) as u64;
+                t = text::pad(&t, &padding, cs.len() as u64 + k);
+            }
+            let start = st.pos;
+            markup::write_text(st, tc, &t, what)?;
+            let used = st.pos - start;
+            st.write_fill(n.saturating_sub(used), e.common.fill_byte);
+            Ok(())
+        }
+        Some(Region::Delimited) => markup::write_text(st, tc, text, what),
+    }
+}
+
+fn too_long(st: &PState<'_>, what: &str, have: u64, room: u64, units: &str) -> crate::state::PErr {
+    st.ue_for(
+        what,
+        format!("The data is {have} {units} long, which is more than the specified length of {room} {units}"),
+    )
+}
+
+fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId) -> PResult<()> {
+    let what = e.common.description.as_str();
+    let start = st.pos;
+    if !st.infoset.node(node).nilled {
+        let saved = st.parent;
+        st.parent = Some(node);
+        let mut cursor = 0;
+        let r = unparse_term(st, term, &mut cursor);
+        st.parent = saved;
+        r?;
+        if let Some(&c) = st.infoset.node(node).children.get(cursor) {
+            let name = st.infoset.node(c).name.clone();
+            return Err(st.ue_for(what, format!("Element {name} was not unparsed: it does not fit the schema here")));
+        }
+    }
+    if let Some(region) = unparse_region(st, e, node, None)? {
+        let Region::Bits(bits) = region else {
+            return Err(st.sde(what, "lengthUnits 'characters' needs a fixed-width encoding for complex elements"));
+        };
+        let used = st.pos - start;
+        if used > bits {
+            return Err(too_long(st, what, used, bits, "bits"));
+        }
+        st.write_fill(bits - used, e.common.fill_byte);
     }
     st.infoset.node_mut(node).content_range = Some((start, st.pos));
     Ok(())

@@ -83,6 +83,11 @@ pub fn before_group(
     what_: &str,
 ) -> PResult<()> {
     pattern_asserts(st, s, tc, what_)?;
+    enter_group(st, s, current)
+}
+
+/// Creates the variable instances of a group and runs its dfdl:setVariable statements.
+pub fn enter_group(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>) -> PResult<()> {
     for nv in &s.new_variables {
         let value = match &nv.default {
             Some(p) => Some(

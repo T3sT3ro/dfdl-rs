@@ -1,15 +1,16 @@
-//! An interpreter that parses data with a compiled DFDL schema ([`dfdl_ir::Schema`]).
+//! An interpreter that parses and unparses data with a compiled DFDL schema ([`dfdl_ir::Schema`]).
 //!
 //! The parser is a recursive descent over the schema IR. Points of uncertainty (choices
 //! and optional occurrences) save the parser state and restore it when a branch fails
-//! (spec 9.3). The code for each DFDL feature lives in its own module under [`features`].
+//! (spec 9.3). Unparsing first builds the augmented infoset from the input and then writes
+//! it (spec 9.7). The code for each DFDL feature lives in its own module under [`features`].
 
 pub mod expr_ctx;
 pub mod features;
 pub mod state;
 
 use dfdl_core::Diagnostic;
-use dfdl_core::infoset::Infoset;
+use dfdl_core::infoset::{Infoset, InputElement};
 use dfdl_io::BitReader;
 use dfdl_ir::{ElementId, Schema};
 use state::{PErr, PState};
@@ -69,6 +70,40 @@ pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: 
         diagnostics.extend(features::validation::validate(&st));
     }
     ParseOutcome { bits_consumed: st.pos, infoset: st.infoset, diagnostics, error }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct UnparseOptions {
+    /// Values for external variables (spec 7.7.1).
+    pub variables: Vec<ExternalVariable>,
+}
+
+/// The result of an unparse.
+#[derive(Debug)]
+pub struct UnparseOutcome {
+    /// The data; complete only if `error` is `None`.
+    pub data: Vec<u8>,
+    /// The number of bits written. The last byte may be used only in part.
+    pub bit_len: u64,
+    /// Warnings.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The error that ended the unparse, if any.
+    pub error: Option<Diagnostic>,
+}
+
+/// Unparses the infoset `input`, an instance of the root element `root`.
+pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &UnparseOptions) -> UnparseOutcome {
+    let mut st = PState::new(schema, BitReader::new(&[]));
+    st.limit = u64::MAX;
+    let r = bind_variables(&mut st, &opts.variables)
+        .and_then(|()| features::augment::build(&mut st, root, input))
+        .and_then(|node| features::element::unparse_element(&mut st, root, node));
+    let error = match r {
+        Ok(()) => None,
+        Err(PErr::Parse(d)) | Err(PErr::Sde(d)) => Some(d),
+    };
+    let out = std::mem::take(&mut st.out);
+    UnparseOutcome { bit_len: out.bit_len(), data: out.into_bytes(), diagnostics: st.warnings, error }
 }
 
 fn bind_variables(st: &mut PState<'_>, vars: &[ExternalVariable]) -> state::PResult<()> {

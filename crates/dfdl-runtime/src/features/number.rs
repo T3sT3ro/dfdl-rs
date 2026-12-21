@@ -378,6 +378,162 @@ fn unpunch(c: char, style: ZonedSignStyle) -> Option<(char, bool)> {
     }
 }
 
+/// Formats a number as text (unparsing), the inverse of [`parse`].
+pub fn format(v: &Value, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Result<String, String> {
+    if let Value::Float(_) | Value::Double(_) = v {
+        let f = match v {
+            Value::Float(f) => *f as f64,
+            Value::Double(d) => *d,
+            _ => unreachable!(),
+        };
+        if f.is_nan() {
+            return Ok(n.nan_rep.clone());
+        }
+        if f.is_infinite() {
+            let p = &n.pattern;
+            return Ok(if f < 0.0 {
+                format!("{}{}{}", p.neg_prefix.text, n.infinity_rep, p.neg_suffix.text)
+            } else {
+                format!("{}{}{}", p.pos_prefix.text, n.infinity_rep, p.pos_suffix.text)
+            });
+        }
+    }
+    let d = to_decimal(v).ok_or_else(|| format!("Cannot format {} as {prim}", v.prim_type()))?;
+    if n.rep == TextNumberRep::Zoned {
+        return Err("Zoned decimal numbers are not supported when unparsing".to_string());
+    }
+    if n.base != 10 {
+        let i = d.as_bigint_and_exponent();
+        if i.1 != 0 || d.sign() == num_bigint::Sign::Minus {
+            return Err(format!("Only non-negative integers can be written in base {}", n.base));
+        }
+        return Ok(i.0.to_str_radix(n.base).to_uppercase());
+    }
+    if let Some(z) = n.zero_reps.first()
+        && d.sign() == num_bigint::Sign::NoSign
+    {
+        return Ok(z.clone());
+    }
+    Ok(format_decimal(&d, &n.pattern, n.rounding, sym))
+}
+
+/// The value of a number as a decimal.
+fn to_decimal(v: &Value) -> Option<BigDecimal> {
+    match v {
+        Value::Integer(i) => Some(BigDecimal::from(i.clone())),
+        Value::Decimal(d) => Some(d.clone()),
+        Value::Float(f) => BigDecimal::from_str(&f.to_string()).ok(),
+        Value::Double(d) => BigDecimal::from_str(&d.to_string()).ok(),
+        _ => None,
+    }
+}
+
+/// Formats a decimal with an ICU number pattern.
+fn format_decimal(
+    d: &BigDecimal,
+    p: &NumberPattern,
+    rounding: Option<(dfdl_core::props::RoundingMode, f64)>,
+    sym: &Symbols,
+) -> String {
+    let negative = d.sign() == num_bigint::Sign::Minus;
+    let mut x = d.abs();
+    let divisor = [&p.pos_prefix, &p.pos_suffix].iter().map(|a| a.divisor).max().unwrap_or(1);
+    if divisor > 1 {
+        x *= BigDecimal::from(divisor);
+    }
+    // 'V' moves the decimal point out of the data; 'P' scales the number.
+    let scale = p.virtual_decimals as i64 + p.leading_p as i64 - p.trailing_p as i64;
+    if scale != 0 {
+        x = shift(&x, scale);
+    }
+    let (mut mantissa, mut exponent) = (x, 0i64);
+    if p.has_exponent && mantissa.sign() != num_bigint::Sign::NoSign {
+        let digits = mantissa.with_scale(0).to_string().trim_start_matches('0').len() as i64;
+        let int_digits = p.min_int.max(1) as i64;
+        exponent = if digits > 0 {
+            digits - int_digits
+        } else {
+            let s = mantissa.to_string();
+            let frac = s.split('.').nth(1).unwrap_or("");
+            -((frac.len() - frac.trim_start_matches('0').len()) as i64 + 1) - (int_digits - 1)
+        };
+        mantissa = shift(&mantissa, -exponent);
+    }
+    let max_frac = if p.virtual_decimals > 0 || p.leading_p > 0 || p.trailing_p > 0 { 0 } else { p.max_frac };
+    let mode = match rounding {
+        Some((m, _)) => rounding_mode(m),
+        None => bigdecimal::RoundingMode::HalfEven,
+    };
+    let rounded = mantissa.with_scale_round(max_frac as i64, mode);
+    let text = rounded.to_string();
+    let (int_part, frac_part) = match text.split_once('.') {
+        Some((i, f)) => (i.to_string(), f.to_string()),
+        None => (text, String::new()),
+    };
+    let mut frac = frac_part.trim_end_matches('0').to_string();
+    while frac.len() < p.min_frac as usize {
+        frac.push('0');
+    }
+    let mut int_digits = int_part.trim_start_matches('0').to_string();
+    while int_digits.len() < p.min_int as usize {
+        int_digits.insert(0, '0');
+    }
+    let mut body = group(&int_digits, p, sym.grouping);
+    if !frac.is_empty() {
+        body.push(sym.decimal.unwrap_or('.'));
+        body.push_str(&frac);
+    }
+    if p.has_exponent {
+        let e = sym.exponent.clone().unwrap_or_else(|| "E".to_string());
+        body.push_str(&e);
+        if exponent < 0 {
+            body.push('-');
+        }
+        body.push_str(&exponent.abs().to_string());
+    }
+    let zero = rounded.sign() == num_bigint::Sign::NoSign;
+    let (pre, suf) = if negative && !zero { (&p.neg_prefix, &p.neg_suffix) } else { (&p.pos_prefix, &p.pos_suffix) };
+    format!("{}{body}{}", pre.text, suf.text)
+}
+
+/// Multiplies by 10 to the power `n`.
+fn shift(x: &BigDecimal, n: i64) -> BigDecimal {
+    let (digits, scale) = x.as_bigint_and_exponent();
+    BigDecimal::new(digits, scale - n)
+}
+
+/// Inserts grouping separators into the integer digits.
+fn group(digits: &str, p: &NumberPattern, sep: Option<char>) -> String {
+    let (Some(sep), g) = (sep, p.grouping as usize) else { return digits.to_string() };
+    if g == 0 || digits.len() <= g {
+        return digits.to_string();
+    }
+    let g2 = if p.secondary_grouping > 0 { p.secondary_grouping as usize } else { g };
+    let mut parts = vec![&digits[digits.len() - g..]];
+    let mut end = digits.len() - g;
+    while end > 0 {
+        let start = end.saturating_sub(g2);
+        parts.push(&digits[start..end]);
+        end = start;
+    }
+    parts.reverse();
+    parts.join(&sep.to_string())
+}
+
+fn rounding_mode(m: dfdl_core::props::RoundingMode) -> bigdecimal::RoundingMode {
+    use dfdl_core::props::RoundingMode as R;
+    match m {
+        R::Ceiling => bigdecimal::RoundingMode::Ceiling,
+        R::Floor => bigdecimal::RoundingMode::Floor,
+        R::Down => bigdecimal::RoundingMode::Down,
+        R::Up => bigdecimal::RoundingMode::Up,
+        R::HalfEven => bigdecimal::RoundingMode::HalfEven,
+        R::HalfDown => bigdecimal::RoundingMode::HalfDown,
+        R::HalfUp => bigdecimal::RoundingMode::HalfUp,
+        R::Unnecessary => bigdecimal::RoundingMode::HalfEven,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

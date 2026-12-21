@@ -2,7 +2,7 @@
 
 use dfdl_core::infoset::{Infoset, InfosetMark, NodeId};
 use dfdl_core::{Diagnostic, Value};
-use dfdl_io::{BitOrder, BitReader, Charset};
+use dfdl_io::{BitOrder, BitReader, BitWriter, ByteOrder, Charset};
 use dfdl_ir::Schema;
 use dfdl_ir::literals::Literal;
 use std::cell::RefCell;
@@ -104,6 +104,8 @@ pub struct PState<'a> {
     pub bit_order: BitOrder,
     /// The number of elements parsed so far, to stop runaway parses.
     pub steps: u64,
+    /// The data that unparsing writes. `pos` is its length.
+    pub out: BitWriter,
 }
 
 /// The most elements that one parse may create, including ones that were backtracked.
@@ -129,6 +131,7 @@ impl<'a> PState<'a> {
             warnings: Vec::new(),
             bit_order: BitOrder::MostSignificantBitFirst,
             steps: 0,
+            out: BitWriter::new(),
         }
     }
 
@@ -197,6 +200,37 @@ impl<'a> PState<'a> {
         }
         self.pos += bits;
         Ok(())
+    }
+
+    /// Writes `bits` bits of the fill byte (unparsing).
+    pub fn write_fill(&mut self, bits: u64, fill: u8) {
+        let mut left = bits;
+        while left > 0 {
+            let n = left.min(8) as u32;
+            self.out.write_unsigned((fill >> (8 - n)) as u64, n, ByteOrder::BigEndian, self.bit_order);
+            left -= n as u64;
+        }
+        self.pos = self.out.bit_len();
+    }
+
+    /// Writes fill up to the next multiple of `bits` (unparsing).
+    pub fn write_align(&mut self, bits: u64, fill: u8) {
+        if bits > 1 && !self.pos.is_multiple_of(bits) {
+            self.write_fill(bits - self.pos % bits, fill);
+        }
+    }
+
+    /// Removes the output after `pos` (unparsing).
+    pub fn truncate_output(&mut self, pos: u64) {
+        self.out.truncate(pos, self.bit_order);
+        self.pos = self.out.bit_len();
+    }
+
+    /// An unparse error at the current position.
+    pub fn ue_for(&self, what: &str, msg: impl Into<String>) -> PErr {
+        PErr::Parse(
+            Diagnostic::new(dfdl_core::DiagKind::UnparseError, msg).with_component(what.to_string()).at_bit(self.pos),
+        )
     }
 
     /// Uses a bit order; a change of bit order must happen on a byte boundary.

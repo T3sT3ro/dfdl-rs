@@ -4,6 +4,7 @@ use crate::expr_ctx::{self, NodeRef};
 use crate::features::element::parse_element;
 use crate::features::sequence::{Item, Optional, SepState, optional_item, required_item};
 use crate::state::{PErr, PResult, PState};
+use dfdl_core::infoset::NodeId;
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::props::SeparatorSuppressionPolicy;
 use dfdl_ir::ElementId;
@@ -116,4 +117,19 @@ fn stop_value(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, in
     })();
     st.occurs_index.pop();
     r
+}
+
+/// The occurrences of `id` among the children of `st.parent` from `cursor` on (unparsing).
+pub fn nodes_of(st: &PState<'_>, id: ElementId, cursor: &mut usize) -> Vec<NodeId> {
+    let Some(parent) = st.parent else { return Vec::new() };
+    let kids = &st.infoset.node(parent).children;
+    let mut out = Vec::new();
+    while let Some(&k) = kids.get(*cursor) {
+        if st.infoset.node(k).decl != id.0 {
+            break;
+        }
+        out.push(k);
+        *cursor += 1;
+    }
+    out
 }

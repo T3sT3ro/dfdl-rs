@@ -28,6 +28,23 @@ impl BitWriter {
         &self.data
     }
 
+    /// Removes the bits after the first `bit_len` bits.
+    pub fn truncate(&mut self, bit_len: u64, bit_order: BitOrder) {
+        if bit_len >= self.bit_len {
+            return;
+        }
+        self.data.truncate(bit_len.div_ceil(8) as usize);
+        let k = (bit_len % 8) as u32;
+        if k != 0 {
+            let last = self.data.last_mut().unwrap();
+            *last &= match bit_order {
+                BitOrder::MostSignificantBitFirst => 0xFF << (8 - k),
+                BitOrder::LeastSignificantBitFirst => (1u8 << k) - 1,
+            };
+        }
+        self.bit_len = bit_len;
+    }
+
     /// Writes one bit. Bit numbering within a byte follows `bit_order`.
     pub fn push_bit(&mut self, bit: bool, bit_order: BitOrder) {
         let k = (self.bit_len % 8) as u32;
