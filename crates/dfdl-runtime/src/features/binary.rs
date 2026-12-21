@@ -316,6 +316,8 @@ pub fn unparse(
     match (s.prim, v) {
         (PrimType::HexBinary, Value::HexBinary(bytes)) => {
             let len = bytes.len() as u64 * 8;
+            // Without a specified length, the data is filled up to the minLength facet.
+            let bits = bits.or_else(|| s.facets.min_length.map(|m| (m * 8).max(len)));
             if let Some(n) = bits
                 && len > n
             {
