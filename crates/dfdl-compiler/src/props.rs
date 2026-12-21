@@ -6,6 +6,7 @@ use dfdl_core::props::LengthUnits;
 use dfdl_core::{Diagnostic, QName, SchemaLoc};
 use dfdl_expr::{CompiledExpr, StaticContext, UnqualifiedPathStepPolicy};
 use dfdl_ir::Prop;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 /// The properties that apply to a component after combining a chain of references.
@@ -17,6 +18,9 @@ pub struct PropSet {
     pub what: String,
     pub loc: SchemaLoc,
     pub policy: UnqualifiedPathStepPolicy,
+    /// The expressions compiled so far, with the location of their property. The lowerer
+    /// collects them to check their paths once the element tree is complete.
+    pub compiled: RefCell<Vec<(Arc<CompiledExpr>, SchemaLoc)>>,
 }
 
 /// One link of a reference chain: the document of the component and its local properties.
@@ -57,7 +61,7 @@ impl PropSet {
                 defaults.entry(k.clone()).or_insert_with(|| v.clone());
             }
         }
-        Ok(PropSet { explicit, defaults, what, loc, policy })
+        Ok(PropSet { explicit, defaults, what, loc, policy, compiled: RefCell::new(Vec::new()) })
     }
 
     pub fn get(&self, name: &str) -> Option<&PropVal> {
@@ -132,7 +136,9 @@ impl PropSet {
         if let Some(Err(err)) = e.constant_result() {
             return Err(self.sde_at(v, format!("Expression '{}' failed: {}", v.value.trim(), err.message)));
         }
-        Ok(Arc::new(e))
+        let e = Arc::new(e);
+        self.compiled.borrow_mut().push((e.clone(), v.loc.clone()));
+        Ok(e)
     }
 
     /// A property that is either a literal (converted by `conv`) or an expression.

@@ -7,6 +7,7 @@ pub mod group;
 pub mod length;
 pub mod nil;
 pub mod occurs;
+pub mod paths;
 pub mod simple;
 pub mod statements;
 pub mod text;

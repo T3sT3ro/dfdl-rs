@@ -5,7 +5,7 @@
 
 use crate::CompileOptions;
 use crate::annotations;
-use crate::features::{self, common, group, length, nil, occurs, simple, statements};
+use crate::features::{self, common, group, length, nil, occurs, paths, simple, statements};
 use crate::props::{ChainLink, PropSet};
 use crate::schema_set::{DocId, Global, SchemaSet};
 use dfdl_core::qname::ns;
@@ -23,6 +23,11 @@ pub struct Lowerer {
     pub variable_ids: Vec<QName>,
     /// Global components that are being lowered, to detect recursion.
     stack: Vec<String>,
+    /// The elements that are being lowered, innermost last. Expressions of an element and
+    /// of the groups in its content are evaluated with the innermost one as context.
+    context: Vec<ElementId>,
+    /// The expressions found so far, for the static path checks.
+    pub exprs: Vec<paths::ExprUse>,
 }
 
 /// One use of an element declaration.
@@ -58,7 +63,24 @@ pub struct Ctx {
 
 impl Lowerer {
     pub fn new(set: SchemaSet, opts: CompileOptions) -> Self {
-        Lowerer { set, opts, elements: Vec::new(), warnings: Vec::new(), variable_ids: Vec::new(), stack: Vec::new() }
+        Lowerer {
+            set,
+            opts,
+            elements: Vec::new(),
+            warnings: Vec::new(),
+            variable_ids: Vec::new(),
+            stack: Vec::new(),
+            context: Vec::new(),
+            exprs: Vec::new(),
+        }
+    }
+
+    /// Takes the expressions compiled through `ps`, with the current element as context.
+    pub fn record(&mut self, ps: &PropSet) {
+        let Some(context) = self.context.last().copied() else { return };
+        for (expr, loc) in ps.compiled.borrow_mut().drain(..) {
+            self.exprs.push(paths::ExprUse { expr, context, loc, what: ps.what.clone() });
+        }
     }
 
     pub fn finish(self, roots: Vec<ElementId>, variables: Vec<dfdl_ir::VariableDef>) -> (Schema, Vec<Diagnostic>) {
@@ -165,6 +187,7 @@ impl Lowerer {
 
         let id = ElementId(self.elements.len() as u32);
         self.elements.push(None);
+        self.context.push(id);
 
         // Statements from the simple types, the declaration and the reference.
         let mut stmt_sources: Vec<(Arc<XmlElement>, DocId)> = Vec::new();
@@ -255,6 +278,8 @@ impl Lowerer {
             dfdl_core::Value::parse_lexical(s.prim, d).map_err(|m| ps.sde(format!("Invalid default value: {m}")))?;
         }
         let _ = is_simple;
+        self.record(&ps);
+        self.context.pop();
         self.elements[id.0 as usize] = Some(Element {
             id,
             name,

@@ -1,11 +1,12 @@
 //! minOccurs, maxOccurs and dfdl:occursCountKind (spec 16).
 
+use crate::features;
 use crate::lower::Lowerer;
 use crate::props::{PropSet, parse_u64};
 use dfdl_core::Diagnostic;
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::xml::XmlElement;
-use dfdl_ir::Occurs;
+use dfdl_ir::{Occurs, Prop};
 
 pub fn lower(_l: &mut Lowerer, ps: &PropSet, src: &XmlElement, global: bool) -> Result<Occurs, Diagnostic> {
     if global && src.attr("ref").is_none() && (src.attr("minOccurs").is_some() || src.attr("maxOccurs").is_some()) {
@@ -35,7 +36,12 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, src: &XmlElement, global: bool) -> 
         }
         OccursCountKind::Expression => {
             let v = ps.req("occursCount")?;
-            count = Some(ps.prop(v, parse_u64)?);
+            let c = ps.prop(v, parse_u64)?;
+            if let Prop::Expr(e) = &c {
+                // The occurrences are not parsed yet, so the count cannot come from them.
+                features::paths::check_no_forward_paths(&e.ast).map_err(|m| ps.sde(m))?;
+            }
+            count = Some(c);
         }
         OccursCountKind::StopValue => {
             stop_values = ps.req("occursStopValue")?.value.split_whitespace().map(str::to_string).collect();

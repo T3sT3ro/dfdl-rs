@@ -70,6 +70,7 @@ pub fn lower_model_group(
         }
         let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
         let initiated_content = ps.yes_no("initiatedContent", false)?;
+        l.record(&ps);
         Ok(Term::Sequence(Box::new(Sequence {
             common,
             kind: seq_kind,
@@ -109,6 +110,7 @@ pub fn lower_model_group(
                 Some((ps.prop(v, parse_u64)?, dfdl_core::props::LengthUnits::Bytes))
             }
         };
+        l.record(&ps);
         Ok(Term::Choice(Box::new(Choice {
             common,
             branches: children.into_iter().map(|(t, _)| t).collect(),
