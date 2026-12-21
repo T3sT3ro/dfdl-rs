@@ -86,7 +86,12 @@ fn lower_fill_byte(ps: &PropSet, encoding: Option<&Prop<Charset>>) -> Result<u8,
         }
         _ => None,
     };
-    one_byte.ok_or_else(|| ps.sde(format!("Property fillByte must be a single byte, not '{}'", v.value.trim())))
+    one_byte.ok_or_else(|| {
+        ps.sde(format!(
+            "Property fillByte must be a byte entity or 1 character of the encoding, not '{}'",
+            v.value.trim()
+        ))
+    })
 }
 
 /// Common properties of an element; text content needs an encoding.
