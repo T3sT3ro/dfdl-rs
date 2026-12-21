@@ -546,9 +546,17 @@ fn hidden_ref_long_form(x: &XmlElement) -> Option<String> {
 
 /// The sequence or choice inside a global xs:group.
 fn group_model(g: &XmlElement) -> Result<&XmlElement, Diagnostic> {
-    g.elements().find(|c| c.is(ns::XSD, "sequence") || c.is(ns::XSD, "choice")).ok_or_else(|| {
+    let m = g.elements().find(|c| c.is(ns::XSD, "sequence") || c.is(ns::XSD, "choice")).ok_or_else(|| {
         Diagnostic::sde("A global group must contain a sequence or a choice").with_loc(Some(g.loc.clone()))
-    })
+    })?;
+    // A group reference cannot carry dfdl:hiddenGroupRef (spec 14.5).
+    if m.attr_ns(ns::DFDL, "hiddenGroupRef").is_some() || hidden_ref_long_form(m).is_some() {
+        return Err(Diagnostic::sde(
+            "The model group of a group definition cannot be a sequence with dfdl:hiddenGroupRef",
+        )
+        .with_loc(Some(m.loc.clone())));
+    }
+    Ok(m)
 }
 
 /// Finds dfdl:choiceBranchKey in short or long form on any of the given components.
