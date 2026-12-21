@@ -6,7 +6,10 @@ use crate::lower::{Ctx, Lowerer};
 use crate::props::{ChainLink, PropSet, parse_u64};
 use crate::schema_set::DocId;
 use dfdl_core::Diagnostic;
-use dfdl_core::props::{ChoiceLengthKind, SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
+use dfdl_core::SchemaLoc;
+use dfdl_core::props::{
+    ChoiceLengthKind, OccursCountKind, SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind,
+};
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
 use dfdl_ir::Term;
@@ -56,6 +59,11 @@ pub fn lower_model_group(
             }
             Err(e) => return Err(e),
         };
+        if let Some(sep) = &separator
+            && sep.suppression != SeparatorSuppressionPolicy::AnyEmpty
+        {
+            check_positional(l, &ps, &children)?;
+        }
         let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
         let seq_kind = ps.enum_or("sequenceKind", SequenceKind::parse, SequenceKind::Ordered)?;
         let initiated_content = ps.yes_no("initiatedContent", false)?;
@@ -109,6 +117,29 @@ pub fn lower_model_group(
 }
 
 /// Maps the deprecated dfdl:separatorPolicy to a suppression policy.
+/// In a positional sequence an unbounded array with occursCountKind 'implicit' must be
+/// the last element: there is no way to tell where it ends otherwise.
+fn check_positional(
+    l: &Lowerer,
+    ps: &PropSet,
+    children: &[(Term, Option<(String, SchemaLoc)>)],
+) -> Result<(), Diagnostic> {
+    for (t, _) in children.iter().rev().skip(1) {
+        if let Term::Element(id) = t
+            && let Some(Some(e)) = l.elements.get(id.0 as usize)
+            && e.occurs.kind == OccursCountKind::Implicit
+            && e.occurs.max.is_none()
+        {
+            return Err(ps.sde(format!(
+                "occursCountKind='implicit' with unbounded maxOccurs only allowed for last element of a \
+                 positional sequence, but element {} is followed by other terms",
+                e.name.local
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn legacy_separator_policy(ps: &PropSet) -> Result<SeparatorSuppressionPolicy, Diagnostic> {
     Ok(match ps.get("separatorPolicy").map(|v| v.value.trim()) {
         Some("required") => SeparatorSuppressionPolicy::Never,
