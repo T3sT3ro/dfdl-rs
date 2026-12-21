@@ -33,6 +33,18 @@ pub struct Node {
     pub content_range: Option<(u64, u64)>,
 }
 
+/// An element of an infoset to unparse, as an infoset reader (for example of XML) gives it.
+/// Values are still text; the unparser converts them to the types of the schema.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InputElement {
+    pub name: QName,
+    /// The element is nil (`xsi:nil="true"` in XML).
+    pub nil: bool,
+    /// The text of a simple element.
+    pub text: String,
+    pub children: Vec<InputElement>,
+}
+
 /// A saved state of an [`Infoset`], see [`Infoset::mark`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InfosetMark {

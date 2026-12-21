@@ -304,3 +304,38 @@ pub fn literal_matches_text(lit: &Literal, text: &str, ignore_case: bool) -> boo
     let chars: Vec<char> = text.chars().collect();
     go(&lit.parts, &chars, ignore_case)
 }
+
+/// Writes text in the encoding of `tc` (unparsing).
+pub fn write_text(st: &mut PState<'_>, tc: &TextCtx, s: &str, what: &str) -> PResult<()> {
+    let bit_order = tc.bit_order;
+    for c in s.chars() {
+        let out = &mut st.out;
+        if !tc.charset.encode(c, |u, w| out.write_code_unit(u, w, bit_order)) {
+            st.pos = st.out.bit_len();
+            return Err(st.ue_for(
+                what,
+                format!("Unable to encode the character '{c}' (U+{:04X}) in {}", c as u32, tc.charset.name()),
+            ));
+        }
+    }
+    st.pos = st.out.bit_len();
+    Ok(())
+}
+
+/// Writes the first delimiter of a list (unparsing, spec 12.2).
+pub fn write_delim(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal], new_line: &str, what: &str) -> PResult<()> {
+    let Some(lit) = list.first() else { return Ok(()) };
+    for part in &lit.parts {
+        match part {
+            LiteralPart::Byte(b) => {
+                st.out.write_code_unit(*b as u32, 8, tc.bit_order);
+                st.pos = st.out.bit_len();
+            }
+            p => {
+                let text = Literal { parts: vec![p.clone()] }.unparse_text(new_line);
+                write_text(st, tc, &text, what)?;
+            }
+        }
+    }
+    Ok(())
+}

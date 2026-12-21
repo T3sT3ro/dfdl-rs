@@ -98,3 +98,47 @@ pub fn convert(st: &PState<'_>, prim: PrimType, rep: &TextRep, text: &str, node:
         other => Err(fail(format!("Text representation of {other} is not supported"))),
     }
 }
+
+/// The text of a simple value (unparsing), the inverse of [`convert`].
+pub fn format(st: &PState<'_>, prim: PrimType, rep: &TextRep, v: &Value, node: NodeId, what: &str) -> PResult<String> {
+    let fail = |m: String| st.ue_for(what, m);
+    match (prim, v) {
+        (_, Value::String(s) | Value::AnyUri(s)) => Ok(s.clone()),
+        (PrimType::Boolean, Value::Boolean(x)) => {
+            let b = rep.boolean.as_ref().expect("text booleans have reps");
+            let cur = Some(crate::expr_ctx::NodeRef::Real(node));
+            let (p, name) =
+                if *x { (&b.true_reps, "textBooleanTrueRep") } else { (&b.false_reps, "textBooleanFalseRep") };
+            let reps = crate::expr_ctx::prop(st, p, cur, what, |v| {
+                dfdl_ir::text::boolean_reps(name, &v.to_canonical_string())
+            })?;
+            reps.into_iter().next().ok_or_else(|| fail(format!("{name} has no value")))
+        }
+        (p, v) if p.is_numeric() => {
+            let n = rep.number.as_ref().expect("text numbers have number properties");
+            let sym = number::symbols(st, n, node, what)?;
+            number::format(v, p, n, &sym).map_err(fail)
+        }
+        (p, v) if p.is_calendar() => {
+            let c = rep.calendar.as_ref().expect("text calendars have calendar properties");
+            calendar::format(v, p, c).map_err(fail)
+        }
+        (_, v) => Ok(v.to_canonical_string()),
+    }
+}
+
+/// Pads text to `width` characters with the pad character (unparsing, spec 13.2).
+pub fn pad(s: &str, p: &Padding, width: u64) -> String {
+    let Some(c) = p.pad_char else { return s.to_string() };
+    let n = s.chars().count() as u64;
+    if n >= width {
+        return s.to_string();
+    }
+    let fill = (width - n) as usize;
+    let rep = |k: usize| std::iter::repeat_n(c, k).collect::<String>();
+    match p.justification.unwrap_or(Justification::Left) {
+        Justification::Left => format!("{s}{}", rep(fill)),
+        Justification::Right => format!("{}{s}", rep(fill)),
+        Justification::Center => format!("{}{s}{}", rep(fill / 2), rep(fill - fill / 2)),
+    }
+}

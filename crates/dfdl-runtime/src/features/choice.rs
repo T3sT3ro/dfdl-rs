@@ -2,12 +2,14 @@
 
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::markup::TextCtx;
-use crate::features::sequence::{group_end, group_markup, group_start};
-use crate::features::{parse_term, statements};
+use crate::features::sequence::{
+    group_end, group_markup, group_start, potentially_empty, unparse_group_end, unparse_group_start,
+};
+use crate::features::{parse_term, statements, unparse_term};
 use crate::state::{PErr, PResult, PState, Pou};
 use dfdl_core::props::LengthUnits;
 use dfdl_core::{DiagKind, Diagnostic};
-use dfdl_ir::Choice;
+use dfdl_ir::{Choice, ElementId, Term};
 
 pub fn parse(st: &mut PState<'_>, c: &Choice, initiated: bool) -> PResult<()> {
     let cur = st.parent.map(NodeRef::Real);
@@ -87,4 +89,56 @@ fn branches(st: &mut PState<'_>, c: &Choice, cur: Option<NodeRef>) -> PResult<()
             .with_component(what.to_string())
             .at_bit(st.pos),
     ))
+}
+
+/// Writes the branch of a choice that holds the next node (unparsing).
+pub fn unparse(st: &mut PState<'_>, c: &Choice, cursor: &mut usize) -> PResult<()> {
+    let cur = st.parent.map(NodeRef::Real);
+    let r = unparse_body(st, c, cursor, cur);
+    statements::after_group(st, &c.common.statements);
+    r.map_err(|e| e.with_loc(&c.common.loc))
+}
+
+fn unparse_body(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Option<NodeRef>) -> PResult<()> {
+    let what = c.common.description.as_str();
+    let schema = st.schema;
+    let tc = unparse_group_start(st, &c.common, cur)?;
+    let next = st.parent.and_then(|p| st.infoset.node(p).children.get(*cursor).copied());
+    let next_decl = next.map(|n| ElementId(st.infoset.node(n).decl));
+    let branch = match next_decl {
+        Some(d) => c.branches.iter().find(|b| owns(b, d)),
+        None => None,
+    };
+    let branch = branch.or_else(|| c.branches.iter().find(|b| potentially_empty(schema, b)));
+    let Some(branch) = branch else {
+        let found = next.map(|n| st.infoset.node(n).name.to_string()).unwrap_or_else(|| "no element".into());
+        return Err(st.ue_for(what, format!("No choice branch matches the infoset: found {found}")));
+    };
+    let start = st.pos;
+    unparse_term(st, branch, cursor)?;
+    if let Some((len, units)) = &c.length {
+        let n = expr_ctx::prop(st, len, cur, what, expr_ctx::to_u64)?;
+        let bits = match units {
+            LengthUnits::Bits => n,
+            LengthUnits::Bytes => n * 8,
+            LengthUnits::Characters => return Err(st.sde(what, "dfdl:choiceLength must be in bits or bytes")),
+        };
+        let used = st.pos - start;
+        if used > bits {
+            return Err(
+                st.ue_for(what, format!("The choice branch is {used} bits long, but dfdl:choiceLength is {bits} bits"))
+            );
+        }
+        st.write_fill(bits - used, c.common.fill_byte);
+    }
+    unparse_group_end(st, &c.common, tc.as_ref(), cur)
+}
+
+/// True if the element declaration `id` is part of the term, outside nested elements.
+fn owns(t: &Term, id: ElementId) -> bool {
+    match t {
+        Term::Element(e) => *e == id,
+        Term::Sequence(s) => s.children.iter().any(|c| owns(c, id)),
+        Term::Choice(c) => c.branches.iter().any(|b| owns(b, id)),
+    }
 }

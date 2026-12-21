@@ -1,4 +1,4 @@
-//! dfdl-rs: compile DFDL schemas and parse data with them.
+//! dfdl-rs: compile DFDL schemas, and parse and unparse data with them.
 //!
 //! This crate wires the adapters (file-based schema loading, XML output) to the schema
 //! compiler and the runtime:
@@ -17,11 +17,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub use dfdl_compiler::CompileOptions;
-pub use dfdl_core::{DiagKind, Diagnostic, infoset::Infoset, ports::SchemaResolver};
+pub use dfdl_core::infoset::{Infoset, InputElement};
+pub use dfdl_core::{DiagKind, Diagnostic, ports::SchemaResolver};
 pub use dfdl_expr::UnqualifiedPathStepPolicy;
 pub use dfdl_ir::Tunables;
 pub use dfdl_runtime::ExternalVariable;
-pub use dfdl_runtime::{ParseOptions, ParseOutcome, ValidationMode};
+pub use dfdl_runtime::{ParseOptions, ParseOutcome, UnparseOptions, UnparseOutcome, ValidationMode};
 pub use dfdl_xml::{FileResolver, MemoryResolver};
 
 /// Options for compiling a schema from files.
@@ -80,6 +81,11 @@ impl Processor {
     /// Parses the first `bit_len` bits of `data`.
     pub fn parse_bits(&self, data: &[u8], bit_len: u64, opts: &ParseOptions) -> ParseOutcome {
         dfdl_runtime::parse(&self.schema, self.root, data, bit_len, opts)
+    }
+
+    /// Writes an infoset as data.
+    pub fn unparse(&self, input: &InputElement, opts: &UnparseOptions) -> UnparseOutcome {
+        dfdl_runtime::unparse(&self.schema, self.root, input, opts)
     }
 }
 

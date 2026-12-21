@@ -1,0 +1,194 @@
+//! The augmented infoset for unparsing (spec 9.7): the input elements matched against the
+//! schema, with typed values, default values for missing required elements, and nodes for
+//! the elements whose value dfdl:outputValueCalc computes.
+
+use crate::state::{PErr, PResult, PState};
+use dfdl_core::infoset::{InputElement, NodeId};
+use dfdl_core::props::OccursCountKind;
+use dfdl_core::{PrimType, Value};
+use dfdl_ir::{Choice, Content, ElementId, Schema, Term};
+
+/// Builds the augmented infoset for the root element `root`.
+pub fn build(st: &mut PState<'_>, root: ElementId, input: &InputElement) -> PResult<NodeId> {
+    let e = st.schema.element(root);
+    if !matches(st.schema, root, input) {
+        return Err(st.ue_for(
+            &e.common.description,
+            format!("Expected element start event for {}, but received element start event for {}", e.name, input.name),
+        ));
+    }
+    element(st, None, root, Some(input))
+}
+
+/// True if the input element is an occurrence of the element declaration `id`.
+fn matches(schema: &Schema, id: ElementId, input: &InputElement) -> bool {
+    schema.element(id).name == input.name
+}
+
+/// Adds one occurrence of an element, from the input or, without input, from its default.
+fn element(
+    st: &mut PState<'_>,
+    parent: Option<NodeId>,
+    id: ElementId,
+    input: Option<&InputElement>,
+) -> PResult<NodeId> {
+    let schema = st.schema;
+    let e = schema.element(id);
+    let what = e.common.description.as_str();
+    let node = st.infoset.add(parent, e.name.clone(), e.simple().map(|s| s.prim), id.0);
+    st.infoset.node_mut(node).hidden = e.hidden;
+    if input.is_some_and(|i| i.nil) {
+        if !e.nillable {
+            return Err(
+                st.ue_for(what, format!("Element {} is not nillable, but the infoset has xsi:nil='true'", e.name))
+            );
+        }
+        st.infoset.node_mut(node).nilled = true;
+        return Ok(node);
+    }
+    match &e.content {
+        Content::Simple(s) => {
+            // dfdl:outputValueCalc supersedes the value in the infoset (spec 9.7.1).
+            if e.output_value_calc.is_some() {
+                return Ok(node);
+            }
+            let text = match (input, &e.default) {
+                (Some(i), _) => i.text.as_str(),
+                (None, Some(d)) => d.as_str(),
+                (None, None) => {
+                    return Err(st.ue_for(what, format!("Required element {} is missing from the infoset", e.name)));
+                }
+            };
+            let v = lexical(s.prim, text).map_err(|m| st.ue_for(what, m))?;
+            st.infoset.node_mut(node).value = Some(v);
+        }
+        Content::Complex(t) => {
+            let kids = input.map(|i| i.children.as_slice()).unwrap_or(&[]);
+            let mut i = 0;
+            term(st, t, node, kids, &mut i)?;
+            if let Some(k) = kids.get(i) {
+                return Err(
+                    st.ue_for(what, format!("Unexpected element {} in the content of element {}", k.name, e.name))
+                );
+            }
+        }
+    }
+    Ok(node)
+}
+
+/// Converts the text of an input element to a value of the element's type.
+fn lexical(prim: PrimType, text: &str) -> Result<Value, String> {
+    match prim {
+        PrimType::String => Ok(Value::String(text.to_string())),
+        _ => Value::parse_lexical(prim, text.trim()),
+    }
+}
+
+/// Matches the members of a model group against the input elements from `i` on.
+fn term(st: &mut PState<'_>, t: &Term, parent: NodeId, kids: &[InputElement], i: &mut usize) -> PResult<()> {
+    match t {
+        Term::Element(id) => occurrences(st, *id, parent, kids, i),
+        Term::Sequence(s) => s.children.iter().try_for_each(|c| term(st, c, parent, kids, i)),
+        Term::Choice(c) => choice(st, c, parent, kids, i),
+    }
+}
+
+fn occurrences(
+    st: &mut PState<'_>,
+    id: ElementId,
+    parent: NodeId,
+    kids: &[InputElement],
+    i: &mut usize,
+) -> PResult<()> {
+    let schema = st.schema;
+    let e = schema.element(id);
+    // Elements with dfdl:inputValueCalc have no representation; skip them in the input.
+    if e.input_value_calc.is_some() {
+        while kids.get(*i).is_some_and(|k| matches(schema, id, k)) {
+            *i += 1;
+        }
+        return Ok(());
+    }
+    let mut n = 0u64;
+    if !e.hidden {
+        while kids.get(*i).is_some_and(|k| matches(schema, id, k)) && e.occurs.max.is_none_or(|m| n < m) {
+            element(st, Some(parent), id, Some(&kids[*i]))?;
+            *i += 1;
+            n += 1;
+        }
+    }
+    // Required occurrences that the input does not have: apply defaults (spec 9.7).
+    while n < e.occurs.min {
+        let m = st.infoset.mark(Some(parent));
+        match element(st, Some(parent), id, None) {
+            Ok(_) => n += 1,
+            Err(PErr::Parse(d)) => {
+                st.infoset.reset(m);
+                if matches!(e.occurs.kind, OccursCountKind::Implicit | OccursCountKind::Fixed) {
+                    return Err(PErr::Parse(d));
+                }
+                break;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(())
+}
+
+/// Selects the branch whose first element is the next input element, or else the first
+/// branch that defaults can satisfy (spec 9.7.2).
+fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement], i: &mut usize) -> PResult<()> {
+    let schema = st.schema;
+    if let Some(k) = kids.get(*i) {
+        for b in &c.branches {
+            let mut first = Vec::new();
+            first_elements(schema, b, &mut first);
+            if first.iter().any(|id| matches(schema, *id, k)) {
+                return term(st, b, parent, kids, i);
+            }
+        }
+    }
+    let mut failure = None;
+    for b in &c.branches {
+        let m = st.infoset.mark(Some(parent));
+        let start = *i;
+        match term(st, b, parent, kids, i) {
+            Ok(()) => return Ok(()),
+            Err(PErr::Parse(d)) => {
+                st.infoset.reset(m);
+                *i = start;
+                failure.get_or_insert(d);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let what = &c.common.description;
+    Err(match (kids.get(*i), failure) {
+        (Some(k), _) => st.ue_for(what, format!("Element {} does not match any choice branch", k.name)),
+        (None, Some(d)) => PErr::Parse(d),
+        (None, None) => st.ue_for(what, "No choice branch could be selected"),
+    })
+}
+
+/// Collects the element declarations that can come first in a term. Returns true if the
+/// term can have no input elements at all.
+fn first_elements(schema: &Schema, t: &Term, out: &mut Vec<ElementId>) -> bool {
+    match t {
+        Term::Element(id) => {
+            let e = schema.element(*id);
+            if e.input_value_calc.is_some() || e.hidden {
+                return true;
+            }
+            out.push(*id);
+            e.occurs.min == 0 || e.output_value_calc.is_some() || e.default.is_some()
+        }
+        Term::Sequence(s) => s.children.iter().all(|c| first_elements(schema, c, out)),
+        Term::Choice(c) => {
+            let mut empty = false;
+            for b in &c.branches {
+                empty |= first_elements(schema, b, out);
+            }
+            empty
+        }
+    }
+}

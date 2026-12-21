@@ -457,6 +457,82 @@ fn resolve(f: &Fields, c: &TextCalendar, prim: PrimType, strict: bool) -> Result
     })
 }
 
+/// Formats a calendar value as text (unparsing), the inverse of [`parse`].
+pub fn format(v: &Value, prim: PrimType, c: &TextCalendar) -> Result<String, String> {
+    let cal = match v {
+        Value::Date(c) | Value::Time(c) | Value::DateTime(c) => c.clone(),
+        other => return Err(format!("Cannot format {} as {prim}", other.prim_type())),
+    };
+    let implicit =
+        c.pattern_kind == CalendarPatternKind::Implicit || c.tokens.iter().any(|t| matches!(t, Token::Field('I', _)));
+    if implicit {
+        return Ok(v.to_canonical_string());
+    }
+    let days = days_from_civil(cal.year, cal.month as u32, cal.day as u32);
+    let mut out = String::new();
+    let num = |out: &mut String, n: i64, width: usize| out.push_str(&format!("{n:0width$}"));
+    for t in &c.tokens {
+        match t {
+            Token::Literal(s) => out.push_str(s),
+            Token::Field(letter, n) => {
+                let n = *n;
+                match letter {
+                    'G' => out.push_str(if cal.year > 0 { "AD" } else { "BC" }),
+                    'y' | 'u' | 'Y' if n == 2 => num(&mut out, cal.year.rem_euclid(100), 2),
+                    'y' | 'u' | 'Y' => num(&mut out, cal.year, n),
+                    'M' | 'L' if n >= 4 => out.push_str(MONTHS[cal.month as usize - 1]),
+                    'M' | 'L' if n == 3 => out.push_str(&MONTHS[cal.month as usize - 1][..3]),
+                    'M' | 'L' => num(&mut out, cal.month as i64, n),
+                    'd' => num(&mut out, cal.day as i64, n),
+                    'D' => num(&mut out, days - days_from_civil(cal.year, 1, 1) + 1, n),
+                    'E' if n >= 4 => out.push_str(DAYS[weekday(days) as usize - 1]),
+                    'E' => out.push_str(&DAYS[weekday(days) as usize - 1][..3]),
+                    'e' => {
+                        let local = (weekday(days) - c.first_day_of_week as i64).rem_euclid(7) + 1;
+                        num(&mut out, local, n)
+                    }
+                    'H' => num(&mut out, cal.hour as i64, n),
+                    'k' => num(&mut out, if cal.hour == 0 { 24 } else { cal.hour as i64 }, n),
+                    'K' => num(&mut out, (cal.hour % 12) as i64, n),
+                    'h' => num(&mut out, if cal.hour % 12 == 0 { 12 } else { (cal.hour % 12) as i64 }, n),
+                    'a' => out.push_str(if cal.hour < 12 { "AM" } else { "PM" }),
+                    'm' => num(&mut out, cal.minute as i64, n),
+                    's' => num(&mut out, cal.second as i64, n),
+                    'S' => {
+                        let digits = format!("{:09}", cal.nanos);
+                        let mut s: String = digits.chars().take(n).collect();
+                        while s.len() < n {
+                            s.push('0');
+                        }
+                        out.push_str(&s);
+                    }
+                    'z' | 'Z' | 'O' | 'v' | 'V' | 'x' | 'X' => out.push_str(&zone(&cal, *letter, n)),
+                    other => return Err(format!("Pattern letter '{other}' is not supported when unparsing")),
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The text of a time zone field.
+fn zone(cal: &Calendar, letter: char, n: usize) -> String {
+    let m = cal.tz_minutes.unwrap_or(0);
+    if letter == 'X' && m == 0 {
+        return "Z".to_string();
+    }
+    let sign = if m < 0 { '-' } else { '+' };
+    let (h, mm) = (m.abs() / 60, m.abs() % 60);
+    match (letter, n) {
+        ('z' | 'v' | 'V', _) | ('O', _) if m == 0 => if letter == 'O' { "GMT" } else { "UTC" }.to_string(),
+        ('z' | 'O' | 'v' | 'V', _) => format!("GMT{sign}{h}:{mm:02}"),
+        ('Z', 4) => format!("GMT{sign}{h:02}:{mm:02}"),
+        ('Z', _) | ('x' | 'X', 2 | 4) => format!("{sign}{h:02}{mm:02}"),
+        ('x' | 'X', 1) => format!("{sign}{h:02}"),
+        _ => format!("{sign}{h:02}:{mm:02}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

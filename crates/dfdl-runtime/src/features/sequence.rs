@@ -3,7 +3,7 @@
 use crate::expr_ctx::NodeRef;
 use crate::features::element::parse_element;
 use crate::features::markup::{self, TextCtx, text_ctx};
-use crate::features::{occurs, parse_term, statements};
+use crate::features::{element, occurs, parse_term, statements, unparse_term};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
 use dfdl_ir::length::Length;
@@ -480,4 +480,174 @@ fn children(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PR
         Some(s) => s.end(st),
         None => Ok(()),
     }
+}
+
+/// Separators while writing a sequence (unparsing).
+struct SepOut {
+    lits: Vec<Literal>,
+    tc: TextCtx,
+    position: SeparatorPosition,
+    policy: SeparatorSuppressionPolicy,
+    new_line: String,
+    /// Items written so far.
+    items: u64,
+    /// Empty items whose separators are written only if a present item follows.
+    pending: u64,
+}
+
+impl SepOut {
+    fn write(&self, st: &mut PState<'_>, what: &str) -> PResult<()> {
+        markup::write_delim(st, &self.tc, &self.lits, &self.new_line, what)
+    }
+
+    fn before(&mut self, st: &mut PState<'_>, what: &str) -> PResult<()> {
+        while self.pending > 0 {
+            self.pending -= 1;
+            self.before_one(st, what)?;
+            self.after(st, what)?;
+        }
+        self.before_one(st, what)
+    }
+
+    fn before_one(&mut self, st: &mut PState<'_>, what: &str) -> PResult<()> {
+        if self.position == SeparatorPosition::Prefix || (self.position == SeparatorPosition::Infix && self.items > 0) {
+            self.write(st, what)?;
+        }
+        Ok(())
+    }
+
+    fn after(&mut self, st: &mut PState<'_>, what: &str) -> PResult<()> {
+        if self.position == SeparatorPosition::Postfix {
+            self.write(st, what)?;
+        }
+        self.items += 1;
+        Ok(())
+    }
+}
+
+/// Writes a sequence and its members with their separators (unparsing).
+pub fn unparse(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize) -> PResult<()> {
+    let cur = st.parent.map(NodeRef::Real);
+    let r = unparse_body(st, s, cursor, cur);
+    statements::after_group(st, &s.common.statements);
+    r.map_err(|e| e.with_loc(&s.common.loc))
+}
+
+fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Option<NodeRef>) -> PResult<()> {
+    let schema = st.schema;
+    let what = s.common.description.as_str();
+    let tc = unparse_group_start(st, &s.common, cur)?;
+    let mut sep = match &s.separator {
+        Some(p) => {
+            let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+            Some(SepOut {
+                lits: markup::delims(st, &p.delims, cur, what)?,
+                tc,
+                position: p.position,
+                policy: p.suppression,
+                new_line: s.common.markup.output_new_line.clone(),
+                items: 0,
+                pending: 0,
+            })
+        }
+        None => None,
+    };
+    for c in &s.children {
+        match c {
+            Term::Element(id) => {
+                let e = schema.element(*id);
+                if e.input_value_calc.is_some() {
+                    continue;
+                }
+                let nodes = occurs::nodes_of(st, *id, cursor);
+                for (i, n) in nodes.iter().enumerate() {
+                    if let Some(sep) = &mut sep {
+                        sep.before(st, what)?;
+                    }
+                    st.occurs_index.push(i as u64 + 1);
+                    let r = element::unparse_element(st, *id, *n);
+                    st.occurs_index.pop();
+                    r?;
+                    if let Some(sep) = &mut sep {
+                        sep.after(st, what)?;
+                    }
+                }
+                // Positional sequences keep the separators of absent occurrences (spec 14.2.2).
+                if let Some(sep) = &mut sep
+                    && sep.policy != SeparatorSuppressionPolicy::AnyEmpty
+                    && let Some(max) = e.occurs.max
+                {
+                    sep.pending += max.saturating_sub(nodes.len() as u64);
+                }
+            }
+            _ if !has_rep(schema, c) => unparse_term(st, c, cursor)?,
+            _ => {
+                let Some(sep) = &mut sep else {
+                    unparse_term(st, c, cursor)?;
+                    continue;
+                };
+                let (pos, items, pending, first) = (st.pos, sep.items, sep.pending, *cursor);
+                sep.before(st, what)?;
+                let content = st.pos;
+                unparse_term(st, c, cursor)?;
+                let empty = st.pos == content && *cursor == first;
+                if empty && sep.policy != SeparatorSuppressionPolicy::Never {
+                    st.truncate_output(pos);
+                    sep.items = items;
+                    sep.pending = pending + (sep.policy != SeparatorSuppressionPolicy::AnyEmpty) as u64;
+                } else {
+                    sep.after(st, what)?;
+                }
+            }
+        }
+    }
+    if let Some(sep) = &mut sep
+        && sep.policy == SeparatorSuppressionPolicy::Never
+        && sep.pending > 0
+    {
+        let n = sep.pending;
+        sep.pending = 0;
+        for _ in 0..n {
+            sep.before(st, what)?;
+            sep.after(st, what)?;
+        }
+    }
+    unparse_group_end(st, &s.common, tc.as_ref(), cur)
+}
+
+/// Writes the alignment, leading skip and initiator of a group, and runs its variable
+/// statements (unparsing). Returns the text context of the group.
+pub fn unparse_group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>) -> PResult<Option<TextCtx>> {
+    let what = c.description.as_str();
+    st.use_bit_order(c.bit_order, what)?;
+    st.write_fill(c.leading_skip_bits, c.fill_byte);
+    st.write_align(c.alignment_bits, c.fill_byte);
+    let tc = match &c.encoding {
+        Some(_) => Some(text_ctx(st, c, cur)?),
+        None => None,
+    };
+    statements::enter_group(st, &c.statements, cur)?;
+    if let Some(p) = &c.markup.initiator {
+        let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+        let list = markup::delims(st, p, cur, what)?;
+        markup::write_delim(st, &tc, &list, &c.markup.output_new_line, what)?;
+    }
+    Ok(tc)
+}
+
+/// Writes the terminator and trailing skip of a group (unparsing).
+pub fn unparse_group_end(
+    st: &mut PState<'_>,
+    c: &TermCommon,
+    tc: Option<&TextCtx>,
+    cur: Option<NodeRef>,
+) -> PResult<()> {
+    let what = c.description.as_str();
+    if let Some(p) = &c.markup.terminator {
+        let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+        let list = markup::delims(st, p, cur, what)?;
+        markup::write_delim(st, tc, &list, &c.markup.output_new_line, what)?;
+    }
+    st.write_fill(c.trailing_skip_bits, c.fill_byte);
+    Ok(())
 }
