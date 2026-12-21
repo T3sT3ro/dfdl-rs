@@ -270,7 +270,7 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
         Some(_) => Some(text_ctx(st, &e.common, cur)?),
         None => None,
     };
-    let new_line = e.common.markup.output_new_line.as_str();
+    let new_line = &markup::new_line(st, &e.common.markup.output_new_line, cur, what)?;
     let data_start = st.pos;
     if let Some(p) = &e.common.markup.initiator {
         let tc = tc.as_ref().ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
@@ -370,7 +370,8 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
                 c.repeat(width as usize)
             }
             NilKind::LiteralValue => {
-                spec.literals.first().map(|l| l.unparse_text(&e.common.markup.output_new_line)).unwrap_or_default()
+                let nl = markup::new_line(st, &e.common.markup.output_new_line, Some(NodeRef::Real(node)), what)?;
+                spec.literals.first().map(|l| l.unparse_text(&nl)).unwrap_or_default()
             }
             NilKind::LogicalValue => spec.logical_values.first().cloned().unwrap_or_default(),
         };
