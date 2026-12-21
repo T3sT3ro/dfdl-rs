@@ -207,7 +207,9 @@ fn unparse_test(
         Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
         None => return (Status::Fail, "the test case has no document".into()),
     };
-    if out.bit_len != expected.bit_len || out.data != expected.bytes {
+    // Like Daffodil, compare whole bytes unless the expected document ends inside a byte.
+    let bit_len = if expected.bit_len % 8 == 0 { out.bit_len.div_ceil(8) * 8 } else { out.bit_len };
+    if bit_len != expected.bit_len || out.data != expected.bytes {
         return (
             Status::Fail,
             format!(
