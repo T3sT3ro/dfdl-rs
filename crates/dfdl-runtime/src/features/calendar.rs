@@ -518,18 +518,38 @@ pub fn format(v: &Value, prim: PrimType, c: &TextCalendar) -> Result<String, Str
 /// The text of a time zone field.
 fn zone(cal: &Calendar, letter: char, n: usize) -> String {
     let m = cal.tz_minutes.unwrap_or(0);
-    if letter == 'X' && m == 0 {
-        return "Z".to_string();
-    }
     let sign = if m < 0 { '-' } else { '+' };
     let (h, mm) = (m.abs() / 60, m.abs() % 60);
+    // ICU's localized GMT formats, as in "GMT-5" and "GMT-05:00".
+    let short_gmt = || match (m, mm) {
+        (0, _) => "GMT".to_string(),
+        (_, 0) => format!("GMT{sign}{h}"),
+        _ => format!("GMT{sign}{h}:{mm:02}"),
+    };
+    let long_gmt = || if m == 0 { "GMT".to_string() } else { format!("GMT{sign}{h:02}:{mm:02}") };
+    let iso = |colon: bool, short: bool| match (short && mm == 0, colon) {
+        (true, _) => format!("{sign}{h:02}"),
+        (false, true) => format!("{sign}{h:02}:{mm:02}"),
+        (false, false) => format!("{sign}{h:02}{mm:02}"),
+    };
     match (letter, n) {
-        ('z' | 'v' | 'V', _) | ('O', _) if m == 0 => if letter == 'O' { "GMT" } else { "UTC" }.to_string(),
-        ('z' | 'O' | 'v' | 'V', _) => format!("GMT{sign}{h}:{mm:02}"),
-        ('Z', 4) => format!("GMT{sign}{h:02}:{mm:02}"),
-        ('Z', _) | ('x' | 'X', 2 | 4) => format!("{sign}{h:02}{mm:02}"),
-        ('x' | 'X', 1) => format!("{sign}{h:02}"),
-        _ => format!("{sign}{h:02}:{mm:02}"),
+        ('X', _) if m == 0 => "Z".to_string(),
+        ('z' | 'O' | 'v', 4) | ('V', 2 | 4) | ('Z', 4) => long_gmt(),
+        ('z' | 'O' | 'v', _) => short_gmt(),
+        // The short time zone ID: values carry only an offset.
+        ('V', 1) => if m == 0 { "gmt" } else { "unk" }.to_string(),
+        ('V', _) => "Unknown City".to_string(),
+        ('Z', 5) => {
+            if m == 0 {
+                "Z".to_string()
+            } else {
+                iso(true, false)
+            }
+        }
+        ('Z', _) => iso(false, false),
+        ('x' | 'X', 1) => iso(false, true),
+        ('x' | 'X', 2 | 4) => iso(false, false),
+        _ => iso(true, false),
     }
 }
 
