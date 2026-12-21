@@ -123,16 +123,27 @@ impl InfosetOutputter for XmlInfosetWriter {
 }
 
 /// Writes an infoset as XML. Namespace prefixes are declared on the root element.
-pub fn infoset_to_xml(infoset: &Infoset, prefixes: BTreeMap<String, String>) -> String {
+/// `preferred` gives prefixes to use by namespace; other namespaces get `ns1`, `ns2`, ...
+pub fn infoset_to_xml(infoset: &Infoset, preferred: &BTreeMap<String, String>) -> String {
     // Collect namespaces first, so that all declarations go on the root.
-    let mut prefixes = prefixes;
-    let mut n = prefixes.len();
+    let mut prefixes = BTreeMap::new();
+    let mut n = 0;
     for i in 0..infoset.len() {
         let ns = &infoset.node(dfdl_core::infoset::NodeId(i as u32)).name.ns;
-        if !ns.is_empty() && !prefixes.contains_key(ns) {
-            n += 1;
-            prefixes.insert(ns.clone(), format!("ns{n}"));
+        if ns.is_empty() || prefixes.contains_key(ns) {
+            continue;
         }
+        let p = match preferred.get(ns).filter(|p| !prefixes.values().any(|q| q == *p)) {
+            Some(p) => p.clone(),
+            None => loop {
+                n += 1;
+                let p = format!("ns{n}");
+                if !preferred.values().any(|q| *q == p) {
+                    break p;
+                }
+            },
+        };
+        prefixes.insert(ns.clone(), p);
     }
     let mut w = XmlInfosetWriter::new(prefixes, true);
     infoset.walk(&mut w);

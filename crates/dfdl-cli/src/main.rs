@@ -129,7 +129,7 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
         eprintln!("{e}");
         return Ok(ExitCode::FAILURE);
     }
-    println!("{}", dfdl::to_xml(&out.infoset));
+    println!("{}", p.to_xml(&out.infoset));
     let left = data.len() as u64 * 8 - out.bits_consumed;
     if left > 0 {
         eprintln!("Left over data: {left} bit(s) after bit {}", out.bits_consumed);

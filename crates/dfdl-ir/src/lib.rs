@@ -33,6 +33,7 @@ pub use markup::Markup;
 pub use nil::NilSpec;
 pub use occurs::Occurs;
 pub use statements::{Statements, VariableDef};
+use std::collections::BTreeMap;
 pub use text::TextRep;
 
 /// A property value that is either known when compiling or computed by an expression.
@@ -71,6 +72,8 @@ pub struct Schema {
     pub roots: Vec<ElementId>,
     pub variables: Vec<VariableDef>,
     pub tunables: Tunables,
+    /// The prefixes that the schema documents bind to their target namespaces, by namespace.
+    pub prefixes: BTreeMap<String, String>,
 }
 
 /// Daffodil tunables that change how data is processed.
