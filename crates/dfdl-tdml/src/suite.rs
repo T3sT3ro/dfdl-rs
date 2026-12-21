@@ -18,6 +18,33 @@ pub enum TestKind {
     Unparser,
 }
 
+/// How a test case checks that parsing and unparsing agree: the TDML roundTrip attribute.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoundTrip {
+    None,
+    /// Parser test cases unparse the infoset and compare the data with the original data.
+    /// Unparser test cases parse the data and compare the infoset with the original
+    /// infoset; the other kinds of round trip do the same for them.
+    OnePass,
+    /// Parser test cases unparse the infoset, parse that data again and compare the
+    /// infoset with the expected infoset.
+    TwoPass,
+    /// Like `TwoPass`, then unparse again and compare the data with the first unparse.
+    ThreePass,
+}
+
+impl RoundTrip {
+    /// Reads an attribute value; unknown values mean no round trip.
+    pub fn parse(s: &str) -> RoundTrip {
+        match s.trim() {
+            "true" | "onePass" => RoundTrip::OnePass,
+            "twoPass" => RoundTrip::TwoPass,
+            "threePass" => RoundTrip::ThreePass,
+            _ => RoundTrip::None,
+        }
+    }
+}
+
 /// A schema defined inside the TDML file (`tdml:defineSchema`).
 #[derive(Clone, Debug)]
 pub struct EmbeddedSchema {
@@ -85,6 +112,7 @@ pub struct TestCase {
     pub model: Option<String>,
     pub config: Option<String>,
     pub validation: String,
+    pub round_trip: RoundTrip,
     pub implementations: Vec<String>,
     pub document: Option<Vec<Part>>,
     pub infoset: Option<Result<ENode, String>>,
@@ -130,6 +158,8 @@ impl Suite {
             roxmltree::Document::parse_with_options(&text, opts).map_err(|e| format!("{}: {e}", path.display()))?;
         let root = doc.root_element();
         let default_validation = root.attribute("defaultValidation").unwrap_or("off").to_string();
+        // Like Daffodil's runner, no round trip unless the suite or the test case asks.
+        let default_round_trip = root.attribute("defaultRoundTrip").map_or(RoundTrip::None, RoundTrip::parse);
         let default_impls: Vec<String> = root
             .attribute("defaultImplementations")
             .unwrap_or("daffodil ibm")
@@ -150,7 +180,7 @@ impl Suite {
                     suite.configs.insert(name, read_config(n));
                 }
                 "parserTestCase" | "unparserTestCase" => {
-                    suite.tests.push(test_case(n, path, &default_validation, &default_impls));
+                    suite.tests.push(test_case(n, path, &default_validation, default_round_trip, &default_impls));
                 }
                 _ => {}
             }
@@ -262,7 +292,13 @@ fn embedded_schema(text: &str, n: Node<'_, '_>, tdml_path: &Path, name: &str) ->
     EmbeddedSchema { uri, text: out }
 }
 
-fn test_case(n: Node<'_, '_>, tdml_path: &Path, default_validation: &str, default_impls: &[String]) -> TestCase {
+fn test_case(
+    n: Node<'_, '_>,
+    tdml_path: &Path,
+    default_validation: &str,
+    default_round_trip: RoundTrip,
+    default_impls: &[String],
+) -> TestCase {
     let kind = if n.tag_name().name() == "parserTestCase" { TestKind::Parser } else { TestKind::Unparser };
     let document = tdml(n, "document").map(|d| document(d));
     let infoset = tdml(n, "infoset").and_then(|i| tdml(i, "dfdlInfoset")).map(|d| expected_infoset(d, tdml_path));
@@ -279,6 +315,7 @@ fn test_case(n: Node<'_, '_>, tdml_path: &Path, default_validation: &str, defaul
         model: n.attribute("model").map(str::to_string),
         config: n.attribute("config").map(str::to_string),
         validation: n.attribute("validation").unwrap_or(default_validation).to_string(),
+        round_trip: n.attribute("roundTrip").map_or(default_round_trip, RoundTrip::parse),
         implementations: n
             .attribute("implementations")
             .map(|s| s.split_whitespace().map(str::to_string).collect())

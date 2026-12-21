@@ -1,21 +1,22 @@
 //! A runner for TDML (Test Data Markup Language) files, the test format of Apache Daffodil.
 //!
-//! Parser and unparser test cases run; round trips are not checked yet. Expected errors
-//! match as case-insensitive substrings of the diagnostics, as in Daffodil.
+//! Parser and unparser test cases run, with the round trips that they ask for. Expected
+//! errors match as case-insensitive substrings of the diagnostics, as in Daffodil.
 
 pub mod compare;
 pub mod document;
 pub mod suite;
 
 use dfdl::{
-    CompileOptions, Diagnostic, FileResolver, ParseOptions, Processor, SchemaResolver, UnparseOptions, ValidationMode,
+    CompileOptions, Diagnostic, FileResolver, Infoset, ParseOptions, Processor, SchemaResolver, UnparseOptions,
+    UnparseOutcome, ValidationMode,
 };
 use dfdl_core::xml::XmlDocument;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use suite::{Config, Suite, TestCase, TestKind};
+use suite::{Config, ENode, RoundTrip, Suite, TestCase, TestKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Status {
@@ -131,20 +132,20 @@ impl Runner {
                 value: value.clone(),
             })
             .collect();
-        if t.kind == TestKind::Unparser {
-            return unparse_test(t, &processor, variables, dir);
-        }
-        let data = match t.document.as_deref().map(|p| document::build(p, dir)) {
-            Some(Ok(d)) => d,
-            Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
-            None => return (Status::Fail, "the test case has no document".into()),
-        };
         let validation = match t.validation.as_str() {
             "on" => ValidationMode::Full,
             "limited" => ValidationMode::Limited,
             _ => ValidationMode::Off,
         };
         let opts = ParseOptions { validation, variables };
+        if t.kind == TestKind::Unparser {
+            return unparse_test(t, &processor, &opts, dir);
+        }
+        let data = match t.document.as_deref().map(|p| document::build(p, dir)) {
+            Some(Ok(d)) => d,
+            Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
+            None => return (Status::Fail, "the test case has no document".into()),
+        };
         let out = processor.parse_bits(&data.bytes, data.bit_len, &opts);
         let mut diags: Vec<Diagnostic> = processor.warnings().to_vec();
         diags.extend(out.diagnostics.iter().cloned());
@@ -169,30 +170,82 @@ impl Runner {
                 return (Status::Fail, format!("validation errors do not match: {m}"));
             }
         }
-        match &t.infoset {
-            Some(Ok(e)) => match compare::compare(&out.infoset, e) {
-                Ok(()) => (Status::Pass, String::new()),
-                Err(m) => (Status::Fail, m),
-            },
-            Some(Err(m)) => (Status::Fail, format!("bad expected infoset: {m}")),
-            None => (Status::Pass, String::new()),
+        let expected = match &t.infoset {
+            Some(Ok(e)) => {
+                if let Err(m) = compare::compare(&out.infoset, e) {
+                    return (Status::Fail, m);
+                }
+                Some(e)
+            }
+            Some(Err(m)) => return (Status::Fail, format!("bad expected infoset: {m}")),
+            None => None,
+        };
+        match round_trip_parsed(t.round_trip, &processor, &out.infoset, &data, expected, &opts) {
+            Ok(()) => (Status::Pass, String::new()),
+            Err(m) => (Status::Fail, format!("round trip: {m}")),
         }
     }
 }
 
-/// Unparses the infoset of an unparser test case and compares the data with its document.
-fn unparse_test(
-    t: &TestCase,
+/// The round trip of a parser test case whose parse passed.
+fn round_trip_parsed(
+    rt: RoundTrip,
     processor: &Processor,
-    variables: Vec<dfdl_runtime::ExternalVariable>,
-    dir: &Path,
-) -> (Status, String) {
-    let input = match &t.infoset {
-        Some(Ok(e)) => e.to_input(),
+    infoset: &Infoset,
+    data: &document::Data,
+    expected: Option<&ENode>,
+    opts: &ParseOptions,
+) -> Result<(), String> {
+    if rt == RoundTrip::None {
+        return Ok(());
+    }
+    let first = unparse(processor, infoset, opts)?;
+    if rt == RoundTrip::OnePass {
+        return data_mismatch(&first.data, first.bit_len, &data.bytes, data.bit_len).map_or(Ok(()), Err);
+    }
+    let again = reparse(processor, &first.data, first.bit_len, opts)?;
+    if let Some(e) = expected {
+        compare::compare(&again, e).map_err(|m| format!("reparse: {m}"))?;
+    }
+    if rt == RoundTrip::ThreePass {
+        let second = unparse(processor, &again, opts)?;
+        if let Some(m) = data_mismatch(&second.data, second.bit_len, &first.data, first.bit_len) {
+            return Err(format!("second unparse: {m}"));
+        }
+    }
+    Ok(())
+}
+
+/// Unparses the visible part of a parsed infoset.
+fn unparse(processor: &Processor, infoset: &Infoset, opts: &ParseOptions) -> Result<UnparseOutcome, String> {
+    let root = infoset.root().ok_or("the parse produced no infoset")?;
+    let out = processor.unparse(&infoset.to_input(root), &UnparseOptions { variables: opts.variables.clone() });
+    match &out.error {
+        Some(e) => Err(format!("unparse failed: {e}")),
+        None => Ok(out),
+    }
+}
+
+/// Parses data of a round trip, which must be used to the end.
+fn reparse(processor: &Processor, data: &[u8], bit_len: u64, opts: &ParseOptions) -> Result<Infoset, String> {
+    let out = processor.parse_bits(data, bit_len, opts);
+    if let Some(e) = &out.error {
+        return Err(format!("reparse failed: {e}"));
+    }
+    if out.bits_consumed < bit_len {
+        return Err(format!("reparse left {} of {bit_len} bits over", bit_len - out.bits_consumed));
+    }
+    Ok(out.infoset)
+}
+
+/// Unparses the infoset of an unparser test case and compares the data with its document.
+fn unparse_test(t: &TestCase, processor: &Processor, opts: &ParseOptions, dir: &Path) -> (Status, String) {
+    let infoset = match &t.infoset {
+        Some(Ok(e)) => e,
         Some(Err(m)) => return (Status::Fail, format!("bad infoset: {m}")),
         None => return (Status::Fail, "the test case has no infoset".into()),
     };
-    let out = processor.unparse(&input, &UnparseOptions { variables });
+    let out = processor.unparse(&infoset.to_input(), &UnparseOptions { variables: opts.variables.clone() });
     let mut diags: Vec<Diagnostic> = processor.warnings().to_vec();
     diags.extend(out.diagnostics.iter().cloned());
     if let Some(e) = &out.error {
@@ -210,6 +263,15 @@ fn unparse_test(
     let mismatch = data_mismatch(&out.data, out.bit_len, &expected.bytes, expected.bit_len);
     // Tests of the TDML runner itself expect the error that a data mismatch reports.
     match (mismatch, t.errors.is_empty()) {
+        // The round trip parses the data and compares the infoset with the original.
+        (None, true) if t.round_trip != RoundTrip::None => {
+            match reparse(processor, &expected.bytes, expected.bit_len, opts)
+                .and_then(|i| compare::compare(&i, infoset).map_err(|m| format!("reparse: {m}")))
+            {
+                Ok(()) => (Status::Pass, String::new()),
+                Err(m) => (Status::Fail, format!("round trip: {m}")),
+            }
+        }
         (None, true) => (Status::Pass, String::new()),
         (None, false) => (Status::Fail, format!("expected errors {:?}, but the unparse succeeded", t.errors)),
         (Some(m), true) => (Status::Fail, m),
