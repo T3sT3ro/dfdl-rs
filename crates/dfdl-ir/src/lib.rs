@@ -1,0 +1,190 @@
+//! The compiled form of a DFDL schema.
+//!
+//! The schema compiler produces a [`Schema`]; the runtime interprets it, and code generators
+//! translate it. All DFDL properties are resolved here: a value is either a constant or a
+//! compiled expression ([`Prop`]), so consumers never look at XML or property scoping.
+//!
+//! Modules follow the feature slices of the roadmap: [`length`], [`markup`] (initiators,
+//! terminators, separators), [`text`], [`binary`], [`group`] (sequences and choices),
+//! [`occurs`], [`nil`] and [`statements`].
+
+pub mod binary;
+pub mod group;
+pub mod length;
+pub mod literals;
+pub mod markup;
+pub mod nil;
+pub mod occurs;
+pub mod statements;
+pub mod text;
+
+use dfdl_core::props::{EncodingErrorPolicy, Representation};
+use dfdl_core::{PrimType, QName, SchemaLoc, Value};
+use dfdl_expr::CompiledExpr;
+use dfdl_io::{BitOrder, Charset};
+use std::sync::Arc;
+
+pub use binary::BinaryRep;
+pub use group::{Choice, Sequence, Term};
+pub use length::Length;
+pub use markup::Markup;
+pub use nil::NilSpec;
+pub use occurs::Occurs;
+pub use statements::{Statements, VariableDef};
+pub use text::TextRep;
+
+/// A property value that is either known when compiling or computed by an expression.
+#[derive(Clone, Debug)]
+pub enum Prop<T> {
+    Const(T),
+    Expr(Arc<CompiledExpr>),
+}
+
+impl<T> Prop<T> {
+    pub fn as_const(&self) -> Option<&T> {
+        match self {
+            Prop::Const(t) => Some(t),
+            Prop::Expr(_) => None,
+        }
+    }
+}
+
+/// Index of an element in [`Schema::elements`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ElementId(pub u32);
+
+/// Index of a variable in [`Schema::variables`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct VariableId(pub u32);
+
+/// A compiled schema.
+///
+/// Every use of an element (each local declaration or element reference, under each
+/// global element that is used as a root) is a separate [`Element`], because the properties
+/// of a use depend on where it appears.
+#[derive(Clone, Debug, Default)]
+pub struct Schema {
+    pub elements: Vec<Element>,
+    /// The global elements, which can be document roots.
+    pub roots: Vec<ElementId>,
+    pub variables: Vec<VariableDef>,
+}
+
+impl Schema {
+    pub fn element(&self, id: ElementId) -> &Element {
+        &self.elements[id.0 as usize]
+    }
+
+    /// Finds a root by name. If `ns` is `None`, only the local name must match.
+    pub fn find_root(&self, local: &str, ns: Option<&str>) -> Option<ElementId> {
+        self.roots.iter().copied().find(|id| {
+            let n = &self.element(*id).name;
+            n.local == local && ns.is_none_or(|ns| n.ns == ns)
+        })
+    }
+
+    pub fn variable(&self, name: &QName) -> Option<VariableId> {
+        self.variables.iter().position(|v| &v.name == name).map(|i| VariableId(i as u32))
+    }
+}
+
+/// Properties that every term (element, sequence or choice) has.
+#[derive(Clone, Debug)]
+pub struct TermCommon {
+    /// Where the term is declared.
+    pub loc: SchemaLoc,
+    /// A readable description for diagnostics, such as `element ex:rec/ex:len`.
+    pub description: String,
+    /// Required alignment in bits; 1 means none.
+    pub alignment_bits: u64,
+    pub leading_skip_bits: u64,
+    pub trailing_skip_bits: u64,
+    pub markup: Markup,
+    /// The text encoding of markup and text content, if the term needs one.
+    pub encoding: Option<Prop<Charset>>,
+    pub encoding_error_policy: EncodingErrorPolicy,
+    pub bit_order: BitOrder,
+    pub statements: Statements,
+}
+
+/// An element declaration as used at one place in the schema.
+#[derive(Clone, Debug)]
+pub struct Element {
+    pub id: ElementId,
+    pub name: QName,
+    pub common: TermCommon,
+    pub occurs: Occurs,
+    pub nillable: bool,
+    pub nil: Option<NilSpec>,
+    pub length: Length,
+    pub content: Content,
+    /// The XSD default value, in its lexical form.
+    pub default: Option<String>,
+    /// The XSD fixed value, in its lexical form.
+    pub fixed: Option<String>,
+    /// dfdl:inputValueCalc: the element has no representation and takes this value.
+    pub input_value_calc: Option<Arc<CompiledExpr>>,
+    /// dfdl:outputValueCalc (used when unparsing).
+    pub output_value_calc: Option<Arc<CompiledExpr>>,
+    /// dfdl:emptyValueDelimiterPolicy.
+    pub empty_value_delimiter_policy: dfdl_core::props::DelimiterPolicy,
+    /// dfdl:emptyElementParsePolicy is treatAsAbsent.
+    pub empty_is_absent: bool,
+    /// The element is inside a hidden group and is not part of the visible infoset.
+    pub hidden: bool,
+}
+
+impl Element {
+    pub fn simple(&self) -> Option<&SimpleType> {
+        match &self.content {
+            Content::Simple(s) => Some(s),
+            Content::Complex(_) => None,
+        }
+    }
+
+    pub fn is_simple(&self) -> bool {
+        matches!(self.content, Content::Simple(_))
+    }
+
+    /// True if this element is an array or an optional element.
+    pub fn is_array_or_optional(&self) -> bool {
+        self.occurs.min != 1 || self.occurs.max != Some(1)
+    }
+}
+
+/// The content of an element.
+#[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // built once per element; boxing would only add indirection
+pub enum Content {
+    Simple(SimpleType),
+    /// The model group of a complex type.
+    Complex(Term),
+}
+
+/// A simple type with its representation.
+#[derive(Clone, Debug)]
+pub struct SimpleType {
+    pub prim: PrimType,
+    pub representation: Representation,
+    /// Present for text representation.
+    pub text: Option<TextRep>,
+    /// Present for binary representation.
+    pub binary: Option<BinaryRep>,
+    pub facets: Facets,
+}
+
+/// XSD facets of a simple type (spec 5.3).
+#[derive(Clone, Debug, Default)]
+pub struct Facets {
+    pub length: Option<u64>,
+    pub min_length: Option<u64>,
+    pub max_length: Option<u64>,
+    pub patterns: Vec<String>,
+    pub enumerations: Vec<String>,
+    pub min_inclusive: Option<Value>,
+    pub max_inclusive: Option<Value>,
+    pub min_exclusive: Option<Value>,
+    pub max_exclusive: Option<Value>,
+    pub total_digits: Option<u32>,
+    pub fraction_digits: Option<u32>,
+}
