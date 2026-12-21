@@ -173,7 +173,7 @@ fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Op
         Representation::Binary => match region {
             Region::Bits(n) => binary::parse(st, s, n, NodeRef::Real(node), what)?,
             Region::Chars(_) => return Err(st.sde(what, "lengthUnits 'characters' is not allowed for binary data")),
-            Region::Delimited => delimited_binary(st, e, s, tc)?,
+            Region::Delimited => delimited_binary(st, e, s, node, tc)?,
         },
     };
     st.infoset.node_mut(node).content_range = Some((start, st.pos));
@@ -185,15 +185,27 @@ fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Op
     Ok(())
 }
 
-/// Binary data with lengthKind 'delimited': the bytes up to the next delimiter.
-fn delimited_binary(st: &mut PState<'_>, e: &Element, s: &SimpleType, tc: Option<&TextCtx>) -> PResult<Value> {
+/// Binary data with lengthKind 'delimited': the bytes up to the next delimiter. Only
+/// xs:hexBinary and packed decimal numbers and calendars can be delimited (spec 12.3.2).
+fn delimited_binary(
+    st: &mut PState<'_>,
+    e: &Element,
+    s: &SimpleType,
+    node: NodeId,
+    tc: Option<&TextCtx>,
+) -> PResult<Value> {
     let what = e.common.description.as_str();
-    if s.prim != PrimType::HexBinary {
+    if s.prim != PrimType::HexBinary && !binary::is_packed(s) {
         return Err(st.sde(what, format!("lengthKind 'delimited' is not supported for binary {}", s.prim)));
     }
     let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
     let raw = TextCtx { charset: Charset::Iso8859_1, ..*tc };
+    let start = st.pos;
     let sc = markup::scan(st, &raw, None);
+    if s.prim != PrimType::HexBinary {
+        st.pos = start;
+        return binary::parse(st, s, sc.end - start, NodeRef::Real(node), what);
+    }
     st.pos = sc.end;
     Ok(Value::HexBinary(sc.text.chars().map(|c| c as u32 as u8).collect()))
 }

@@ -168,6 +168,21 @@ fn check_number_length(
     Ok((signed && bits > 1, warning))
 }
 
+/// True for numbers and calendars with a packed decimal representation: packed, BCD or
+/// IBM 4690 packed.
+pub fn is_packed(s: &SimpleType) -> bool {
+    let Some(b) = s.binary.as_ref() else { return false };
+    if s.prim.is_calendar() {
+        matches!(
+            b.calendar_rep,
+            Some(BinaryCalendarRep::Bcd | BinaryCalendarRep::Packed | BinaryCalendarRep::Ibm4690Packed)
+        )
+    } else {
+        s.prim.is_numeric()
+            && matches!(b.number_rep, BinaryNumberRep::Bcd | BinaryNumberRep::Packed | BinaryNumberRep::Ibm4690Packed)
+    }
+}
+
 /// Decodes packed decimal, BCD and IBM 4690 packed digits (spec 13.7).
 pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Result<BigInt, String> {
     let nibbles: Vec<u8> = bytes.iter().flat_map(|x| [x >> 4, x & 0xF]).collect();
