@@ -1,0 +1,189 @@
+//! Evaluates DFDL expressions against the infoset that is being built.
+
+use crate::state::{PErr, PResult, PState};
+use dfdl_core::infoset::NodeId;
+use dfdl_core::props::LengthUnits;
+use dfdl_core::{DiagKind, Diagnostic, PrimType, QName, Value};
+use dfdl_expr::{CompiledExpr, Context, ExprError, ExprErrorKind};
+use dfdl_ir::{ElementId, Prop};
+
+/// A node handle for expressions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeRef {
+    Real(NodeId),
+    /// An element that does not exist yet, such as the array element whose
+    /// dfdl:occursCount is being evaluated. Only its parent can be reached.
+    Pending {
+        parent: Option<NodeId>,
+        decl: ElementId,
+    },
+}
+
+pub struct ExprCtx<'s, 'a> {
+    pub st: &'s PState<'a>,
+    pub current: Option<NodeRef>,
+}
+
+impl ExprCtx<'_, '_> {
+    fn real(&self, n: NodeRef) -> Result<NodeId, ExprError> {
+        match n {
+            NodeRef::Real(id) => Ok(id),
+            NodeRef::Pending { decl, .. } => {
+                Err(ExprError::dynamic(format!("Element {} has no value yet", self.st.schema.element(decl).name)))
+            }
+        }
+    }
+}
+
+impl Context for ExprCtx<'_, '_> {
+    type Node = NodeRef;
+
+    fn current(&self) -> Option<NodeRef> {
+        self.current
+    }
+
+    fn root(&self) -> Option<NodeRef> {
+        self.st.infoset.root().map(NodeRef::Real)
+    }
+
+    fn parent(&self, n: NodeRef) -> Option<NodeRef> {
+        match n {
+            NodeRef::Real(id) => self.st.infoset.node(id).parent.map(NodeRef::Real),
+            NodeRef::Pending { parent, .. } => parent.map(NodeRef::Real),
+        }
+    }
+
+    fn children(&self, n: NodeRef) -> Vec<NodeRef> {
+        match n {
+            NodeRef::Real(id) => self.st.infoset.node(id).children.iter().map(|c| NodeRef::Real(*c)).collect(),
+            NodeRef::Pending { .. } => Vec::new(),
+        }
+    }
+
+    fn name(&self, n: NodeRef) -> QName {
+        match n {
+            NodeRef::Real(id) => self.st.infoset.node(id).name.clone(),
+            NodeRef::Pending { decl, .. } => self.st.schema.element(decl).name.clone(),
+        }
+    }
+
+    fn value(&self, n: NodeRef) -> Result<Value, ExprError> {
+        let id = self.real(n)?;
+        let node = self.st.infoset.node(id);
+        if node.nilled {
+            return Err(ExprError::dynamic(format!("Element {} is nilled", node.name)));
+        }
+        if node.prim.is_none() {
+            return Err(ExprError::dynamic(format!("Element {} is complex and has no value", node.name)));
+        }
+        node.value.clone().ok_or_else(|| ExprError::dynamic(format!("Element {} does not have a value yet", node.name)))
+    }
+
+    fn nilled(&self, n: NodeRef) -> Option<bool> {
+        let NodeRef::Real(id) = n else { return None };
+        let node = self.st.infoset.node(id);
+        let decl = self.st.schema.element(ElementId(node.decl));
+        decl.nillable.then_some(node.nilled)
+    }
+
+    fn variable(&self, name: &QName) -> Result<Value, ExprError> {
+        crate::features::statements::read_variable(self.st, name)
+    }
+
+    fn occurs_index(&self) -> Result<u64, ExprError> {
+        self.st
+            .occurs_index
+            .last()
+            .copied()
+            .ok_or_else(|| ExprError::dynamic("dfdl:occursIndex() is only allowed inside an array"))
+    }
+
+    fn value_length(&self, n: NodeRef, units: LengthUnits) -> Result<u64, ExprError> {
+        let id = self.real(n)?;
+        let node = self.st.infoset.node(id);
+        let (s, e) = node.content_range.ok_or_else(|| ExprError::dynamic("The value length is not known yet"))?;
+        length_in(units, e - s, node.value.as_ref())
+    }
+
+    fn content_length(&self, n: NodeRef, units: LengthUnits) -> Result<u64, ExprError> {
+        let id = self.real(n)?;
+        let node = self.st.infoset.node(id);
+        let (s, e) = node.content_range.ok_or_else(|| ExprError::dynamic("The content length is not known yet"))?;
+        length_in(units, e - s, node.value.as_ref())
+    }
+
+    fn check_constraints(&self, n: NodeRef) -> Result<bool, ExprError> {
+        let id = self.real(n)?;
+        Ok(crate::features::validation::check_node(self.st, id).is_ok())
+    }
+
+    fn prim_type(&self, n: NodeRef) -> Option<PrimType> {
+        match n {
+            NodeRef::Real(id) => {
+                let node = self.st.infoset.node(id);
+                self.st.schema.element(ElementId(node.decl)).simple().map(|s| s.prim)
+            }
+            NodeRef::Pending { decl, .. } => self.st.schema.element(decl).simple().map(|s| s.prim),
+        }
+    }
+}
+
+fn length_in(units: LengthUnits, bits: u64, value: Option<&Value>) -> Result<u64, ExprError> {
+    Ok(match units {
+        LengthUnits::Bits => bits,
+        LengthUnits::Bytes => bits.div_ceil(8),
+        LengthUnits::Characters => match value {
+            Some(Value::String(s)) => s.chars().count() as u64,
+            _ => return Err(ExprError::dynamic("Length in characters is only known for strings")),
+        },
+    })
+}
+
+/// Maps an expression failure to a parse failure.
+pub fn expr_err(e: ExprError, what: &str, pos: u64) -> PErr {
+    let d = |k| Diagnostic::new(k, e.message.clone()).with_component(what.to_string()).at_bit(pos);
+    match e.kind {
+        ExprErrorKind::Dynamic => PErr::Parse(d(DiagKind::ParseError)),
+        ExprErrorKind::Static | ExprErrorKind::RuntimeSde => PErr::Sde(d(DiagKind::RuntimeSchemaDefinitionError)),
+    }
+}
+
+/// Evaluates an expression with `current` as the context element.
+pub fn eval(st: &PState<'_>, e: &CompiledExpr, current: Option<NodeRef>, what: &str) -> PResult<Value> {
+    let ctx = ExprCtx { st, current };
+    e.evaluate(&ctx).map_err(|err| expr_err(err, what, st.pos))
+}
+
+pub fn eval_bool(st: &PState<'_>, e: &CompiledExpr, current: Option<NodeRef>, what: &str) -> PResult<bool> {
+    let ctx = ExprCtx { st, current };
+    e.evaluate_bool(&ctx).map_err(|err| expr_err(err, what, st.pos))
+}
+
+/// Evaluates a property: a constant, or an expression whose value is converted.
+pub fn prop<T: Clone>(
+    st: &PState<'_>,
+    p: &Prop<T>,
+    current: Option<NodeRef>,
+    what: &str,
+    conv: impl Fn(&Value) -> Result<T, String>,
+) -> PResult<T> {
+    match p {
+        Prop::Const(t) => Ok(t.clone()),
+        Prop::Expr(e) => {
+            let v = eval(st, e, current, what)?;
+            conv(&v).map_err(|m| st.sde(what, m))
+        }
+    }
+}
+
+/// Converts an expression value to a length or count.
+pub fn to_u64(v: &Value) -> Result<u64, String> {
+    v.cast_to(PrimType::UnsignedLong)
+        .ok()
+        .and_then(|x| x.as_u64())
+        .ok_or_else(|| format!("Expected a non-negative integer, got '{v}'"))
+}
+
+pub fn to_string(v: &Value) -> Result<String, String> {
+    Ok(v.to_canonical_string())
+}
