@@ -2,16 +2,86 @@
 
 A [DFDL 1.0](docs/DFDL%20spec%20GFD.240.pdf) (OGF GFD.240) processor written in Rust. DFDL describes text and binary data formats with annotated XML Schema; a processor uses the description to parse data into an infoset and to write it back.
 
-Status: the parser is in progress. The unparser and the generation of Rust parsers and serializers from a schema are planned (see [Roadmap](#roadmap)).
+Status: the parser and the unparser are in progress; the `dfdl` command can parse but not yet unparse. The generation of Rust parsers and serializers from a schema is planned (see [Roadmap](#roadmap)).
 
 ## Usage
 
-```sh
-# Parse a file and print the infoset as XML
-cargo run -p dfdl-cli -- parse -s format.dfdl.xsd data.bin
+Build the command once:
 
-# Run TDML test suites (here: all vendored Apache Daffodil suites)
-cargo run --release -p dfdl-cli -- test conformance/daffodil/resources --report report.md
+```sh
+cargo build --release -p dfdl-cli
+```
+
+### Parse a text file
+
+[examples/points](examples/points) describes lines of the form `name,x,y`:
+
+```sh
+./target/release/dfdl parse -s examples/points/points.dfdl.xsd examples/points/points.csv
+```
+
+```xml
+<ex:points xmlns:ex="urn:example:points">
+  <point>
+    <name>origin</name>
+    <x>0</x>
+    <y>0</y>
+  </point>
+  <point>
+    <name>peak</name>
+    <x>12</x>
+    <y>-7</y>
+  </point>
+  <point>
+    <name>valley</name>
+    <x>-3</x>
+    <y>4</y>
+  </point>
+</ex:points>
+```
+
+### Parse binary data from stdin
+
+[examples/readings](examples/readings) describes a 1-byte version, a 2-byte count and that many 2-byte readings:
+
+```sh
+printf '\x01\x00\x03\x00\x15\xff\xf9\x01\x00' | ./target/release/dfdl parse -s examples/readings/readings.dfdl.xsd
+```
+
+```xml
+<ex:record xmlns:ex="urn:example:readings">
+  <version>1</version>
+  <count>3</count>
+  <reading>21</reading>
+  <reading>-7</reading>
+  <reading>256</reading>
+</ex:record>
+```
+
+### Errors
+
+When the data does not match the schema, the command prints where the parser stopped and exits with status 1:
+
+```sh
+printf 'origin,0,zero\n' | ./target/release/dfdl parse -s examples/points/points.dfdl.xsd
+```
+
+```text
+Parse Error: Failed to populate point[1]. Cause: Unable to parse xs:int from text 'zero'
+Schema context: element y Location line 25 column 15 in .../examples/points/points.dfdl.xsd
+Data location: byte 13 (bit 104)
+```
+
+Other options: `-r NAME` picks the root element, `--validate` checks facets and occurrence counts, and `dfdl parse --help` lists all of them.
+
+### Run TDML test suites
+
+```sh
+# All vendored Apache Daffodil suites, with a Markdown summary
+./target/release/dfdl test conformance/daffodil/resources --report report.md
+
+# The test cases in one directory whose name contains "csv", with the reason for each failure
+./target/release/dfdl test -v -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
 ```
 
 ## Crates
@@ -23,10 +93,10 @@ cargo run --release -p dfdl-cli -- test conformance/daffodil/resources --report 
 | `dfdl-expr` | The DFDL expression language |
 | `dfdl-ir` | The compiled schema that the runtime interprets and code generators translate |
 | `dfdl-compiler` | DFDL schema (XSD) to IR |
-| `dfdl-runtime` | Parser that interprets the IR |
+| `dfdl-runtime` | Parser and unparser that interpret the IR |
 | `dfdl-xml` | Adapters: reading schema files, writing XML infosets |
 | `dfdl-tdml` | Runner for TDML test files |
-| `dfdl` | Library facade: compile a schema, parse data |
+| `dfdl` | Library facade: compile a schema, parse and unparse data |
 | `dfdl-cli` | The `dfdl` command |
 | `dfdl-codegen` | Code generation (not started) |
 
@@ -34,7 +104,7 @@ See [docs/architecture.md](docs/architecture.md) for how they fit together.
 
 ## Conformance
 
-The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Unparser test cases are skipped for now.
+The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Both parser and unparser test cases run.
 
 ## Roadmap
 

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Lines of text of the form "name,x,y". -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:ex="urn:example:points"
+           targetNamespace="urn:example:points">
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format representation="text" encoding="UTF-8" lengthKind="delimited"
+                   initiator="" terminator="" occursCountKind="implicit"
+                   separatorSuppressionPolicy="anyEmpty"
+                   textNumberRep="standard" textNumberPattern="#0"
+                   textStandardDecimalSeparator="." textStandardGroupingSeparator=","/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="points">
+    <xs:complexType>
+      <xs:sequence dfdl:separator="%NL;" dfdl:separatorPosition="postfix">
+        <xs:element name="point" maxOccurs="unbounded">
+          <xs:complexType>
+            <xs:sequence dfdl:separator=",">
+              <xs:element name="name" type="xs:string"/>
+              <xs:element name="x" type="xs:int"/>
+              <xs:element name="y" type="xs:int"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
