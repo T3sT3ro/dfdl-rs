@@ -57,7 +57,9 @@ fn occurrences(
             let before = st.pos;
             match optional_item(st, sep, |st| parse_element(st, id, initiated).map(drop))? {
                 Optional::Absent => break,
-                Optional::Empty if st.pos == before => break,
+                // An empty occurrence that consumed nothing (the first one of an infix
+                // sequence) ends the array unless a separator follows it.
+                Optional::Empty if st.pos == before && !sep.as_ref().is_some_and(|s| s.follows(st)) => break,
                 Optional::Empty => {}
                 Optional::Present if st.pos == before && max.is_none() => break,
                 Optional::Present => {}
