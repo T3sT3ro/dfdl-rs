@@ -42,14 +42,28 @@ fn element(
     let what = e.common.description.as_str();
     let node = st.infoset.add(parent, e.name.clone(), e.simple().map(|s| s.prim), id.0);
     st.infoset.node_mut(node).hidden = e.hidden;
-    if input.is_some_and(|i| i.nil) {
+    if let Some(i) = input
+        && let Some(v) = &i.nil
+    {
+        let nil = match v.trim() {
+            "true" | "1" => true,
+            "false" | "0" => false,
+            _ => return Err(st.ue_for(what, format!("The xsi:nil value '{v}' is not a valid boolean"))),
+        };
         if !e.nillable {
-            return Err(
-                st.ue_for(what, format!("Element {} is not nillable, but the infoset has xsi:nil='true'", e.name))
-            );
+            return Err(st.ue_for(
+                what,
+                format!("Element {} defines nil property xsi:nil, but it is not nillable", e.name.expanded()),
+            ));
         }
-        st.infoset.node_mut(node).nilled = true;
-        return Ok(node);
+        if nil {
+            if !i.text.trim().is_empty() || !i.children.is_empty() {
+                let kind = if e.simple().is_some() { "simple" } else { "complex" };
+                return Err(st.ue_for(what, format!("The nilled {kind} element {} has content", e.name.expanded())));
+            }
+            st.infoset.node_mut(node).nilled = true;
+            return Ok(node);
+        }
     }
     match &e.content {
         Content::Simple(s) => {
