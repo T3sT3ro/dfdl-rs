@@ -119,6 +119,18 @@ fn stop_value(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, in
     r
 }
 
+/// Writes occurrence `i` (from 0) of the element `id`. Arrays and optional elements
+/// set dfdl:occursIndex() (unparsing).
+pub fn unparse_occurrence(st: &mut PState<'_>, id: ElementId, node: NodeId, i: usize) -> PResult<()> {
+    if !st.schema.element(id).is_array_or_optional() {
+        return super::element::unparse_element(st, id, node);
+    }
+    st.occurs_index.push(i as u64 + 1);
+    let r = super::element::unparse_element(st, id, node);
+    st.occurs_index.pop();
+    r
+}
+
 /// The occurrences of `id` among the children of `st.parent` from `cursor` on (unparsing).
 pub fn nodes_of(st: &PState<'_>, id: ElementId, cursor: &mut usize) -> Vec<NodeId> {
     let Some(parent) = st.parent else { return Vec::new() };

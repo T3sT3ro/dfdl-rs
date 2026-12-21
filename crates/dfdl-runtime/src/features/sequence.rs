@@ -3,7 +3,7 @@
 use crate::expr_ctx::NodeRef;
 use crate::features::element::parse_element;
 use crate::features::markup::{self, TextCtx, text_ctx};
-use crate::features::{element, occurs, parse_term, statements, unparse_term};
+use crate::features::{occurs, parse_term, statements, unparse_term};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
 use dfdl_ir::length::Length;
@@ -592,10 +592,7 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
                     if let Some(sep) = sep.as_mut() {
                         sep.before(st, what)?;
                     }
-                    st.occurs_index.push(i as u64 + 1);
-                    let r = element::unparse_element(st, *id, *n);
-                    st.occurs_index.pop();
-                    r?;
+                    occurs::unparse_occurrence(st, *id, *n, i)?;
                     if let Some(sep) = sep.as_mut() {
                         sep.after(st, what)?;
                     }
