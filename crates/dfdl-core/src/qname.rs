@@ -23,6 +23,11 @@ impl QName {
     pub fn has_ns(&self) -> bool {
         !self.ns.is_empty()
     }
+
+    /// The name with its namespace, also when the namespace is empty: `{}local`.
+    pub fn expanded(&self) -> String {
+        format!("{{{}}}{}", self.ns, self.local)
+    }
 }
 
 impl fmt::Debug for QName {
