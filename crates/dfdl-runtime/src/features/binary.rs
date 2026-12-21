@@ -370,7 +370,7 @@ pub fn unparse(
     v: &Value,
     bits: Option<u64>,
     node: NodeRef,
-    fill: u8,
+    fill: Option<u8>,
     what: &str,
 ) -> PResult<()> {
     let b = s.binary.as_ref().expect("binary representation");
@@ -396,7 +396,7 @@ pub fn unparse(
             st.out.write_bytes(bytes, bit_order);
             st.pos = st.out.bit_len();
             if let Some(n) = bits {
-                st.write_fill(n - len, fill);
+                st.write_fill(n - len, fill, what)?;
             }
         }
         (PrimType::Boolean, Value::Boolean(x)) => {

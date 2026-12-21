@@ -264,8 +264,8 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
     }
     let fill = e.common.fill_byte;
     st.use_bit_order(e.common.bit_order, what)?;
-    st.write_fill(e.common.leading_skip_bits, fill);
-    st.write_align(e.common.alignment_bits, fill);
+    st.write_fill(e.common.leading_skip_bits, fill, what)?;
+    st.write_align(e.common.alignment_bits, fill, what)?;
     let tc = match &e.common.encoding {
         Some(_) => Some(text_ctx(st, &e.common, cur)?),
         None => None,
@@ -310,7 +310,7 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
         let tc = tc.as_ref().ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         markup::write_delim(st, tc, list, new_line, what)?;
     }
-    st.write_fill(e.common.trailing_skip_bits, fill);
+    st.write_fill(e.common.trailing_skip_bits, fill, what)?;
     st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
     statements::set_variables(st, &e.common.statements, cur)
 }
@@ -410,7 +410,7 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
     let fill = e.common.fill_byte;
     if s.representation == Representation::Text || st.infoset.node(node).nilled {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
-        st.write_align(tc.charset.alignment_bits() as u64, fill);
+        st.write_align(tc.charset.alignment_bits() as u64, fill, what)?;
     }
     let region = unparse_region(st, e, node, tc)?;
     let start = st.pos;
@@ -540,7 +540,7 @@ fn write_text_value(
             let start = st.pos;
             markup::write_text(st, tc, &t, what)?;
             let used = st.pos - start;
-            st.write_fill(n.saturating_sub(used), e.common.fill_byte);
+            st.write_fill(n.saturating_sub(used), e.common.fill_byte, what)?;
             Ok(())
         }
         Some(Region::Delimited) => markup::write_text(st, tc, text, what),
@@ -580,7 +580,7 @@ fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId) 
         if used > bits {
             return Err(too_long(st, what, used, bits, "bits"));
         }
-        st.write_fill(bits - used, e.common.fill_byte);
+        st.write_fill(bits - used, e.common.fill_byte, what)?;
     }
     st.infoset.node_mut(node).content_range = Some((start, st.pos));
     Ok(())

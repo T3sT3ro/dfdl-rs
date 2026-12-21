@@ -52,7 +52,7 @@ pub fn lower_term_common(
     };
     let encoding_error_policy =
         ps.enum_or("encodingErrorPolicy", EncodingErrorPolicy::parse, EncodingErrorPolicy::Replace)?;
-    let fill_byte = if has_rep { lower_fill_byte(ps, encoding.as_ref())? } else { 0 };
+    let fill_byte = if has_rep { lower_fill_byte(ps, encoding.as_ref())? } else { None };
     Ok(TermCommon {
         loc: ps.loc.clone(),
         description,
@@ -69,14 +69,14 @@ pub fn lower_term_common(
 }
 
 /// dfdl:fillByte: a byte entity, or a character whose encoding is one byte.
-fn lower_fill_byte(ps: &PropSet, encoding: Option<&Prop<Charset>>) -> Result<u8, Diagnostic> {
-    let Some(v) = ps.get("fillByte") else { return Ok(0) };
+fn lower_fill_byte(ps: &PropSet, encoding: Option<&Prop<Charset>>) -> Result<Option<u8>, Diagnostic> {
+    let Some(v) = ps.get("fillByte") else { return Ok(None) };
     let lit =
         parse_literal(v.value.trim(), EntityRules::PLAIN).map_err(|m| ps.sde(format!("Property fillByte: {m}")))?;
+    let charset = encoding.and_then(Prop::as_const).copied().unwrap_or(Charset::Iso8859_1);
     let one_byte = match lit.parts.as_slice() {
         [LiteralPart::Byte(b)] => Some(*b),
         [LiteralPart::Char(c)] => {
-            let charset = encoding.and_then(Prop::as_const).copied().unwrap_or(Charset::Iso8859_1);
             let mut units = Vec::new();
             let ok = charset.encode(*c, |u, w| units.push((u, w)));
             match units.as_slice() {
@@ -86,10 +86,11 @@ fn lower_fill_byte(ps: &PropSet, encoding: Option<&Prop<Charset>>) -> Result<u8,
         }
         _ => None,
     };
-    one_byte.ok_or_else(|| {
+    one_byte.map(Some).ok_or_else(|| {
         ps.sde(format!(
-            "Property fillByte must be a byte entity or 1 character of the encoding, not '{}'",
-            v.value.trim()
+            "Property fillByte '{}' must be a byte entity or 1 character, which must be a single-byte character in the encoding {}",
+            v.value.trim(),
+            charset.name()
         ))
     })
 }

@@ -142,7 +142,7 @@ fn unparse_branch(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Opti
                 st.ue_for(what, format!("The choice branch is {used} bits long, but dfdl:choiceLength is {bits} bits"))
             );
         }
-        st.write_fill(bits - used, c.common.fill_byte);
+        st.write_fill(bits - used, c.common.fill_byte, what)?;
     }
     Ok(())
 }

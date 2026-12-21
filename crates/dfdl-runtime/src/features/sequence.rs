@@ -656,8 +656,8 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
 pub fn unparse_group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>) -> PResult<Option<TextCtx>> {
     let what = c.description.as_str();
     st.use_bit_order(c.bit_order, what)?;
-    st.write_fill(c.leading_skip_bits, c.fill_byte);
-    st.write_align(c.alignment_bits, c.fill_byte);
+    st.write_fill(c.leading_skip_bits, c.fill_byte, what)?;
+    st.write_align(c.alignment_bits, c.fill_byte, what)?;
     let tc = match &c.encoding {
         Some(_) => Some(text_ctx(st, c, cur)?),
         None => None,
@@ -701,6 +701,6 @@ pub fn unparse_group_end(
         let nl = markup::new_line(st, &c.markup.output_new_line, cur, what)?;
         markup::write_delim(st, tc, list, &nl, what)?;
     }
-    st.write_fill(c.trailing_skip_bits, c.fill_byte);
+    st.write_fill(c.trailing_skip_bits, c.fill_byte, what)?;
     Ok(())
 }
