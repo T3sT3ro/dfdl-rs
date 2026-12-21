@@ -323,7 +323,7 @@ pub fn unparse(
             {
                 return Err(st.ue_for(
                     what,
-                    format!("Data length {len} bits exceeds the available length of {n} bits for {}", s.prim),
+                    format!("Data length {len} bits exceeds the calculated length of {n} bits for {}", s.prim),
                 ));
             }
             let bit_order = st.bit_order;
