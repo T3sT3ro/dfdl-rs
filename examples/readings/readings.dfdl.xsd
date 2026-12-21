@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A binary record: a 1-byte version, a 2-byte count, then that many 2-byte signed
+     big-endian readings. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:ex="urn:example:readings"
+           targetNamespace="urn:example:readings">
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format representation="binary" binaryNumberRep="binary" byteOrder="bigEndian"
+                   bitOrder="mostSignificantBitFirst" lengthKind="implicit" lengthUnits="bytes"
+                   alignment="1" alignmentUnits="bytes" leadingSkip="0" trailingSkip="0"
+                   initiator="" terminator="" separator="" encoding="US-ASCII"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="record">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="version" type="xs:unsignedByte"/>
+        <xs:element name="count" type="xs:unsignedShort"/>
+        <xs:element name="reading" type="xs:short" minOccurs="0" maxOccurs="unbounded"
+                    dfdl:occursCountKind="expression" dfdl:occursCount="{ ../count }"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>
