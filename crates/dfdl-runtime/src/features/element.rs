@@ -17,6 +17,11 @@ use dfdl_ir::{Content, Element, ElementId, SimpleType, Term};
 /// `initiated` is true when the enclosing group has dfdl:initiatedContent 'yes': then a
 /// found initiator resolves the innermost point of uncertainty.
 pub fn parse_element(st: &mut PState<'_>, id: ElementId, initiated: bool) -> PResult<NodeId> {
+    let loc = &st.schema.element(id).common.loc;
+    parse_element_inner(st, id, initiated).map_err(|e| e.with_loc(loc))
+}
+
+fn parse_element_inner(st: &mut PState<'_>, id: ElementId, initiated: bool) -> PResult<NodeId> {
     let schema = st.schema;
     let e = schema.element(id);
     let what = e.common.description.as_str();

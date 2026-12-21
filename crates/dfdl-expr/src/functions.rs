@@ -586,7 +586,7 @@ pub(crate) fn call<C: Context>(
             let t = match (tx, ty) {
                 (Some(p), Some(q)) => {
                     if p.is_unsigned() != q.is_unsigned() {
-                        return Err(ExprError::dynamic(signedness_message(&call.lexical, p, q)));
+                        return Err(ExprError::runtime_sde(signedness_message(&call.lexical, p, q)));
                     }
                     wider(p, q)
                 }
@@ -729,10 +729,10 @@ impl<C: Context> Args<'_, '_, C> {
         let value = value.ok_or_else(|| self.err(format!("the element '{arg}' has no value")))?;
         let ty = ty.or_else(|| (!matches!(value, Value::Integer(_))).then(|| value.prim_type()));
         if let Some(t) = ty.filter(|t| !is_bit_type(*t)) {
-            return Err(ExprError::dynamic(bit_type_message(&self.call.lexical, arg, t)));
+            return Err(ExprError::runtime_sde(bit_type_message(&self.call.lexical, arg, t)));
         }
         let Value::Integer(v) = value else {
-            return Err(ExprError::dynamic(bit_type_message(&self.call.lexical, arg, value.prim_type())));
+            return Err(ExprError::runtime_sde(bit_type_message(&self.call.lexical, arg, value.prim_type())));
         };
         Ok((v, ty))
     }
@@ -878,7 +878,7 @@ impl<C: Context> Args<'_, '_, C> {
             v if v.prim_type().is_numeric() || v.prim_type() == PrimType::Boolean => {
                 v.cast_to(ty).map_err(|m| self.err(m))
             }
-            other => Err(ExprError::dynamic(format!(
+            other => Err(ExprError::runtime_sde(format!(
                 "{lexical} received an unrecognized type: '{other}' has type {}",
                 other.prim_type()
             ))),
@@ -914,7 +914,7 @@ impl<C: Context> Args<'_, '_, C> {
                 };
                 Ok(Value::HexBinary(ops::twos_complement_bytes(i, width)))
             }
-            other => Err(ExprError::dynamic(format!(
+            other => Err(ExprError::runtime_sde(format!(
                 "{} received an unrecognized type: '{other}' has type {}",
                 self.call.lexical,
                 other.prim_type()

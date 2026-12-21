@@ -11,10 +11,10 @@ use dfdl_ir::Choice;
 
 pub fn parse(st: &mut PState<'_>, c: &Choice, initiated: bool) -> PResult<()> {
     let cur = st.parent.map(NodeRef::Real);
-    let tc = group_start(st, &c.common, cur)?;
+    let tc = group_start(st, &c.common, cur).map_err(|e| e.with_loc(&c.common.loc))?;
     let r = body(st, c, tc.as_ref(), cur, initiated);
     statements::after_group(st, &c.common.statements);
-    r
+    r.map_err(|e| e.with_loc(&c.common.loc))
 }
 
 fn body(st: &mut PState<'_>, c: &Choice, tc: Option<&TextCtx>, cur: Option<NodeRef>, initiated: bool) -> PResult<()> {

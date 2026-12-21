@@ -195,10 +195,10 @@ pub fn group_end(
 
 pub fn parse(st: &mut PState<'_>, s: &Sequence, initiated: bool) -> PResult<()> {
     let cur = st.parent.map(NodeRef::Real);
-    let tc = group_start(st, &s.common, cur)?;
+    let tc = group_start(st, &s.common, cur).map_err(|e| e.with_loc(&s.common.loc))?;
     let r = body(st, s, tc.as_ref(), cur, initiated);
     statements::after_group(st, &s.common.statements);
-    r
+    r.map_err(|e| e.with_loc(&s.common.loc))
 }
 
 fn body(st: &mut PState<'_>, s: &Sequence, tc: Option<&TextCtx>, cur: Option<NodeRef>, initiated: bool) -> PResult<()> {
