@@ -52,6 +52,16 @@ fn element(
     }
     match &e.content {
         Content::Simple(s) => {
+            if let Some(k) = input.and_then(|i| i.children.first()) {
+                return Err(st.ue_for(
+                    what,
+                    format!(
+                        "Illegal content for simple element {}: unexpected element {}",
+                        e.name.expanded(),
+                        k.name.expanded()
+                    ),
+                ));
+            }
             // dfdl:outputValueCalc supersedes the value in the infoset (spec 9.7.1).
             if e.output_value_calc.is_some() {
                 return Ok(node);
@@ -182,6 +192,7 @@ fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement]
     let schema = st.schema;
     // The writer chooses the same branch, also when the branch adds no nodes.
     let key = (parent, st.infoset.node(parent).children.len(), c as *const Choice);
+    let mut expected = Vec::new();
     if let Some(k) = kids.get(*i) {
         for (n, b) in c.branches.iter().enumerate() {
             let mut first = Vec::new();
@@ -190,6 +201,7 @@ fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement]
                 st.choice_branches.insert(key, n);
                 return term(st, b, parent, kids, i);
             }
+            expected.extend(first);
         }
     }
     let mut failure = None;
@@ -211,7 +223,13 @@ fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement]
     }
     let what = &c.common.description;
     Err(match (kids.get(*i), failure) {
-        (Some(k), _) => st.ue_for(what, format!("Element {} does not match any choice branch", k.name)),
+        (Some(k), _) => {
+            let names: Vec<String> = expected.iter().map(|id| schema.element(*id).name.expanded()).collect();
+            st.ue_for(
+                what,
+                format!("Found next element {}, but expected one of {}", k.name.expanded(), names.join(", ")),
+            )
+        }
         (None, Some(d)) => PErr::Parse(d),
         (None, None) => st.ue_for(what, "No choice branch could be selected"),
     })
