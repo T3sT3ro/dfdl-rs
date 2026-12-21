@@ -95,6 +95,11 @@ impl Processor {
     }
 }
 
+/// Reads an XML infoset as input for [`Processor::unparse`].
+pub fn from_xml(text: &str) -> Result<InputElement, String> {
+    dfdl_xml::read_infoset(text)
+}
+
 /// Writes the visible part of an infoset as indented XML.
 pub fn to_xml(infoset: &Infoset) -> String {
     dfdl_xml::infoset_to_xml(infoset, &BTreeMap::new())
