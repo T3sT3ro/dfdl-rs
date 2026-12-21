@@ -1,6 +1,6 @@
 [package]
 name = "dfdl"
-description = "dfdl-rs facade: compile DFDL schemas and parse data"
+description = "dfdl-rs facade: compile DFDL schemas, and parse and unparse data"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
