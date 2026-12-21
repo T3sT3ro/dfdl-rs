@@ -33,10 +33,7 @@ pub fn unparse_term(st: &mut PState<'_>, t: &Term, cursor: &mut usize) -> PResul
     match t {
         Term::Element(id) => {
             for (i, n) in occurs::nodes_of(st, *id, cursor).into_iter().enumerate() {
-                st.occurs_index.push(i as u64 + 1);
-                let r = element::unparse_element(st, *id, n);
-                st.occurs_index.pop();
-                r?;
+                occurs::unparse_occurrence(st, *id, n, i)?;
             }
             Ok(())
         }
