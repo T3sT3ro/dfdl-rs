@@ -407,7 +407,7 @@ pub fn format(v: &Value, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
         if i.1 != 0 || d.sign() == num_bigint::Sign::Minus {
             return Err(format!("Only non-negative integers can be written in base {}", n.base));
         }
-        return Ok(i.0.to_str_radix(n.base).to_uppercase());
+        return Ok(i.0.to_str_radix(n.base));
     }
     if let Some(z) = n.zero_reps.first()
         && d.sign() == num_bigint::Sign::NoSign
@@ -464,6 +464,13 @@ fn format_decimal(
         Some((m, _)) => rounding_mode(m),
         None => bigdecimal::RoundingMode::HalfEven,
     };
+    // textNumberRoundingIncrement rounds to a multiple of the increment.
+    if let Some((_, inc)) = rounding
+        && inc > 0.0
+        && let Ok(inc) = BigDecimal::from_str(&inc.to_string())
+    {
+        mantissa = (&mantissa / &inc).with_scale_round(0, mode) * inc;
+    }
     let rounded = mantissa.with_scale_round(max_frac as i64, mode);
     let text = rounded.to_string();
     let (int_part, frac_part) = match text.split_once('.') {
@@ -475,11 +482,12 @@ fn format_decimal(
         frac.push('0');
     }
     let mut int_digits = int_part.trim_start_matches('0').to_string();
-    while int_digits.len() < p.min_int as usize {
+    while int_digits.len() < p.min_int.max(1) as usize {
         int_digits.insert(0, '0');
     }
     let mut body = group(&int_digits, p, sym.grouping);
-    if !frac.is_empty() {
+    // A pattern that ends with the decimal point always shows it.
+    if !frac.is_empty() || (p.has_decimal_point && p.max_frac == 0) {
         body.push(sym.decimal.unwrap_or('.'));
         body.push_str(&frac);
     }
