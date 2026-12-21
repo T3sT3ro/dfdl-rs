@@ -1,0 +1,90 @@
+//! Choices: direct dispatch and speculative parsing (spec 15).
+
+use crate::expr_ctx::{self, NodeRef};
+use crate::features::markup::TextCtx;
+use crate::features::sequence::{group_end, group_markup, group_start};
+use crate::features::{parse_term, statements};
+use crate::state::{PErr, PResult, PState, Pou};
+use dfdl_core::props::LengthUnits;
+use dfdl_core::{DiagKind, Diagnostic};
+use dfdl_ir::Choice;
+
+pub fn parse(st: &mut PState<'_>, c: &Choice, initiated: bool) -> PResult<()> {
+    let cur = st.parent.map(NodeRef::Real);
+    let tc = group_start(st, &c.common, cur)?;
+    let r = body(st, c, tc.as_ref(), cur, initiated);
+    statements::after_group(st, &c.common.statements);
+    r
+}
+
+fn body(st: &mut PState<'_>, c: &Choice, tc: Option<&TextCtx>, cur: Option<NodeRef>, initiated: bool) -> PResult<()> {
+    let terminator = group_markup(st, &c.common, tc, cur, initiated)?;
+    let r = boxed(st, c, cur);
+    if terminator.is_some() {
+        st.delims.pop();
+    }
+    r?;
+    group_end(st, &c.common, tc, terminator.as_deref(), cur)
+}
+
+/// Applies dfdl:choiceLength 'explicit' around the branches.
+fn boxed(st: &mut PState<'_>, c: &Choice, cur: Option<NodeRef>) -> PResult<()> {
+    let what = c.common.description.as_str();
+    let Some((len, units)) = &c.length else { return branches(st, c, cur) };
+    let n = expr_ctx::prop(st, len, cur, what, expr_ctx::to_u64)?;
+    let bits = match units {
+        LengthUnits::Bits => n,
+        LengthUnits::Bytes => n * 8,
+        LengthUnits::Characters => return Err(st.sde(what, "dfdl:choiceLength must be in bits or bytes")),
+    };
+    let end = st.pos + bits;
+    if end > st.limit {
+        return Err(st.pe_for(
+            what,
+            format!("Insufficient bits in data. Needed {bits} bit(s) but found only {} available", st.remaining()),
+        ));
+    }
+    let saved = st.limit;
+    st.limit = end;
+    let r = branches(st, c, cur);
+    st.limit = saved;
+    r?;
+    st.pos = end;
+    Ok(())
+}
+
+fn branches(st: &mut PState<'_>, c: &Choice, cur: Option<NodeRef>) -> PResult<()> {
+    let what = c.common.description.as_str();
+    if let Some(d) = &c.dispatch {
+        let key = expr_ctx::eval(st, &d.key, cur, what)?.to_canonical_string();
+        let key = key.trim();
+        let Some((_, i)) = d.branch_keys.iter().find(|(k, _)| k.split_whitespace().any(|k| k == key)) else {
+            return Err(st.pe_for(
+                what,
+                format!("Choice dispatch key ({key}) did not match any of the dfdl:choiceBranchKey values"),
+            ));
+        };
+        return parse_term(st, &c.branches[*i], c.initiated_content);
+    }
+    let mut failures = Vec::new();
+    for b in &c.branches {
+        let m = st.mark();
+        st.pous.push(Pou::default());
+        let r = parse_term(st, b, c.initiated_content);
+        let pou = st.pous.pop().expect("pushed above");
+        match r {
+            Ok(()) => return Ok(()),
+            Err(PErr::Parse(d)) if !pou.resolved => {
+                st.reset(&m);
+                failures.push(d);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let detail: Vec<String> = failures.iter().map(|d| d.message.clone()).collect();
+    Err(PErr::Parse(
+        Diagnostic::new(DiagKind::ParseError, format!("All choice alternatives failed: {}", detail.join("; ")))
+            .with_component(what.to_string())
+            .at_bit(st.pos),
+    ))
+}

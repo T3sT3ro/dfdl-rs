@@ -1,0 +1,103 @@
+//! An interpreter that parses data with a compiled DFDL schema ([`dfdl_ir::Schema`]).
+//!
+//! The parser is a recursive descent over the schema IR. Points of uncertainty (choices
+//! and optional occurrences) save the parser state and restore it when a branch fails
+//! (spec 9.3). The code for each DFDL feature lives in its own module under [`features`].
+
+pub mod expr_ctx;
+pub mod features;
+pub mod state;
+
+use dfdl_core::Diagnostic;
+use dfdl_core::infoset::Infoset;
+use dfdl_io::BitReader;
+use dfdl_ir::{ElementId, Schema};
+use state::{PErr, PState};
+
+/// How to check the infoset against the schema's facets and occurrence bounds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ValidationMode {
+    #[default]
+    Off,
+    /// Check facets and occurrence bounds of the infoset after parsing.
+    Limited,
+    /// Like [`ValidationMode::Limited`]. Full XML Schema validation is not implemented.
+    Full,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ParseOptions {
+    pub validation: ValidationMode,
+    /// Values for external variables (spec 7.7.1).
+    pub variables: Vec<ExternalVariable>,
+}
+
+/// A value for an external variable.
+#[derive(Clone, Debug)]
+pub struct ExternalVariable {
+    /// The namespace of the variable; `None` matches any namespace.
+    pub ns: Option<String>,
+    pub local: String,
+    /// The value in its lexical form.
+    pub value: String,
+}
+
+/// The result of a parse.
+#[derive(Debug)]
+pub struct ParseOutcome {
+    /// The infoset; complete only if `error` is `None`.
+    pub infoset: Infoset,
+    /// How much of the data the root element used.
+    pub bits_consumed: u64,
+    /// Warnings and validation errors.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The error that ended the parse, if any.
+    pub error: Option<Diagnostic>,
+}
+
+/// Parses `bit_len` bits of `data` as an instance of the root element `root`.
+pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: &ParseOptions) -> ParseOutcome {
+    let mut st = PState::new(schema, BitReader::with_bit_len(data, bit_len));
+    let r =
+        bind_variables(&mut st, &opts.variables).and_then(|()| features::element::parse_element(&mut st, root, false));
+    let mut diagnostics = std::mem::take(&mut st.warnings);
+    let error = match r {
+        Ok(_) => None,
+        Err(PErr::Parse(d)) | Err(PErr::Sde(d)) => Some(d),
+    };
+    if error.is_none() && opts.validation != ValidationMode::Off {
+        diagnostics.extend(features::validation::validate(&st));
+    }
+    ParseOutcome { bits_consumed: st.pos, infoset: st.infoset, diagnostics, error }
+}
+
+fn bind_variables(st: &mut PState<'_>, vars: &[ExternalVariable]) -> state::PResult<()> {
+    for b in vars {
+        let found = st
+            .schema
+            .variables
+            .iter()
+            .position(|v| v.name.local == b.local && b.ns.as_ref().is_none_or(|ns| &v.name.ns == ns));
+        let Some(i) = found else {
+            return Err(PErr::Sde(Diagnostic::new(
+                dfdl_core::DiagKind::SchemaDefinitionError,
+                format!("Unknown external variable: {}", b.local),
+            )));
+        };
+        let def = &st.schema.variables[i];
+        if !def.external {
+            return Err(PErr::Sde(Diagnostic::new(
+                dfdl_core::DiagKind::SchemaDefinitionError,
+                format!("Variable {} is not external and cannot be set externally", def.name),
+            )));
+        }
+        let v = dfdl_core::Value::parse_lexical(def.prim, &b.value).map_err(|m| {
+            PErr::Sde(Diagnostic::new(
+                dfdl_core::DiagKind::SchemaDefinitionError,
+                format!("Variable {}: {m}", def.name),
+            ))
+        })?;
+        st.vars.get_mut().stacks[i][0].value = Some(v);
+    }
+    Ok(())
+}

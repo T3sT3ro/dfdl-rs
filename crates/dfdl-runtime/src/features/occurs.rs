@@ -1,0 +1,97 @@
+//! Arrays and optional elements (spec 16).
+
+use crate::expr_ctx::{self, NodeRef};
+use crate::features::element::parse_element;
+use crate::features::sequence::{Optional, SepState, optional_item, required_item};
+use crate::state::{PResult, PState};
+use dfdl_core::props::OccursCountKind;
+use dfdl_ir::ElementId;
+
+/// Parses all occurrences of an element in a sequence (or a choice branch).
+pub fn parse(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, initiated: bool) -> PResult<()> {
+    let schema = st.schema;
+    let e = schema.element(id);
+    if e.input_value_calc.is_some() {
+        return parse_element(st, id, initiated).map(drop);
+    }
+    if !e.is_array_or_optional() {
+        return required_item(st, sep, |st| parse_element(st, id, initiated).map(drop));
+    }
+    let what = e.common.description.as_str();
+    let o = &e.occurs;
+    let (required, max) = match o.kind {
+        OccursCountKind::Fixed => {
+            let n = o.max.unwrap_or(o.min);
+            (n, Some(n))
+        }
+        OccursCountKind::Expression => {
+            let p = o.count.as_ref().ok_or_else(|| st.sde(what, "Property occursCount is not defined."))?;
+            let cur = Some(NodeRef::Pending { parent: st.parent, decl: id });
+            let n = expr_ctx::prop(st, p, cur, what, expr_ctx::to_u64)?;
+            (n, Some(n))
+        }
+        OccursCountKind::Implicit => (o.min, o.max),
+        OccursCountKind::Parsed => (0, None),
+        OccursCountKind::StopValue => return stop_value(st, id, sep, initiated),
+    };
+    st.occurs_index.push(0);
+    let r = occurrences(st, id, sep, initiated, required, max);
+    st.occurs_index.pop();
+    r
+}
+
+fn occurrences(
+    st: &mut PState<'_>,
+    id: ElementId,
+    sep: &mut Option<SepState>,
+    initiated: bool,
+    required: u64,
+    max: Option<u64>,
+) -> PResult<()> {
+    let mut i = 0u64;
+    while max.is_none_or(|m| i < m) {
+        *st.occurs_index.last_mut().expect("pushed by caller") = i + 1;
+        if i < required {
+            required_item(st, sep, |st| parse_element(st, id, initiated).map(drop))?;
+        } else {
+            let before = st.pos;
+            match optional_item(st, sep, |st| parse_element(st, id, initiated).map(drop))? {
+                Optional::Absent => break,
+                Optional::Empty if st.pos == before => break,
+                Optional::Empty => {}
+                Optional::Present if st.pos == before && max.is_none() => break,
+                Optional::Present => {}
+            }
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+/// occursCountKind 'stopValue': occurrences end with an element whose value is one of
+/// the stop values. That last element is not part of the infoset.
+fn stop_value(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, initiated: bool) -> PResult<()> {
+    let e = st.schema.element(id);
+    let stops = e.occurs.stop_values.clone();
+    st.occurs_index.push(0);
+    let r = (|| {
+        let mut i = 0;
+        loop {
+            i += 1;
+            *st.occurs_index.last_mut().expect("pushed above") = i;
+            let mut node = None;
+            required_item(st, sep, |st| {
+                node = Some(parse_element(st, id, initiated)?);
+                Ok(())
+            })?;
+            let node = node.expect("set on success");
+            let v = st.infoset.node(node).value.as_ref().map(|v| v.to_canonical_string());
+            if v.is_some_and(|v| stops.iter().any(|s| s.trim() == v)) {
+                st.infoset.remove_last(node);
+                return Ok(());
+            }
+        }
+    })();
+    st.occurs_index.pop();
+    r
+}

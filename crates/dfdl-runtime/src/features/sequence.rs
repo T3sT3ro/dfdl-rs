@@ -1,0 +1,246 @@
+//! Sequences and separators (spec 14).
+
+use crate::expr_ctx::NodeRef;
+use crate::features::markup::{self, TextCtx, text_ctx};
+use crate::features::{occurs, parse_term, statements};
+use crate::state::{DelimKind, PErr, PResult, PState, Pou};
+use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
+use dfdl_ir::literals::Literal;
+use dfdl_ir::{Schema, Sequence, Term, TermCommon};
+
+/// The separator of the sequence that is being parsed.
+pub struct SepState {
+    pub lits: Vec<Literal>,
+    pub tc: TextCtx,
+    pub position: SeparatorPosition,
+    pub policy: SeparatorSuppressionPolicy,
+    /// The number of items found so far.
+    pub items: usize,
+    pub what: String,
+}
+
+impl SepState {
+    fn parse_sep(&self, st: &mut PState<'_>) -> PResult<bool> {
+        markup::parse_markup(st, &self.tc, &self.lits)
+    }
+
+    fn before(&self, st: &mut PState<'_>) -> PResult<bool> {
+        match self.position {
+            SeparatorPosition::Prefix => self.parse_sep(st),
+            SeparatorPosition::Infix if self.items > 0 => self.parse_sep(st),
+            _ => Ok(true),
+        }
+    }
+
+    fn after(&self, st: &mut PState<'_>) -> PResult<bool> {
+        match self.position {
+            SeparatorPosition::Postfix => self.parse_sep(st),
+            _ => Ok(true),
+        }
+    }
+
+    fn missing(&self, st: &PState<'_>) -> PErr {
+        st.pe_for(&self.what, format!("Separator not found. Expected one of {}", markup::describe(&self.lits)))
+    }
+}
+
+/// Parses a required item of a sequence with its separators.
+pub fn required_item(
+    st: &mut PState<'_>,
+    sep: &mut Option<SepState>,
+    f: impl FnOnce(&mut PState<'_>) -> PResult<()>,
+) -> PResult<()> {
+    if let Some(s) = sep.as_ref()
+        && !s.before(st)?
+    {
+        return Err(s.missing(st));
+    }
+    f(st)?;
+    if let Some(s) = sep.as_mut() {
+        if !s.after(st)? {
+            return Err(s.missing(st));
+        }
+        s.items += 1;
+    }
+    Ok(())
+}
+
+/// The outcome of parsing an optional item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Optional {
+    Present,
+    /// Only separators were found; the item is absent but its separators were consumed.
+    Empty,
+    Absent,
+}
+
+/// Parses an optional item in its own point of uncertainty (spec 9.3.3).
+pub fn optional_item(
+    st: &mut PState<'_>,
+    sep: &mut Option<SepState>,
+    f: impl FnOnce(&mut PState<'_>) -> PResult<()>,
+) -> PResult<Optional> {
+    let m = st.mark();
+    st.pous.push(Pou::default());
+    let r = (|| -> PResult<(u64, u64)> {
+        if let Some(s) = sep.as_ref()
+            && !s.before(st)?
+        {
+            return Err(s.missing(st));
+        }
+        let start = st.pos;
+        f(st)?;
+        let end = st.pos;
+        if let Some(s) = sep.as_ref()
+            && !s.after(st)?
+        {
+            return Err(s.missing(st));
+        }
+        Ok((start, end))
+    })();
+    let pou = st.pous.pop().expect("pushed above");
+    match r {
+        Ok((start, end)) => {
+            let Some(s) = sep.as_mut() else { return Ok(Optional::Present) };
+            s.items += 1;
+            if start == end && s.policy != SeparatorSuppressionPolicy::Never {
+                st.drop_nodes(&m);
+                return Ok(Optional::Empty);
+            }
+            Ok(Optional::Present)
+        }
+        Err(PErr::Parse(_)) if !pou.resolved => {
+            st.reset(&m);
+            Ok(Optional::Absent)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// True if the term can have a representation in the data. Terms without one (such as
+/// elements with dfdl:inputValueCalc) do not have separators.
+pub fn has_rep(schema: &Schema, t: &Term) -> bool {
+    let markup = |c: &TermCommon| c.markup.initiator.is_some() || c.markup.terminator.is_some();
+    match t {
+        Term::Element(id) => schema.element(*id).input_value_calc.is_none(),
+        Term::Sequence(s) => {
+            markup(&s.common) || s.separator.is_some() || s.children.iter().any(|c| has_rep(schema, c))
+        }
+        Term::Choice(c) => markup(&c.common) || c.branches.iter().any(|b| has_rep(schema, b)),
+    }
+}
+
+/// Alignment, leading skip, text context and the statements that run before a group's content.
+pub fn group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>) -> PResult<Option<TextCtx>> {
+    let what = c.description.as_str();
+    st.use_bit_order(c.bit_order, what)?;
+    st.skip(c.leading_skip_bits)?;
+    st.align(c.alignment_bits)?;
+    let tc = match &c.encoding {
+        Some(_) => Some(text_ctx(st, c, cur)?),
+        None => None,
+    };
+    statements::before_group(st, &c.statements, tc.as_ref(), cur, what)?;
+    Ok(tc)
+}
+
+/// Parses the initiator of a group and pushes its terminator. Returns the terminator.
+pub fn group_markup(
+    st: &mut PState<'_>,
+    c: &TermCommon,
+    tc: Option<&TextCtx>,
+    cur: Option<NodeRef>,
+    initiated: bool,
+) -> PResult<Option<Vec<Literal>>> {
+    let what = c.description.as_str();
+    if let Some(p) = &c.markup.initiator {
+        let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+        let list = markup::delims(st, p, cur, what)?;
+        if !markup::parse_markup(st, tc, &list)? {
+            return Err(st.pe_for(what, format!("Initiator not found. Expected one of {}", markup::describe(&list))));
+        }
+        if initiated && let Some(p) = st.pous.last_mut() {
+            p.resolved = true;
+        }
+    }
+    match &c.markup.terminator {
+        Some(p) => {
+            let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+            let list = markup::delims(st, p, cur, what)?;
+            markup::push_frame(st, DelimKind::Terminator, list.clone(), tc);
+            Ok(Some(list))
+        }
+        None => Ok(None),
+    }
+}
+
+/// Parses the terminator of a group, the trailing skip and the expression statements.
+pub fn group_end(
+    st: &mut PState<'_>,
+    c: &TermCommon,
+    tc: Option<&TextCtx>,
+    terminator: Option<&[Literal]>,
+    cur: Option<NodeRef>,
+) -> PResult<()> {
+    let what = c.description.as_str();
+    if let (Some(list), Some(tc)) = (terminator, tc)
+        && !markup::parse_markup(st, tc, list)?
+        && !(c.markup.document_final_terminator_can_be_missing && st.pos >= st.input.bit_len())
+    {
+        return Err(st.pe_for(what, format!("Terminator not found. Expected one of {}", markup::describe(list))));
+    }
+    st.skip(c.trailing_skip_bits)?;
+    statements::expression_asserts(st, &c.statements, cur, what)
+}
+
+pub fn parse(st: &mut PState<'_>, s: &Sequence, initiated: bool) -> PResult<()> {
+    let cur = st.parent.map(NodeRef::Real);
+    let tc = group_start(st, &s.common, cur)?;
+    let r = body(st, s, tc.as_ref(), cur, initiated);
+    statements::after_group(st, &s.common.statements);
+    r
+}
+
+fn body(st: &mut PState<'_>, s: &Sequence, tc: Option<&TextCtx>, cur: Option<NodeRef>, initiated: bool) -> PResult<()> {
+    let what = s.common.description.as_str();
+    let terminator = group_markup(st, &s.common, tc, cur, initiated)?;
+    let mut frames = terminator.is_some() as usize;
+    let mut sep = None;
+    let r = (|| {
+        if let Some(p) = &s.separator {
+            let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+            let lits = markup::delims(st, &p.delims, cur, what)?;
+            markup::push_frame(st, DelimKind::Separator, lits.clone(), tc);
+            frames += 1;
+            sep = Some(SepState {
+                lits,
+                tc: *tc,
+                position: p.position,
+                policy: p.suppression,
+                items: 0,
+                what: what.to_string(),
+            });
+        }
+        children(st, s, &mut sep)
+    })();
+    for _ in 0..frames {
+        st.delims.pop();
+    }
+    r?;
+    group_end(st, &s.common, tc, terminator.as_deref(), cur)
+}
+
+fn children(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PResult<()> {
+    if s.kind == SequenceKind::Unordered {
+        return Err(st.sde(&s.common.description, "Unordered sequences are not supported yet"));
+    }
+    let schema = st.schema;
+    for c in &s.children {
+        match c {
+            Term::Element(id) => occurs::parse(st, *id, sep, s.initiated_content)?,
+            _ if !has_rep(schema, c) => parse_term(st, c, s.initiated_content)?,
+            _ => required_item(st, sep, |st| parse_term(st, c, s.initiated_content))?,
+        }
+    }
+    Ok(())
+}

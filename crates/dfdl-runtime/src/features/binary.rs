@@ -1,0 +1,231 @@
+//! Binary numbers, booleans, hexBinary and calendars (spec 13.7 to 13.10, 13.13).
+
+use crate::expr_ctx::{self, NodeRef};
+use crate::state::{PResult, PState};
+use bigdecimal::BigDecimal;
+use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder};
+use dfdl_core::value::check_integer_range;
+use dfdl_core::{Calendar, PrimType, Value};
+use dfdl_io::BitOrder;
+use dfdl_ir::{BinaryRep, SimpleType};
+use num_bigint::{BigInt, Sign};
+
+fn io_byte_order(b: ByteOrder) -> dfdl_io::ByteOrder {
+    match b {
+        ByteOrder::BigEndian => dfdl_io::ByteOrder::BigEndian,
+        ByteOrder::LittleEndian => dfdl_io::ByteOrder::LittleEndian,
+    }
+}
+
+/// Reads `bits` bits as an unsigned number of any size.
+fn read_big_unsigned(st: &PState<'_>, pos: u64, bits: u64, bo: ByteOrder, bit_order: BitOrder) -> Option<BigInt> {
+    if bits <= 64 {
+        return st.input.read_unsigned(pos, bits as u32, io_byte_order(bo), bit_order).map(BigInt::from);
+    }
+    let le = st.input.read_unsigned_le_bytes(pos, bits, io_byte_order(bo), bit_order)?;
+    Some(BigInt::from_bytes_le(Sign::Plus, &le))
+}
+
+fn is_signed(prim: PrimType) -> bool {
+    !prim.is_unsigned()
+}
+
+/// Parses a simple element with binary representation from `bits` bits at the current
+/// position.
+pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what: &str) -> PResult<Value> {
+    let b = s.binary.as_ref().expect("binary representation");
+    let bit_order = st.bit_order;
+    if bits > st.remaining() {
+        return Err(st.pe_for(
+            what,
+            format!("Insufficient bits in data. Needed {bits} bit(s) but found only {} available", st.remaining()),
+        ));
+    }
+    let pos = st.pos;
+    let bo = || -> PResult<ByteOrder> {
+        expr_ctx::prop(st, &b.byte_order, Some(node), what, |v| {
+            ByteOrder::parse(&v.to_canonical_string()).ok_or_else(|| format!("Invalid byteOrder '{v}'"))
+        })
+    };
+    let value = match s.prim {
+        PrimType::HexBinary => {
+            let n = bits / 8;
+            let mut bytes = st.input.read_bytes(pos, n, bit_order).unwrap_or_default();
+            let rest = bits % 8;
+            if rest != 0 {
+                let v = st
+                    .input
+                    .read_unsigned(pos + n * 8, rest as u32, dfdl_io::ByteOrder::BigEndian, bit_order)
+                    .unwrap_or(0);
+                bytes.push(v as u8);
+            }
+            Value::HexBinary(bytes)
+        }
+        PrimType::Boolean => {
+            let v = read_big_unsigned(st, pos, bits, bo()?, bit_order).expect("checked length");
+            let v: u64 = v.try_into().unwrap_or(u64::MAX);
+            if v == b.boolean_false {
+                Value::Boolean(false)
+            } else if b.boolean_true.is_none_or(|t| t == v) {
+                Value::Boolean(true)
+            } else {
+                return Err(st.pe_for(what, format!("Unable to parse xs:boolean from binary value {v}")));
+            }
+        }
+        PrimType::Float | PrimType::Double => {
+            let want = if s.prim == PrimType::Float { 32 } else { 64 };
+            if bits != want {
+                return Err(st.sde(what, format!("A binary {} must be {want} bits long, not {bits}", s.prim)));
+            }
+            let raw =
+                st.input.read_unsigned(pos, bits as u32, io_byte_order(bo()?), bit_order).expect("checked length");
+            match (b.float_rep, s.prim) {
+                (BinaryFloatRep::Ieee, PrimType::Float) => Value::Float(f32::from_bits(raw as u32)),
+                (BinaryFloatRep::Ieee, _) => Value::Double(f64::from_bits(raw)),
+                (BinaryFloatRep::Ibm390Hex, PrimType::Float) => Value::Float(ibm_hex_to_f64(raw, 32) as f32),
+                (BinaryFloatRep::Ibm390Hex, _) => Value::Double(ibm_hex_to_f64(raw, 64)),
+            }
+        }
+        p if p.is_calendar() => parse_calendar(st, b, s, bits, bo, what)?,
+        p if p.is_integer() || p == PrimType::Decimal => {
+            let (int, scale) = match b.number_rep {
+                BinaryNumberRep::Binary => {
+                    if bits == 0 {
+                        return Err(st.pe_for(what, format!("Binary {} must have a length greater than zero", s.prim)));
+                    }
+                    let mut v = read_big_unsigned(st, pos, bits, bo()?, bit_order).expect("checked length");
+                    if is_signed(p) && v.bit(bits - 1) {
+                        v -= BigInt::from(1) << bits;
+                    }
+                    (v, b.decimal_virtual_point)
+                }
+                rep => {
+                    let bytes = st.input.read_bytes(pos, bits / 8, bit_order).expect("checked length");
+                    let v = decode_packed(rep, &bytes, b).map_err(|m| st.pe_for(what, m))?;
+                    (v, b.decimal_virtual_point)
+                }
+            };
+            if p == PrimType::Decimal {
+                Value::Decimal(BigDecimal::new(int, scale as i64))
+            } else {
+                if scale != 0 {
+                    return Err(st.sde(what, "binaryDecimalVirtualPoint is only allowed for xs:decimal"));
+                }
+                check_integer_range(p, &int).map_err(|m| st.pe_for(what, m))?;
+                Value::Integer(int)
+            }
+        }
+        other => return Err(st.sde(what, format!("Binary representation of {other} is not supported"))),
+    };
+    st.pos += bits;
+    Ok(value)
+}
+
+/// Decodes packed decimal, BCD and IBM 4690 packed digits (spec 13.7).
+pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Result<BigInt, String> {
+    let nibbles: Vec<u8> = bytes.iter().flat_map(|x| [x >> 4, x & 0xF]).collect();
+    let digits_to_int = |ds: &[u8]| -> Result<BigInt, String> {
+        let mut v = BigInt::from(0);
+        for d in ds {
+            if *d > 9 {
+                return Err(format!("Invalid digit nibble 0x{d:X} in {rep} number"));
+            }
+            v = v * 10 + *d;
+        }
+        Ok(v)
+    };
+    match rep {
+        BinaryNumberRep::Bcd => digits_to_int(&nibbles),
+        BinaryNumberRep::Packed => {
+            let (sign, digits) = nibbles.split_last().ok_or("A packed decimal needs at least one byte")?;
+            let v = digits_to_int(digits)?;
+            let c = &b.packed_sign_codes;
+            if c.negative.contains(sign) {
+                Ok(-v)
+            } else if c.positive.contains(sign) || c.unsigned.contains(sign) || c.zero_sign.contains(sign) {
+                Ok(v)
+            } else {
+                Err(format!("Invalid sign nibble 0x{sign:X} in packed decimal"))
+            }
+        }
+        BinaryNumberRep::Ibm4690Packed => {
+            let mut neg = false;
+            let mut ds = &nibbles[..];
+            while let Some((f, rest)) = ds.split_first() {
+                if *f == 0xF {
+                    ds = rest;
+                } else {
+                    break;
+                }
+            }
+            if let Some((0xD, rest)) = ds.split_first() {
+                neg = true;
+                ds = rest;
+            }
+            let v = digits_to_int(ds)?;
+            Ok(if neg { -v } else { v })
+        }
+        BinaryNumberRep::Binary => unreachable!(),
+    }
+}
+
+/// Converts an IBM System/390 hexadecimal floating point number.
+fn ibm_hex_to_f64(raw: u64, bits: u32) -> f64 {
+    let sign = (raw >> (bits - 1)) & 1;
+    let exp = ((raw >> (bits - 8)) & 0x7F) as i32 - 64;
+    let frac_bits = bits - 8;
+    let frac = (raw & ((1u64 << frac_bits) - 1)) as f64 / (1u64 << frac_bits) as f64;
+    let v = frac * 16f64.powi(exp);
+    if sign == 1 { -v } else { v }
+}
+
+fn parse_calendar(
+    st: &PState<'_>,
+    b: &BinaryRep,
+    s: &SimpleType,
+    bits: u64,
+    bo: impl Fn() -> PResult<ByteOrder>,
+    what: &str,
+) -> PResult<Value> {
+    let rep = b.calendar_rep.unwrap_or(BinaryCalendarRep::BinarySeconds);
+    let pos = st.pos;
+    match rep {
+        BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds => {
+            let mut v = read_big_unsigned(st, pos, bits, bo()?, st.bit_order).expect("checked length");
+            if v.bit(bits - 1) {
+                v -= BigInt::from(1) << bits;
+            }
+            let v: i64 = v.try_into().map_err(|_| st.pe_for(what, "Binary calendar value is out of range"))?;
+            let epoch_text = b.calendar_epoch.as_deref().unwrap_or("1970-01-01T00:00:00+00:00");
+            let epoch = Calendar::parse_date_time(epoch_text)
+                .map_err(|m| st.sde(what, format!("Invalid binaryCalendarEpoch: {m}")))?;
+            let (secs, nanos) = if rep == BinaryCalendarRep::BinaryMilliseconds {
+                (v.div_euclid(1000), (v.rem_euclid(1000) * 1_000_000) as u32)
+            } else {
+                (v, 0)
+            };
+            let cal = epoch.plus_seconds(secs, nanos);
+            Ok(match s.prim {
+                PrimType::Date => Value::Date(cal),
+                PrimType::Time => Value::Time(cal),
+                _ => Value::DateTime(cal),
+            })
+        }
+        BinaryCalendarRep::Bcd | BinaryCalendarRep::Packed | BinaryCalendarRep::Ibm4690Packed => {
+            let bytes = st.input.read_bytes(pos, bits / 8, st.bit_order).expect("checked length");
+            let nrep = match rep {
+                BinaryCalendarRep::Bcd => BinaryNumberRep::Bcd,
+                BinaryCalendarRep::Packed => BinaryNumberRep::Packed,
+                _ => BinaryNumberRep::Ibm4690Packed,
+            };
+            let v = decode_packed(nrep, &bytes, b).map_err(|m| st.pe_for(what, m))?;
+            let tc = s.text.as_ref().and_then(|t| t.calendar.as_ref());
+            let Some(tc) = tc else {
+                return Err(st.sde(what, "A packed calendar needs dfdl:calendarPattern"));
+            };
+            let digits = tc.pattern.chars().filter(|c| c.is_ascii_alphabetic()).count();
+            let text = format!("{:0>width$}", v.to_string(), width = digits);
+            crate::features::text::parse_calendar(&text, s.prim, tc).map_err(|m| st.pe_for(what, m))
+        }
+    }
+}

@@ -1,0 +1,218 @@
+//! Assertions, discriminators and variables (spec 7.3 to 7.7, 9.5).
+
+use crate::expr_ctx::{self, NodeRef};
+use crate::features::markup::{TextCtx, char_at};
+use crate::state::{PErr, PResult, PState, VarInstance};
+use dfdl_core::props::FailureType;
+use dfdl_core::{DiagKind, Diagnostic, QName, Value};
+use dfdl_expr::ExprError;
+use dfdl_ir::statements::{Assertion, Test};
+use dfdl_ir::{Prop, Statements, VariableId};
+
+fn find_variable(st: &PState<'_>, name: &QName) -> Option<VariableId> {
+    st.schema.variable(name).or_else(|| {
+        // Variables referenced with a prefix that maps to another namespace than the
+        // defining schema are still found by local name when that is unique.
+        let mut it = st.schema.variables.iter().enumerate().filter(|(_, v)| v.name.local == name.local);
+        match (it.next(), it.next()) {
+            (Some((i, _)), None) => Some(VariableId(i as u32)),
+            _ => None,
+        }
+    })
+}
+
+fn lexical_value(
+    st: &PState<'_>,
+    var: VariableId,
+    p: &Prop<String>,
+    current: Option<NodeRef>,
+) -> Result<Value, ExprError> {
+    let def = &st.schema.variables[var.0 as usize];
+    match p {
+        Prop::Const(s) => Value::parse_lexical(def.prim, s).map_err(ExprError::runtime_sde),
+        Prop::Expr(e) => {
+            let ctx = expr_ctx::ExprCtx { st, current };
+            let v = e.evaluate(&ctx)?;
+            v.cast_to(def.prim).map_err(ExprError::dynamic)
+        }
+    }
+}
+
+/// Reads a variable for an expression (spec 7.7.1). Reading fixes the value: a later
+/// dfdl:setVariable of the same instance is an error.
+pub fn read_variable(st: &PState<'_>, name: &QName) -> Result<Value, ExprError> {
+    let id = find_variable(st, name).ok_or_else(|| ExprError::static_err(format!("Undefined variable: {name}")))?;
+    let i = id.0 as usize;
+    let current = st.vars.borrow().stacks[i].last().and_then(|v| v.value.clone());
+    let value = match current {
+        Some(v) => v,
+        None => {
+            let def = &st.schema.variables[i];
+            let default = def.default.clone().ok_or_else(|| {
+                ExprError::runtime_sde(format!(
+                    "Variable {name} has no value. It was not set, and has no default value."
+                ))
+            })?;
+            if st.vars.borrow().evaluating.contains(&i) {
+                return Err(ExprError::runtime_sde(format!("Variable {name} is part of a circular definition")));
+            }
+            st.vars.borrow_mut().evaluating.push(i);
+            let v = lexical_value(st, id, &default, None);
+            st.vars.borrow_mut().evaluating.pop();
+            v?
+        }
+    };
+    let mut vars = st.vars.borrow_mut();
+    let inst = vars.stacks[i].last_mut().expect("every variable has an instance");
+    inst.value = Some(value.clone());
+    inst.read = true;
+    Ok(value)
+}
+
+fn what(st: &PState<'_>, var: VariableId) -> String {
+    format!("variable {}", st.schema.variables[var.0 as usize].name)
+}
+
+/// Runs the statements that come before the content of a group: pattern asserts,
+/// dfdl:newVariableInstance and dfdl:setVariable (spec 9.5).
+pub fn before_group(
+    st: &mut PState<'_>,
+    s: &Statements,
+    tc: Option<&TextCtx>,
+    current: Option<NodeRef>,
+    what_: &str,
+) -> PResult<()> {
+    pattern_asserts(st, s, tc, what_)?;
+    for nv in &s.new_variables {
+        let value = match &nv.default {
+            Some(p) => Some(
+                lexical_value(st, nv.var, p, current).map_err(|e| expr_ctx::expr_err(e, &what(st, nv.var), st.pos))?,
+            ),
+            None => None,
+        };
+        st.vars.borrow_mut().stacks[nv.var.0 as usize].push(VarInstance { value, set: false, read: false });
+    }
+    set_variables(st, s, current)
+}
+
+/// Removes the variable instances that a group created.
+pub fn after_group(st: &mut PState<'_>, s: &Statements) {
+    for nv in &s.new_variables {
+        st.vars.borrow_mut().stacks[nv.var.0 as usize].pop();
+    }
+}
+
+pub fn set_variables(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>) -> PResult<()> {
+    for sv in &s.set_variables {
+        let w = what(st, sv.var);
+        let v = lexical_value(st, sv.var, &sv.value, current).map_err(|e| expr_ctx::expr_err(e, &w, st.pos))?;
+        let mut vars = st.vars.borrow_mut();
+        let inst = vars.stacks[sv.var.0 as usize].last_mut().expect("every variable has an instance");
+        if inst.set {
+            drop(vars);
+            return Err(st.sde(&w, format!("Cannot set {w} twice. State was: VariableSet.")));
+        }
+        if inst.read {
+            drop(vars);
+            return Err(st.sde(&w, format!("Cannot set {w} after reading the default value. State was: VariableRead.")));
+        }
+        inst.value = Some(v);
+        inst.set = true;
+    }
+    Ok(())
+}
+
+/// Checks dfdl:assert and dfdl:discriminator with testKind 'pattern' at the current position.
+pub fn pattern_asserts(st: &mut PState<'_>, s: &Statements, tc: Option<&TextCtx>, what_: &str) -> PResult<()> {
+    for (a, is_disc) in s.asserts.iter().map(|a| (a, false)).chain(s.discriminators.iter().map(|a| (a, true))) {
+        let Test::Pattern(p) = &a.test else { continue };
+        let Some(tc) = tc else {
+            return Err(st.sde(what_, "A pattern assertion requires the encoding property"));
+        };
+        let ok = pattern_matches(st, tc, p, what_)?.is_some();
+        outcome(st, a, is_disc, ok, None, what_)?;
+    }
+    Ok(())
+}
+
+/// Matches a regular expression at the current position; returns the end of the match.
+pub fn pattern_matches(st: &PState<'_>, tc: &TextCtx, pattern: &str, what_: &str) -> PResult<Option<u64>> {
+    let re = regex::Regex::new(&format!("^(?:{pattern})"))
+        .map_err(|e| st.sde(what_, format!("Invalid regular expression: {e}")))?;
+    let (text, ends) = decode_ahead(st, tc, st.pos, 1 << 16);
+    Ok(re.find(&text).map(|m| {
+        let chars = text[..m.end()].chars().count();
+        ends[chars]
+    }))
+}
+
+/// Decodes up to `max` characters from `pos`. `ends[i]` is the bit position after `i`
+/// characters.
+pub fn decode_ahead(st: &PState<'_>, tc: &TextCtx, pos: u64, max: usize) -> (String, Vec<u64>) {
+    let mut s = String::new();
+    let mut ends = vec![pos];
+    let mut p = pos;
+    while ends.len() <= max {
+        let Some((c, n)) = char_at(st, tc, p) else { break };
+        s.push(c);
+        p += n;
+        ends.push(p);
+    }
+    (s, ends)
+}
+
+/// Runs dfdl:setVariable, then expression asserts and discriminators, after an element
+/// was parsed. `current` is the element.
+pub fn after_element(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>, what_: &str) -> PResult<()> {
+    set_variables(st, s, current)?;
+    expression_asserts(st, s, current, what_)
+}
+
+pub fn expression_asserts(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>, what_: &str) -> PResult<()> {
+    for a in &s.asserts {
+        if let Test::Expr(e) = &a.test {
+            let ok = expr_ctx::eval_bool(st, e, current, what_)?;
+            outcome(st, a, false, ok, current, what_)?;
+        }
+    }
+    for a in &s.discriminators {
+        if let Test::Expr(e) = &a.test {
+            let ok = expr_ctx::eval_bool(st, e, current, what_)?;
+            outcome(st, a, true, ok, current, what_)?;
+        }
+    }
+    Ok(())
+}
+
+fn outcome(
+    st: &mut PState<'_>,
+    a: &Assertion,
+    is_disc: bool,
+    ok: bool,
+    current: Option<NodeRef>,
+    what_: &str,
+) -> PResult<()> {
+    if ok {
+        if is_disc && let Some(p) = st.pous.last_mut() {
+            p.resolved = true;
+        }
+        return Ok(());
+    }
+    let msg = match &a.message {
+        Some(p) => expr_ctx::prop(st, p, current, what_, |v| Ok(v.to_canonical_string()))?,
+        None => match &a.test {
+            Test::Expr(e) => format!("{} failed", e.source.trim()),
+            Test::Pattern(p) => format!("pattern '{p}' did not match"),
+        },
+    };
+    let label = if is_disc { "Discriminator failed" } else { "Assertion failed" };
+    let d = Diagnostic::new(DiagKind::ParseError, format!("{label}: {msg}"))
+        .with_component(what_.to_string())
+        .with_loc(Some(a.loc.clone()))
+        .at_bit(st.pos);
+    if !is_disc && a.failure == FailureType::RecoverableError {
+        st.warnings.push(Diagnostic { kind: DiagKind::Warning, ..d });
+        return Ok(());
+    }
+    Err(PErr::Parse(d))
+}

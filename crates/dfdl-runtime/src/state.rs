@@ -1,0 +1,204 @@
+//! The parser state and backtracking support.
+
+use dfdl_core::infoset::{Infoset, InfosetMark, NodeId};
+use dfdl_core::{Diagnostic, Value};
+use dfdl_io::{BitOrder, BitReader, Charset};
+use dfdl_ir::Schema;
+use dfdl_ir::literals::Literal;
+use std::cell::RefCell;
+
+/// A failure while parsing.
+#[derive(Clone, Debug)]
+pub enum PErr {
+    /// A processing error: the data does not match. Points of uncertainty catch it.
+    Parse(Diagnostic),
+    /// A schema definition error found at runtime. It always ends the parse.
+    Sde(Diagnostic),
+}
+
+impl PErr {
+    pub fn diagnostic(&self) -> &Diagnostic {
+        match self {
+            PErr::Parse(d) | PErr::Sde(d) => d,
+        }
+    }
+}
+
+pub type PResult<T> = Result<T, PErr>;
+
+/// The state of one variable instance (spec 18.2.2).
+#[derive(Clone, Debug, Default)]
+pub struct VarInstance {
+    pub value: Option<Value>,
+    /// The value was set by dfdl:setVariable (or externally).
+    pub set: bool,
+    /// The value was read; it cannot be set any more.
+    pub read: bool,
+}
+
+/// Variable instances: one stack per defined variable.
+#[derive(Clone, Debug, Default)]
+pub struct Vars {
+    pub stacks: Vec<Vec<VarInstance>>,
+    /// Variables whose default value is being computed, to detect circular definitions.
+    pub evaluating: Vec<usize>,
+}
+
+/// What kind of markup a delimiter frame holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DelimKind {
+    Separator,
+    Terminator,
+}
+
+/// Delimiters that are in scope while parsing the content of a term.
+#[derive(Clone, Debug)]
+pub struct DelimFrame {
+    pub kind: DelimKind,
+    pub delims: Vec<Literal>,
+    pub charset: Charset,
+    pub ignore_case: bool,
+}
+
+/// A point of uncertainty (spec 9.3.3).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pou {
+    /// A discriminator (or an initiator with initiatedContent) resolved it.
+    pub resolved: bool,
+}
+
+/// A saved state for backtracking.
+#[derive(Clone, Debug)]
+pub struct Mark {
+    pub pos: u64,
+    infoset: InfosetMark,
+    vars: Vars,
+    warnings: usize,
+}
+
+pub struct PState<'a> {
+    pub schema: &'a Schema,
+    pub input: BitReader<'a>,
+    /// The current position in bits.
+    pub pos: u64,
+    /// The end of the current enclosing length, in bits.
+    pub limit: u64,
+    pub infoset: Infoset,
+    /// The element whose content is being parsed; new elements become its children.
+    pub parent: Option<NodeId>,
+    pub vars: RefCell<Vars>,
+    pub delims: Vec<DelimFrame>,
+    pub pous: Vec<Pou>,
+    /// 1-based index of the current occurrence of each enclosing array.
+    pub occurs_index: Vec<u64>,
+    pub warnings: Vec<Diagnostic>,
+    /// The last bit order used, to align when it changes (spec 11.3).
+    pub bit_order: BitOrder,
+    /// The number of elements parsed so far, to stop runaway parses.
+    pub steps: u64,
+}
+
+/// The most elements that one parse may create, including ones that were backtracked.
+pub const MAX_STEPS: u64 = 20_000_000;
+
+impl<'a> PState<'a> {
+    pub fn new(schema: &'a Schema, input: BitReader<'a>) -> Self {
+        let mut stacks = Vec::new();
+        for _ in &schema.variables {
+            stacks.push(vec![VarInstance::default()]);
+        }
+        PState {
+            schema,
+            input,
+            pos: 0,
+            limit: input.bit_len(),
+            infoset: Infoset::new(),
+            parent: None,
+            vars: RefCell::new(Vars { stacks, evaluating: Vec::new() }),
+            delims: Vec::new(),
+            pous: Vec::new(),
+            occurs_index: Vec::new(),
+            warnings: Vec::new(),
+            bit_order: BitOrder::MostSignificantBitFirst,
+            steps: 0,
+        }
+    }
+
+    pub fn mark(&self) -> Mark {
+        Mark {
+            pos: self.pos,
+            infoset: self.infoset.mark(self.parent),
+            vars: self.vars.borrow().clone(),
+            warnings: self.warnings.len(),
+        }
+    }
+
+    pub fn reset(&mut self, m: &Mark) {
+        self.pos = m.pos;
+        self.infoset.reset(m.infoset);
+        *self.vars.borrow_mut() = m.vars.clone();
+        self.warnings.truncate(m.warnings);
+    }
+
+    /// Removes the infoset nodes added since `m`, but keeps the position and variables.
+    pub fn drop_nodes(&mut self, m: &Mark) {
+        self.infoset.reset(m.infoset);
+    }
+
+    /// Bits left before the current limit.
+    pub fn remaining(&self) -> u64 {
+        self.limit.saturating_sub(self.pos)
+    }
+
+    /// A parse error at the current position.
+    pub fn pe(&self, msg: impl Into<String>) -> PErr {
+        PErr::Parse(Diagnostic::parse_error(msg).at_bit(self.pos))
+    }
+
+    pub fn pe_for(&self, what: &str, msg: impl Into<String>) -> PErr {
+        PErr::Parse(Diagnostic::parse_error(msg).with_component(what.to_string()).at_bit(self.pos))
+    }
+
+    pub fn sde(&self, what: &str, msg: impl Into<String>) -> PErr {
+        PErr::Sde(
+            Diagnostic::new(dfdl_core::DiagKind::RuntimeSchemaDefinitionError, msg)
+                .with_component(what.to_string())
+                .at_bit(self.pos),
+        )
+    }
+
+    /// Moves forward to the next multiple of `bits`. Fails if that passes the limit.
+    pub fn align(&mut self, bits: u64) -> PResult<()> {
+        if bits <= 1 {
+            return Ok(());
+        }
+        let r = self.pos % bits;
+        if r != 0 {
+            let to = self.pos + (bits - r);
+            if to > self.limit {
+                return Err(self.pe(format!("Insufficient data to align to {bits} bits")));
+            }
+            self.pos = to;
+        }
+        Ok(())
+    }
+
+    pub fn skip(&mut self, bits: u64) -> PResult<()> {
+        if bits > self.remaining() {
+            return Err(self.pe(format!("Insufficient data to skip {bits} bits: {} bits available", self.remaining())));
+        }
+        self.pos += bits;
+        Ok(())
+    }
+
+    /// Uses a bit order; a change of bit order must happen on a byte boundary.
+    pub fn use_bit_order(&mut self, bo: BitOrder, what: &str) -> PResult<()> {
+        if bo != self.bit_order {
+            if !self.pos.is_multiple_of(8) {
+                return Err(self.sde(what, "dfdl:bitOrder can only change on a byte boundary"));
+            }
+            self.bit_order = bo;
+        }
+        Ok(())
+    }
+}

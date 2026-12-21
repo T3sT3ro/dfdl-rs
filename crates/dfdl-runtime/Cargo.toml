@@ -1,0 +1,18 @@
+[package]
+name = "dfdl-runtime"
+description = "DFDL interpreter: parses data with a compiled schema IR"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dfdl-core.workspace = true
+dfdl-expr.workspace = true
+dfdl-ir.workspace = true
+dfdl-io.workspace = true
+num-bigint.workspace = true
+bigdecimal.workspace = true
+regex.workspace = true
+
+[lints]
+workspace = true

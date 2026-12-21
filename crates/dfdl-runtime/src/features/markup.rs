@@ -1,0 +1,301 @@
+//! Initiators, terminators, separators and scanning for delimited content (spec 12.2, 12.3.2).
+
+use crate::expr_ctx::{self, NodeRef};
+use crate::state::{DelimFrame, DelimKind, PResult, PState};
+use dfdl_io::{BitOrder, Charset, Decoded};
+use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal_list};
+use dfdl_ir::markup::DelimList;
+use dfdl_ir::text::EscapeScheme;
+use dfdl_ir::{Prop, TermCommon};
+
+/// How to decode text at the current term.
+#[derive(Clone, Copy, Debug)]
+pub struct TextCtx {
+    pub charset: Charset,
+    pub bit_order: BitOrder,
+    pub ignore_case: bool,
+}
+
+/// The text context of a term. Fails with an SDE if the term has no encoding.
+pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PResult<TextCtx> {
+    let charset = match &c.encoding {
+        Some(p) => expr_ctx::prop(st, p, current, &c.description, |v| {
+            Charset::from_name(&v.to_canonical_string()).ok_or_else(|| format!("Unsupported encoding '{v}'"))
+        })?,
+        None => return Err(st.sde(&c.description, "Property encoding is not defined.")),
+    };
+    Ok(TextCtx { charset, bit_order: c.bit_order, ignore_case: c.markup.ignore_case })
+}
+
+/// Decodes the character at `pos`, if it lies before the current limit. Malformed data
+/// decodes as U+FFFD (dfdl:encodingErrorPolicy 'replace').
+pub fn char_at(st: &PState<'_>, tc: &TextCtx, pos: u64) -> Option<(char, u64)> {
+    if pos >= st.limit {
+        return None;
+    }
+    match tc.charset.decode(&st.input, pos, tc.bit_order) {
+        Decoded::Char(c, n) if pos + n as u64 <= st.limit => Some((c, n as u64)),
+        Decoded::Malformed(n) if pos + n as u64 <= st.limit => Some(('\u{FFFD}', n as u64)),
+        _ => None,
+    }
+}
+
+fn same_char(a: char, b: char, ignore_case: bool) -> bool {
+    a == b || (ignore_case && a.to_lowercase().eq(b.to_lowercase()))
+}
+
+/// Matches one literal at `pos`; returns the end position.
+pub fn match_literal(st: &PState<'_>, tc: &TextCtx, lit: &Literal, pos: u64) -> Option<u64> {
+    let mut p = pos;
+    for part in &lit.parts {
+        match part {
+            LiteralPart::Char(c) => {
+                let (d, n) = char_at(st, tc, p)?;
+                if !same_char(*c, d, tc.ignore_case) {
+                    return None;
+                }
+                p += n;
+            }
+            LiteralPart::Byte(b) => {
+                if p + 8 > st.limit {
+                    return None;
+                }
+                let v = st.input.read_code_unit(p, 8, tc.bit_order)?;
+                if v as u8 != *b {
+                    return None;
+                }
+                p += 8;
+            }
+            LiteralPart::Nl => {
+                let (d, n) = char_at(st, tc, p)?;
+                match d {
+                    '\r' => {
+                        p += n;
+                        if let Some(('\n', m)) = char_at(st, tc, p) {
+                            p += m;
+                        }
+                    }
+                    '\n' | '\u{85}' | '\u{2028}' => p += n,
+                    _ => return None,
+                }
+            }
+            LiteralPart::Wsp => {
+                let (d, n) = char_at(st, tc, p)?;
+                if !is_dfdl_whitespace(d) {
+                    return None;
+                }
+                p += n;
+            }
+            LiteralPart::WspStar | LiteralPart::WspPlus => {
+                let mut count = 0;
+                while let Some((d, n)) = char_at(st, tc, p) {
+                    if !is_dfdl_whitespace(d) {
+                        break;
+                    }
+                    p += n;
+                    count += 1;
+                }
+                if *part == LiteralPart::WspPlus && count == 0 {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(p)
+}
+
+/// Matches the longest of a list of literals at the current position. `%ES;` matches
+/// with zero length when nothing else does.
+pub fn match_longest(st: &PState<'_>, tc: &TextCtx, list: &[Literal], pos: u64) -> Option<(usize, u64)> {
+    let mut best: Option<(usize, u64)> = None;
+    for (i, l) in list.iter().enumerate() {
+        if l.is_es() {
+            continue;
+        }
+        if let Some(end) = match_literal(st, tc, l, pos)
+            && best.is_none_or(|(_, b)| end > b)
+        {
+            best = Some((i, end));
+        }
+    }
+    if best.is_none()
+        && let Some(i) = list.iter().position(Literal::is_es)
+    {
+        return Some((i, pos));
+    }
+    best
+}
+
+/// Evaluates a delimiter property.
+pub fn delims(st: &PState<'_>, p: &Prop<DelimList>, current: Option<NodeRef>, what: &str) -> PResult<DelimList> {
+    match p {
+        Prop::Const(l) => Ok(l.clone()),
+        Prop::Expr(e) => {
+            let v = expr_ctx::eval(st, e, current, what)?;
+            parse_literal_list(&v.to_canonical_string(), EntityRules::DELIMITER).map_err(|m| st.sde(what, m))
+        }
+    }
+}
+
+/// Parses required markup (an initiator, terminator or separator). Returns false if it
+/// is not present.
+pub fn parse_markup(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal]) -> PResult<bool> {
+    st.align(tc.charset.alignment_bits() as u64)?;
+    match match_longest(st, tc, list, st.pos) {
+        Some((_, end)) => {
+            st.pos = end;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// Describes a delimiter list for error messages.
+pub fn describe(list: &[Literal]) -> String {
+    list.iter().map(|l| format!("'{l}'")).collect::<Vec<_>>().join(", ")
+}
+
+/// Pushes a frame of in-scope terminating markup.
+pub fn push_frame(st: &mut PState<'_>, kind: DelimKind, delims: Vec<Literal>, tc: &TextCtx) {
+    st.delims.push(DelimFrame { kind, delims, charset: tc.charset, ignore_case: tc.ignore_case });
+}
+
+/// True if any in-scope terminating delimiter matches at `pos`.
+pub fn delimiter_at(st: &PState<'_>, tc: &TextCtx, pos: u64) -> bool {
+    st.delims.iter().rev().any(|f| {
+        let ftc = TextCtx { charset: f.charset, bit_order: tc.bit_order, ignore_case: f.ignore_case };
+        f.delims.iter().any(|l| !l.can_match_empty() && match_literal(st, &ftc, l, pos).is_some())
+    })
+}
+
+/// The result of scanning for delimited content.
+pub struct Scan {
+    pub text: String,
+    /// The end of the content (where the delimiter or the limit was found).
+    pub end: u64,
+    /// True if scanning stopped at a delimiter rather than at the end of the data.
+    pub found_delimiter: bool,
+}
+
+/// Scans text from the current position up to the next in-scope delimiter, applying an
+/// escape scheme (spec 13.2.1) if one is given.
+pub fn scan(st: &PState<'_>, tc: &TextCtx, escape: Option<(&EscapeScheme, Option<char>, Option<char>)>) -> Scan {
+    let mut text = String::new();
+    let mut p = st.pos;
+    if let Some((es, ..)) = escape
+        && es.kind == dfdl_core::props::EscapeKind::EscapeBlock
+        && !es.block_start.is_empty()
+        && let Some(end) = match_str(st, tc, &es.block_start, p)
+    {
+        // Inside an escape block delimiters are not recognized.
+        let ee = escape.and_then(|e| e.2);
+        let mut q = end;
+        let mut inner = String::new();
+        loop {
+            if let Some(ee) = ee
+                && let Some((c, n)) = char_at(st, tc, q)
+                && c == ee
+                && let Some(after) = match_str(st, tc, &es.block_end, q + n)
+            {
+                inner.push_str(&es.block_end);
+                q = after;
+                continue;
+            }
+            if let Some(after) = match_str(st, tc, &es.block_end, q) {
+                text = inner;
+                p = after;
+                // Content after the block end continues to the next delimiter.
+                let rest = scan_plain(st, tc, p, None);
+                text.push_str(&rest.text);
+                return Scan { text, end: rest.end, found_delimiter: rest.found_delimiter };
+            }
+            match char_at(st, tc, q) {
+                Some((c, n)) => {
+                    inner.push(c);
+                    q += n;
+                }
+                None => break,
+            }
+        }
+        // No block end: treat the data as unescaped text.
+    }
+    let esc = escape.filter(|e| e.0.kind == dfdl_core::props::EscapeKind::EscapeCharacter).map(|e| (e.1, e.2));
+    let s = scan_plain(st, tc, p, esc);
+    text.push_str(&s.text);
+    Scan { text, end: s.end, found_delimiter: s.found_delimiter }
+}
+
+fn scan_plain(st: &PState<'_>, tc: &TextCtx, mut p: u64, esc: Option<(Option<char>, Option<char>)>) -> Scan {
+    let mut text = String::new();
+    loop {
+        if delimiter_at(st, tc, p) {
+            return Scan { text, end: p, found_delimiter: true };
+        }
+        let Some((c, n)) = char_at(st, tc, p) else {
+            return Scan { text, end: p, found_delimiter: false };
+        };
+        if let Some((Some(e), ee)) = esc {
+            if Some(c) == ee
+                && let Some((c2, n2)) = char_at(st, tc, p + n)
+                && c2 == e
+            {
+                text.push(e);
+                p += n + n2;
+                continue;
+            }
+            if c == e {
+                match char_at(st, tc, p + n) {
+                    Some((c2, n2)) => {
+                        text.push(c2);
+                        p += n + n2;
+                    }
+                    None => p += n,
+                }
+                continue;
+            }
+        }
+        text.push(c);
+        p += n;
+    }
+}
+
+fn match_str(st: &PState<'_>, tc: &TextCtx, s: &str, pos: u64) -> Option<u64> {
+    let mut p = pos;
+    for c in s.chars() {
+        let (d, n) = char_at(st, tc, p)?;
+        if !same_char(c, d, tc.ignore_case) {
+            return None;
+        }
+        p += n;
+    }
+    Some(p)
+}
+
+/// True if `text` as a whole matches the literal (used for nil values).
+pub fn literal_matches_text(lit: &Literal, text: &str, ignore_case: bool) -> bool {
+    fn go(parts: &[LiteralPart], s: &[char], ic: bool) -> bool {
+        match parts.split_first() {
+            None => s.is_empty(),
+            Some((p, rest)) => match p {
+                LiteralPart::Char(c) => s.first().is_some_and(|d| same_char(*c, *d, ic)) && go(rest, &s[1..], ic),
+                LiteralPart::Byte(b) => s.first().is_some_and(|d| *d as u32 == *b as u32) && go(rest, &s[1..], ic),
+                LiteralPart::Nl => {
+                    (s.len() >= 2 && s[0] == '\r' && s[1] == '\n' && go(rest, &s[2..], ic))
+                        || (s.first().is_some_and(|d| matches!(d, '\r' | '\n' | '\u{85}' | '\u{2028}'))
+                            && go(rest, &s[1..], ic))
+                }
+                LiteralPart::Wsp => s.first().is_some_and(|d| is_dfdl_whitespace(*d)) && go(rest, &s[1..], ic),
+                LiteralPart::WspStar | LiteralPart::WspPlus => {
+                    let n = s.iter().take_while(|c| is_dfdl_whitespace(**c)).count();
+                    let min = if *p == LiteralPart::WspPlus { 1 } else { 0 };
+                    (min..=n).rev().any(|k| go(rest, &s[k..], ic))
+                }
+            },
+        }
+    }
+    if lit.is_es() {
+        return text.is_empty();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    go(&lit.parts, &chars, ignore_case)
+}
