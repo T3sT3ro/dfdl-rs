@@ -130,9 +130,11 @@ fn occurrences(
 ) -> PResult<()> {
     let schema = st.schema;
     let e = schema.element(id);
-    // Elements with dfdl:inputValueCalc have no representation; skip them in the input.
+    // Elements with dfdl:inputValueCalc are not written, but expressions can read the value
+    // that the input gives them.
     if e.input_value_calc.is_some() {
         while kids.get(*i).is_some_and(|k| matches(schema, id, k)) {
+            element(st, Some(parent), id, Some(&kids[*i]))?;
             *i += 1;
         }
         return Ok(());
