@@ -428,6 +428,7 @@ pub fn escape(st: &PState<'_>, text: &str, es: &EscapeScheme, esc: Option<char>,
             let needed = es.generate == GenerateEscape::Always
                 || (0..chars.len()).any(delimiter_at)
                 || (!es.block_start.is_empty() && text.starts_with(&es.block_start))
+                || (!es.block_end.is_empty() && text.contains(&es.block_end))
                 || chars.iter().any(|c| es.extra_escaped.contains(c));
             if !needed {
                 return text.to_string();
