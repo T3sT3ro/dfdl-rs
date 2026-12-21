@@ -1,6 +1,7 @@
 //! Text representation of simple types (spec 13.2 to 13.6, 13.9, 13.12).
 
 use crate::Prop;
+use crate::calendar_pattern;
 use crate::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_list};
 use crate::number_pattern::NumberPattern;
 use dfdl_core::props::{
@@ -81,8 +82,15 @@ pub struct TextBoolean {
 pub struct TextCalendar {
     pub pattern_kind: CalendarPatternKind,
     pub pattern: String,
+    /// The pattern split into literals and fields; empty for implicit patterns.
+    pub tokens: Vec<calendar_pattern::Token>,
     pub check: CheckPolicy,
-    pub time_zone: String,
+    /// dfdl:calendarTimeZone as an offset from UTC in minutes.
+    pub time_zone: Option<i32>,
+    /// dfdl:calendarFirstDayOfWeek: 1 for Sunday to 7 for Saturday.
+    pub first_day_of_week: u8,
+    pub days_in_first_week: u8,
+    pub century_start: u8,
 }
 
 /// Decodes the value of a property that holds plain text, such as textStandardExponentRep.

@@ -9,6 +9,7 @@
 //! [`occurs`], [`nil`] and [`statements`].
 
 pub mod binary;
+pub mod calendar_pattern;
 pub mod group;
 pub mod length;
 pub mod literals;

@@ -234,9 +234,9 @@ impl Calendar {
             None => (false, s),
         };
         let mut it = s.splitn(3, '-');
-        let y: i64 = it.next().and_then(|v| v.parse().ok()).ok_or("bad year")?;
-        let m: u8 = it.next().and_then(|v| v.parse().ok()).ok_or("bad month")?;
-        let d: u8 = it.next().and_then(|v| v.parse().ok()).ok_or("bad day")?;
+        let y: i64 = it.next().filter(|v| v.len() >= 4).and_then(|v| v.parse().ok()).ok_or("bad year")?;
+        let m: u8 = it.next().filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad month")?;
+        let d: u8 = it.next().filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad day")?;
         if !(1..=12).contains(&m) || d == 0 || d > days_in_month(if neg { -y } else { y }, m) {
             return Err("date out of range".into());
         }
@@ -248,11 +248,11 @@ impl Calendar {
 
     fn parse_time_part(s: &str, c: &mut Calendar) -> Result<(), String> {
         let mut it = s.splitn(3, ':');
-        let h: u8 = it.next().and_then(|v| v.parse().ok()).ok_or("bad hour")?;
-        let mi: u8 = it.next().and_then(|v| v.parse().ok()).ok_or("bad minute")?;
+        let h: u8 = it.next().filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad hour")?;
+        let mi: u8 = it.next().filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad minute")?;
         let sec = it.next().ok_or("bad second")?;
         let (whole, frac) = sec.split_once('.').unwrap_or((sec, ""));
-        let se: u8 = whole.parse().map_err(|_| "bad second")?;
+        let se: u8 = Some(whole).filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad second")?;
         let mut nanos = 0u32;
         if !frac.is_empty() {
             if !frac.bytes().all(|b| b.is_ascii_digit()) {
@@ -498,9 +498,14 @@ impl Value {
             PrimType::HexBinary => {
                 Value::HexBinary(parse_hex(t).ok_or_else(|| format!("'{s}' is not a valid xs:hexBinary"))?)
             }
-            PrimType::Date => Value::Date(Calendar::parse_date(t)?),
-            PrimType::Time => Value::Time(Calendar::parse_time(t)?),
-            PrimType::DateTime => Value::DateTime(Calendar::parse_date_time(t)?),
+            PrimType::Date | PrimType::Time | PrimType::DateTime => {
+                let fail = |m: String| format!("Failed to parse {ty} from string: {s} ({m})");
+                match ty {
+                    PrimType::Date => Value::Date(Calendar::parse_date(t).map_err(fail)?),
+                    PrimType::Time => Value::Time(Calendar::parse_time(t).map_err(fail)?),
+                    _ => Value::DateTime(Calendar::parse_date_time(t).map_err(fail)?),
+                }
+            }
             _ => unreachable!(),
         };
         Ok(v)
@@ -562,6 +567,9 @@ impl Value {
                 Ok(Value::Time(Calendar { year: 0, month: 0, day: 0, ..c.clone() }))
             }
             (Value::Date(c), PrimType::DateTime) => Ok(Value::DateTime(c.clone())),
+            (Value::Time(_), PrimType::Date | PrimType::DateTime) | (Value::Date(_), PrimType::Time) => {
+                Err(format!("Casting from {} to {ty} can never succeed", self.prim_type()))
+            }
             _ => Err(fail()),
         }
     }
