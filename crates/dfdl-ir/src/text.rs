@@ -1,6 +1,8 @@
 //! Text representation of simple types (spec 13.2 to 13.6, 13.9, 13.12).
 
 use crate::Prop;
+use crate::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_list};
+use crate::number_pattern::NumberPattern;
 use dfdl_core::props::{
     CalendarPatternKind, CheckPolicy, EscapeKind, GenerateEscape, Justification, RoundingMode, TextNumberRep,
     ZonedSignStyle,
@@ -46,15 +48,22 @@ pub struct EscapeScheme {
 #[derive(Clone, Debug)]
 pub struct TextNumber {
     pub rep: TextNumberRep,
-    pub pattern: String,
+    /// textNumberPattern as written in the schema.
+    pub pattern_text: String,
+    pub pattern: NumberPattern,
     pub check: CheckPolicy,
     pub base: u32,
-    pub decimal_separators: Vec<String>,
-    pub grouping_separator: Option<String>,
-    pub exponent_rep: String,
+    /// textStandardDecimalSeparator, for types that can have a fraction.
+    pub decimal_separator: Option<Prop<char>>,
+    /// textStandardGroupingSeparator, if the pattern has grouping.
+    pub grouping_separator: Option<Prop<char>>,
+    /// textStandardExponentRep, for xs:float, xs:double and patterns with an exponent.
+    pub exponent_rep: Option<Prop<String>>,
     pub infinity_rep: String,
     pub nan_rep: String,
     pub zero_reps: Vec<String>,
+    /// dfdl:ignoreCase: the reps and the exponent are matched without regard to case.
+    pub ignore_case: bool,
     /// textNumberRounding 'explicit' with this mode and increment.
     pub rounding: Option<(RoundingMode, f64)>,
     pub zoned_sign_style: ZonedSignStyle,
@@ -74,4 +83,116 @@ pub struct TextCalendar {
     pub pattern: String,
     pub check: CheckPolicy,
     pub time_zone: String,
+}
+
+/// Decodes the value of a property that holds plain text, such as textStandardExponentRep.
+/// Character classes and byte entities are not allowed. `allow_empty` permits an empty value.
+pub fn plain_text(prop: &str, v: &str, allow_empty: bool) -> Result<String, String> {
+    if v.is_empty() {
+        return if allow_empty {
+            Ok(String::new())
+        } else {
+            Err(format!("{prop} cannot be empty; it must be exactly 1 character"))
+        };
+    }
+    let lit = parse_literal(v, EntityRules::DELIMITER)?;
+    let mut out = String::new();
+    let mut classes = Vec::new();
+    for p in &lit.parts {
+        match p {
+            LiteralPart::Char(c) => out.push(*c),
+            LiteralPart::Byte(b) => {
+                return Err(format!("DFDL Byte Entity (%#r{b:02X};) is not allowed in {prop}"));
+            }
+            LiteralPart::Nl => classes.push("%NL;"),
+            LiteralPart::Wsp => classes.push("%WSP;"),
+            LiteralPart::WspStar => classes.push("%WSP*;"),
+            LiteralPart::WspPlus => classes.push("%WSP+;"),
+        }
+    }
+    if lit.is_es() {
+        classes.push("%ES;");
+    }
+    if !classes.is_empty() {
+        return Err(format!("{prop} contains disallowed character class(es): {}", classes.join(", ")));
+    }
+    Ok(out)
+}
+
+/// The value of a separator property: exactly one character.
+pub fn separator_char(prop: &str, v: &str) -> Result<char, String> {
+    let items: Vec<&str> = v.split_whitespace().collect();
+    match items.as_slice() {
+        [] => Err(format!("{prop} cannot be empty; it must be exactly 1 character")),
+        [one] => {
+            let t = plain_text(prop, one, false)?;
+            let mut cs = t.chars();
+            match (cs.next(), cs.next()) {
+                (Some(c), None) => Ok(c),
+                _ => Err(format!("Invalid {prop} '{t}': Length of string must be exactly 1 character")),
+            }
+        }
+        _ => Err(format!("{prop} has more than one value ('{v}'), which is not supported")),
+    }
+}
+
+/// The value of textStandardZeroRep: a list of literals, decoded to text. The whitespace
+/// classes are allowed; %NL; and byte entities are not.
+pub fn zero_reps(v: &str) -> Result<Vec<String>, String> {
+    let lits = parse_literal_list(v, EntityRules::DELIMITER)?;
+    for p in lits.iter().flat_map(|l| &l.parts) {
+        match p {
+            LiteralPart::Byte(b) => {
+                return Err(format!("DFDL Byte Entity (%#r{b:02X};) is not allowed in textStandardZeroRep"));
+            }
+            LiteralPart::Nl => return Err("textStandardZeroRep contains disallowed character class(es): %NL;".into()),
+            _ => {}
+        }
+    }
+    Ok(lits.iter().map(|l| l.unparse_text("\n")).collect())
+}
+
+/// Checks that the text number properties that apply have distinct values (Daffodil
+/// requires this; the spec leaves it open). Values not known until parse time are `None`.
+pub fn check_distinct(
+    n: &TextNumber,
+    decimal: Option<String>,
+    grouping: Option<String>,
+    exponent: Option<String>,
+) -> Result<(), String> {
+    let mut values: Vec<(&str, String)> = Vec::new();
+    let mut add = |name, v: Option<String>| {
+        if let Some(v) = v.filter(|v| !v.is_empty()) {
+            values.push((name, v));
+        }
+    };
+    add("textStandardDecimalSeparator", decimal);
+    add("textStandardGroupingSeparator", grouping);
+    add("textStandardExponentRep", exponent);
+    let float_reps = n.decimal_separator.is_some();
+    if float_reps {
+        add("textStandardInfinityRep", Some(n.infinity_rep.clone()));
+        add("textStandardNaNRep", Some(n.nan_rep.clone()));
+    }
+    for z in &n.zero_reps {
+        add("textStandardZeroRep", Some(z.clone()));
+    }
+    let key = |v: &str| if n.ignore_case { v.to_lowercase() } else { v.to_string() };
+    let mut clashing: Vec<&str> = Vec::new();
+    for (i, (a, va)) in values.iter().enumerate() {
+        for (b, vb) in values.iter().skip(i + 1) {
+            if a != b && key(va) == key(vb) {
+                for name in [*a, *b] {
+                    if !clashing.contains(&name) {
+                        clashing.push(name);
+                    }
+                }
+            }
+        }
+    }
+    if clashing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("Non-distinct property values: {} must all be different", clashing.join(", ")))
+    }
 }

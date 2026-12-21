@@ -14,6 +14,7 @@ pub mod length;
 pub mod literals;
 pub mod markup;
 pub mod nil;
+pub mod number_pattern;
 pub mod occurs;
 pub mod statements;
 pub mod text;

@@ -167,7 +167,7 @@ fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Op
                     return Err(st.pe_for(what, format!("Unable to parse {} from empty string", s.prim)));
                 }
             } else {
-                text::convert(st, s.prim, rep, trimmed, what)?
+                text::convert(st, s.prim, rep, trimmed, node, what)?
             }
         }
         Representation::Binary => match region {

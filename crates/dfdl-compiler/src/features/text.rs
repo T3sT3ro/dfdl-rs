@@ -9,7 +9,8 @@ use dfdl_core::props::{
 use dfdl_core::qname::ns;
 use dfdl_core::{Diagnostic, PrimType};
 use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text, parse_literal_list};
-use dfdl_ir::text::{EscapeScheme, Padding, TextBoolean, TextCalendar, TextNumber};
+use dfdl_ir::number_pattern;
+use dfdl_ir::text::{self, EscapeScheme, Padding, TextBoolean, TextCalendar, TextNumber};
 use dfdl_ir::{Prop, TextRep};
 
 pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, Diagnostic> {
@@ -40,7 +41,7 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
         padding.output_min_length = ps.u64_or("textOutputMinLength", 0)?;
     }
     let truncate = prim == PrimType::String && ps.yes_no("truncateSpecifiedLengthString", false)?;
-    let number = if prim.is_numeric() { Some(lower_number(ps)?) } else { None };
+    let number = if prim.is_numeric() { Some(lower_number(ps, prim)?) } else { None };
     let boolean = if prim == PrimType::Boolean { Some(lower_boolean(ps)?) } else { None };
     let calendar = if prim.is_calendar() { Some(lower_calendar(ps)?) } else { None };
     let escape_scheme = lower_escape_scheme(l, ps)?;
@@ -56,28 +57,39 @@ fn pad_char(ps: &PropSet, v: &str) -> Result<char, Diagnostic> {
     }
 }
 
-fn lower_number(ps: &PropSet) -> Result<TextNumber, Diagnostic> {
+fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> {
     let rep = ps.req_enum("textNumberRep", TextNumberRep::parse)?;
-    let pattern = ps.req("textNumberPattern")?.value.clone();
+    let pattern_text = ps.req("textNumberPattern")?.value.clone();
+    let pattern =
+        number_pattern::parse(&pattern_text).map_err(|m| ps.sde(format!("Invalid textNumberPattern: {m}")))?;
     let check = ps.enum_or("textNumberCheckPolicy", CheckPolicy::parse, CheckPolicy::Lax)?;
     let base = ps.u64_or("textStandardBase", 10)? as u32;
     if ![2, 8, 10, 16].contains(&base) {
         return Err(ps.sde(format!("textStandardBase must be 2, 8, 10 or 16, not {base}")));
     }
-    let list = |name: &str, default: &str| -> Result<Vec<String>, Diagnostic> {
-        let v = ps.str_or(name, default);
-        v.split_whitespace().map(|s| decode_text(s).map_err(|m| ps.sde(m))).collect()
+    if rep == TextNumberRep::Standard && base != 10 && !prim.is_integer() {
+        return Err(ps.sde(format!("dfdl:textStandardBase=\"{base}\" is only allowed for integer types, not {prim}")));
+    }
+    let standard = rep == TextNumberRep::Standard && base == 10;
+    let separator =
+        |name: &str| -> Result<Prop<char>, Diagnostic> { ps.prop(ps.req(name)?, |v| text::separator_char(name, v)) };
+    let decimal_separator = if standard && (!prim.is_integer() || pattern.has_decimal_point) {
+        Some(separator("textStandardDecimalSeparator")?)
+    } else {
+        None
     };
-    let decimal_separators = list("textStandardDecimalSeparator", ".")?;
-    let grouping_separator = list("textStandardGroupingSeparator", ",")?.into_iter().next();
-    let exponent_rep = decode_text(ps.str_or("textStandardExponentRep", "E")).unwrap_or_else(|_| "E".into());
-    let infinity_rep = decode_text(ps.str_or("textStandardInfinityRep", "Inf")).map_err(|m| ps.sde(m))?;
-    let nan_rep = decode_text(ps.str_or("textStandardNaNRep", "NaN")).map_err(|m| ps.sde(m))?;
-    let zero_reps = parse_literal_list(ps.str_or("textStandardZeroRep", ""), EntityRules::DELIMITER)
-        .map_err(|m| ps.sde(m))?
-        .iter()
-        .map(|l| l.unparse_text("\n"))
-        .collect();
+    let grouping_separator =
+        if standard && pattern.grouping > 0 { Some(separator("textStandardGroupingSeparator")?) } else { None };
+    let exponent_rep = if standard && (matches!(prim, PrimType::Float | PrimType::Double) || pattern.has_exponent) {
+        let v = ps.req("textStandardExponentRep")?;
+        Some(ps.prop(v, |v| text::plain_text("textStandardExponentRep", v, true))?)
+    } else {
+        None
+    };
+    let rep_text = |name: &str, default: &str| text::plain_text(name, ps.str_or(name, default), false);
+    let infinity_rep = rep_text("textStandardInfinityRep", "Inf").map_err(|m| ps.sde(m))?;
+    let nan_rep = rep_text("textStandardNaNRep", "NaN").map_err(|m| ps.sde(m))?;
+    let zero_reps = text::zero_reps(ps.str_or("textStandardZeroRep", "")).map_err(|m| ps.sde(m))?;
     let rounding = match ps.enum_or("textNumberRounding", TextNumberRounding::parse, TextNumberRounding::Pattern)? {
         TextNumberRounding::Pattern => None,
         TextNumberRounding::Explicit => {
@@ -87,20 +99,33 @@ fn lower_number(ps: &PropSet) -> Result<TextNumber, Diagnostic> {
         }
     };
     let zoned_sign_style = ps.enum_or("textZonedSignStyle", ZonedSignStyle::parse, ZonedSignStyle::AsciiStandard)?;
-    Ok(TextNumber {
+    let n = TextNumber {
         rep,
+        pattern_text,
         pattern,
         check,
         base,
-        decimal_separators,
+        decimal_separator,
         grouping_separator,
         exponent_rep,
         infinity_rep,
         nan_rep,
         zero_reps,
+        ignore_case: ps.yes_no("ignoreCase", false)?,
         rounding,
         zoned_sign_style,
-    })
+    };
+    if standard {
+        let c = |p: &Option<Prop<char>>| p.as_ref().and_then(Prop::as_const).map(|c| c.to_string());
+        text::check_distinct(
+            &n,
+            c(&n.decimal_separator),
+            c(&n.grouping_separator),
+            n.exponent_rep.as_ref().and_then(Prop::as_const).cloned(),
+        )
+        .map_err(|m| ps.sde(m))?;
+    }
+    Ok(n)
 }
 
 fn lower_boolean(ps: &PropSet) -> Result<TextBoolean, Diagnostic> {
