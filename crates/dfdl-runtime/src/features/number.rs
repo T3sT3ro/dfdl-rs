@@ -358,6 +358,49 @@ fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber) -> Option<Value> {
     Value::Decimal(d).cast_to(prim).ok()
 }
 
+/// Formats a zoned decimal (unparsing), the inverse of [`parse_zoned`].
+fn format_zoned(d: &BigDecimal, n: &TextNumber) -> Result<String, String> {
+    let scaled = d * pow10(n.pattern.virtual_decimals);
+    let (int, exp) = scaled.with_scale(0).as_bigint_and_exponent();
+    if BigDecimal::new(int.clone(), exp) != scaled {
+        return Err(format!("The value {d} has more fraction digits than the textNumberPattern allows"));
+    }
+    let neg = int.sign() == num_bigint::Sign::Minus;
+    // Like Daffodil, writes only the digits of the value. A '+' at the start or end of the
+    // positive pattern gives the digit that holds the sign.
+    let positive = n.pattern_text.split(';').next().unwrap_or("").trim();
+    let mut chars: Vec<char> = int.magnitude().to_string().chars().collect();
+    let sign_at = if positive.starts_with('+') {
+        Some(0)
+    } else if positive.ends_with('+') {
+        Some(chars.len() - 1)
+    } else {
+        None
+    };
+    match sign_at {
+        Some(i) => chars[i] = punch(chars[i], neg, n.zoned_sign_style),
+        None if neg => return Err(format!("The negative value {d} needs a '+' in the textNumberPattern")),
+        None => {}
+    }
+    Ok(chars.into_iter().collect())
+}
+
+/// Overpunches the sign into a digit (textZonedSignStyle), the inverse of [`unpunch`].
+fn punch(digit: char, neg: bool, style: ZonedSignStyle) -> char {
+    let d = digit as u32 - '0' as u32;
+    let at = |base: u32| char::from_u32(base + d).unwrap_or(digit);
+    match (style, neg) {
+        (ZonedSignStyle::AsciiTranslatedEbcdic, false) if d == 0 => '{',
+        (ZonedSignStyle::AsciiTranslatedEbcdic, false) => at('A' as u32 - 1),
+        (ZonedSignStyle::AsciiTranslatedEbcdic, true) if d == 0 => '}',
+        (ZonedSignStyle::AsciiTranslatedEbcdic, true) => at('J' as u32 - 1),
+        (_, false) => digit,
+        (ZonedSignStyle::AsciiStandard, true) => at(0x70),
+        (ZonedSignStyle::AsciiCarealia, true) => at(0x20),
+        (ZonedSignStyle::AsciiTandem, true) => at(0x80),
+    }
+}
+
 fn unpunch(c: char, style: ZonedSignStyle) -> Option<(char, bool)> {
     let cp = c as u32;
     if c.is_ascii_digit() {
@@ -400,7 +443,7 @@ pub fn format(v: &Value, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
     }
     let d = to_decimal(v).ok_or_else(|| format!("Cannot format {} as {prim}", v.prim_type()))?;
     if n.rep == TextNumberRep::Zoned {
-        return Err("Zoned decimal numbers are not supported when unparsing".to_string());
+        return format_zoned(&d, n);
     }
     if n.base != 10 {
         let i = d.as_bigint_and_exponent();
@@ -416,6 +459,9 @@ pub fn format(v: &Value, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
         && d.sign() == num_bigint::Sign::NoSign
     {
         return Ok(z.clone());
+    }
+    if n.pattern.leading_p > 0 {
+        return format_leading_p(&d, &n.pattern);
     }
     format_decimal(&d, &n.pattern, n.rounding, sym)
 }
@@ -511,6 +557,23 @@ fn format_decimal(
 }
 
 /// Multiplies by 10 to the power `n`.
+/// Formats a number for a pattern with 'P' before its digits ("PP000"), the inverse of
+/// the parse: the digits are the fraction of the value times 10 to the number of 'P's.
+fn format_leading_p(d: &BigDecimal, p: &NumberPattern) -> Result<String, String> {
+    let x = shift(&d.abs(), p.leading_p as i64);
+    let plain = dfdl_core::value::format_decimal(&x);
+    let (int, frac) = plain.split_once('.').unwrap_or((&plain, ""));
+    if int != "0" {
+        return Err(format!("The value {d} is too large for the 'P' digits of the textNumberPattern"));
+    }
+    let digits = format!("{frac:0<w$}", w = p.min_int.max(1) as usize);
+    Ok(if d.sign() == num_bigint::Sign::Minus {
+        format!("{}{digits}{}", p.neg_prefix.text, p.neg_suffix.text)
+    } else {
+        format!("{}{digits}{}", p.pos_prefix.text, p.pos_suffix.text)
+    })
+}
+
 fn shift(x: &BigDecimal, n: i64) -> BigDecimal {
     let (digits, scale) = x.as_bigint_and_exponent();
     BigDecimal::new(digits, scale - n)
