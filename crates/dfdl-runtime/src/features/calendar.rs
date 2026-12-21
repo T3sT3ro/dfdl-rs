@@ -349,7 +349,9 @@ fn read_fields(text: &str, tokens: &[Token], c: &TextCalendar, strict: bool) -> 
                 let nine: String = digits.chars().chain(std::iter::repeat('0')).take(9).collect();
                 f.nanos = Some(nine.parse().expect("digits"));
             }
-            'X' | 'x' | 'Z' | 'O' | 'z' | 'v' => {
+            // 'V' reads only the zone IDs and GMT formats that the unparser writes, as the
+            // values carry an offset but no time zone ID.
+            'X' | 'x' | 'Z' | 'O' | 'z' | 'v' | 'V' => {
                 let z = if n == 0 {
                     // The XML Schema forms: Z or an offset, which may be missing.
                     if r.j == r.s.len() {
@@ -361,7 +363,9 @@ fn read_fields(text: &str, tokens: &[Token], c: &TextCalendar, strict: bool) -> 
                     }
                     r.offset(true)
                 } else {
-                    r.zone(letter != 'x', matches!(letter, 'z' | 'v'))
+                    let z = r.zone(letter != 'x', matches!(letter, 'z' | 'v' | 'V'));
+                    // ICU's ID of the unknown zone, which has offset 0.
+                    if z.is_none() && letter == 'V' && n == 1 { r.name(["unk"]).map(|_| 0) } else { z }
                 };
                 let z = z.ok_or_else(|| unexpected(&r, "a time zone"))?;
                 f.tz = Some(z);
