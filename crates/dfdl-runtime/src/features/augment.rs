@@ -5,16 +5,26 @@
 use crate::state::{PErr, PResult, PState};
 use dfdl_core::infoset::{InputElement, NodeId};
 use dfdl_core::props::OccursCountKind;
-use dfdl_core::{PrimType, Value};
-use dfdl_ir::{Choice, Content, ElementId, Schema, Term};
+use dfdl_core::{DiagKind, Diagnostic, PrimType, Value};
+use dfdl_ir::{Choice, Content, ElementId, Schema, Term, TermCommon};
+
+/// An error in the input infoset. It has no data location: the infoset is checked before
+/// any data is written.
+fn infoset_err(c: &TermCommon, msg: impl Into<String>) -> PErr {
+    PErr::Parse(
+        Diagnostic::new(DiagKind::UnparseError, msg)
+            .with_component(c.description.clone())
+            .with_loc(Some(c.loc.clone())),
+    )
+}
 
 /// Builds the augmented infoset for the root element `root`.
 pub fn build(st: &mut PState<'_>, root: ElementId, input: &InputElement) -> PResult<NodeId> {
     check_hidden(st, root)?;
     let e = st.schema.element(root);
     if !matches(st.schema, root, input) {
-        return Err(st.ue_for(
-            &e.common.description,
+        return Err(infoset_err(
+            &e.common,
             format!(
                 "Expected element start event for {}, but received element start event for {}",
                 e.name.expanded(),
@@ -39,7 +49,6 @@ fn element(
 ) -> PResult<NodeId> {
     let schema = st.schema;
     let e = schema.element(id);
-    let what = e.common.description.as_str();
     let node = st.infoset.add(parent, e.name.clone(), e.simple().map(|s| s.prim), id.0);
     st.infoset.node_mut(node).hidden = e.hidden;
     if let Some(i) = input
@@ -48,18 +57,21 @@ fn element(
         let nil = match v.trim() {
             "true" | "1" => true,
             "false" | "0" => false,
-            _ => return Err(st.ue_for(what, format!("The xsi:nil value '{v}' is not a valid boolean"))),
+            _ => return Err(infoset_err(&e.common, format!("The xsi:nil value '{v}' is not a valid boolean"))),
         };
         if !e.nillable {
-            return Err(st.ue_for(
-                what,
+            return Err(infoset_err(
+                &e.common,
                 format!("Element {} defines nil property xsi:nil, but it is not nillable", e.name.expanded()),
             ));
         }
         if nil {
             if !i.text.trim().is_empty() || !i.children.is_empty() {
                 let kind = if e.simple().is_some() { "simple" } else { "complex" };
-                return Err(st.ue_for(what, format!("The nilled {kind} element {} has content", e.name.expanded())));
+                return Err(infoset_err(
+                    &e.common,
+                    format!("The nilled {kind} element {} has content", e.name.expanded()),
+                ));
             }
             st.infoset.node_mut(node).nilled = true;
             return Ok(node);
@@ -68,8 +80,8 @@ fn element(
     match &e.content {
         Content::Simple(s) => {
             if let Some(k) = input.and_then(|i| i.children.first()) {
-                return Err(st.ue_for(
-                    what,
+                return Err(infoset_err(
+                    &e.common,
                     format!(
                         "Illegal content for simple element {}: unexpected element {}",
                         e.name.expanded(),
@@ -85,10 +97,13 @@ fn element(
                 (Some(i), _) => i.text.as_str(),
                 (None, Some(d)) => d.as_str(),
                 (None, None) => {
-                    return Err(st.ue_for(what, format!("Required element {} is missing from the infoset", e.name)));
+                    return Err(infoset_err(
+                        &e.common,
+                        format!("Required element {} is missing from the infoset", e.name),
+                    ));
                 }
             };
-            let v = lexical(s.prim, text).map_err(|m| st.ue_for(what, m))?;
+            let v = lexical(s.prim, text).map_err(|m| infoset_err(&e.common, m))?;
             st.infoset.node_mut(node).value = Some(v);
         }
         Content::Complex(t) => {
@@ -96,8 +111,8 @@ fn element(
             let mut i = 0;
             term(st, t, node, kids, &mut i)?;
             if let Some(k) = kids.get(i) {
-                return Err(st.ue_for(
-                    what,
+                return Err(infoset_err(
+                    &e.common,
                     format!(
                         "Expected element end event for {}, but received element start event for {}",
                         e.name.expanded(),
@@ -168,8 +183,8 @@ fn occurrences(
             n += 1;
         }
         if max.is_some_and(|m| m > 1 && n == m) && kids.get(*i).is_some_and(|k| matches(schema, id, k)) {
-            return Err(st.ue_for(
-                &e.common.description,
+            return Err(infoset_err(
+                &e.common,
                 format!(
                     "Expected array end event for {}, but received {}",
                     e.name.expanded(),
@@ -197,7 +212,7 @@ fn occurrences(
                     } else {
                         format!("Expected element start event for {}, but received {next}", e.name.expanded())
                     };
-                    return Err(st.ue_for(&e.common.description, msg));
+                    return Err(infoset_err(&e.common, msg));
                 }
                 break;
             }
@@ -224,13 +239,14 @@ fn check_hidden_element(st: &PState<'_>, id: ElementId, in_choice: bool) -> PRes
     let e = st.schema.element(id);
     if e.hidden && e.occurs.min > 0 && !defaultable(e) {
         let what = if in_choice { "hidden choice" } else { "hidden group" };
-        return Err(st.sde(
-            &e.common.description,
-            format!(
+        return Err(PErr::Sde(
+            Diagnostic::sde(format!(
                 "Element(s) of {what} must define dfdl:outputValueCalc or a default value, or be optional: \
                  the required element {} is not defaultable",
                 e.name.expanded()
-            ),
+            ))
+            .with_component(e.common.description.clone())
+            .with_loc(Some(e.common.loc.clone())),
         ));
     }
     match &e.content {
@@ -295,17 +311,16 @@ fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement]
             Err(e) => return Err(e),
         }
     }
-    let what = &c.common.description;
     Err(match (kids.get(*i), failure) {
         (Some(k), _) => {
             let names: Vec<String> = expected.iter().map(|id| schema.element(*id).name.expanded()).collect();
-            st.ue_for(
-                what,
+            infoset_err(
+                &c.common,
                 format!("Found next element {}, but expected one of {}", k.name.expanded(), names.join(", ")),
             )
         }
         (None, Some(d)) => PErr::Parse(d),
-        (None, None) => st.ue_for(what, "No choice branch could be selected"),
+        (None, None) => infoset_err(&c.common, "No choice branch could be selected"),
     })
 }
 
