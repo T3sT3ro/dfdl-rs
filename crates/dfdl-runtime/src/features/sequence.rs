@@ -53,7 +53,13 @@ impl SepState {
     }
 
     fn missing(&self, st: &PState<'_>) -> PErr {
-        st.pe_for(&self.what, format!("Separator not found. Expected one of {}", markup::describe(&self.lits)))
+        let position = match self.position {
+            SeparatorPosition::Prefix => "prefix",
+            SeparatorPosition::Infix => "infix",
+            SeparatorPosition::Postfix => "postfix",
+        };
+        let m = markup::not_found("Separator", &self.lits);
+        st.pe_for(&self.what, format!("Failed to find {position} separator: {m}"))
     }
 }
 
@@ -304,7 +310,7 @@ pub fn group_markup(
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         let list = markup::delims(st, p, cur, what)?;
         if !markup::parse_markup(st, tc, &list)? {
-            return Err(st.pe_for(what, format!("Initiator not found. Expected one of {}", markup::describe(&list))));
+            return Err(st.pe_for(what, markup::not_found("Initiator", &list)));
         }
         if initiated && let Some(p) = st.pous.last_mut() {
             p.resolved = true;
@@ -334,7 +340,7 @@ pub fn group_end(
         && !markup::parse_markup(st, tc, list)?
         && !(c.markup.document_final_terminator_can_be_missing && st.pos >= st.input.bit_len())
     {
-        return Err(st.pe_for(what, format!("Terminator not found. Expected one of {}", markup::describe(list))));
+        return Err(st.pe_for(what, markup::not_found("Terminator", list)));
     }
     st.skip(c.trailing_skip_bits)?;
     statements::expression_asserts(st, &c.statements, cur, what)

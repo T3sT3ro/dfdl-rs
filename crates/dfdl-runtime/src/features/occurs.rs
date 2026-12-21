@@ -3,7 +3,7 @@
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::element::parse_element;
 use crate::features::sequence::{Item, Optional, SepState, optional_item, required_item};
-use crate::state::{PResult, PState};
+use crate::state::{PErr, PResult, PState};
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::props::SeparatorSuppressionPolicy;
 use dfdl_ir::ElementId;
@@ -57,7 +57,8 @@ fn occurrences(
     while max.is_none_or(|m| i < m) {
         *st.occurs_index.last_mut().expect("pushed by caller") = i + 1;
         if i < required {
-            required_item(st, sep, &item, |st| parse_element(st, id, initiated).map(drop))?;
+            required_item(st, sep, &item, |st| parse_element(st, id, initiated).map(drop))
+                .map_err(|e| failed_to_populate(st, id, i + 1, e))?;
         } else {
             let before = st.pos;
             match optional_item(st, sep, &item, |st| parse_element(st, id, initiated).map(drop))? {
@@ -78,6 +79,15 @@ fn occurrences(
         i += 1;
     }
     Ok(())
+}
+
+/// Daffodil's wording when a required occurrence of an array is missing.
+fn failed_to_populate(st: &PState<'_>, id: ElementId, index: u64, e: PErr) -> PErr {
+    let PErr::Parse(mut d) = e else { return e };
+    let what = &st.schema.element(id).common.description;
+    let name = what.strip_prefix("element ").unwrap_or(what);
+    d.message = format!("Failed to populate {name}[{index}]. Cause: {}", d.message);
+    PErr::Parse(d)
 }
 
 /// occursCountKind 'stopValue': occurrences end with an element whose value is one of

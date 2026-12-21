@@ -56,7 +56,7 @@ fn parse_element_inner(st: &mut PState<'_>, id: ElementId, initiated: bool) -> P
         let tc = tc.as_ref().ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         let list = markup::delims(st, p, cur, what)?;
         if !markup::parse_markup(st, tc, &list)? {
-            return Err(st.pe_for(what, format!("Initiator not found. Expected one of {}", markup::describe(&list))));
+            return Err(st.pe_for(what, markup::not_found("Initiator", &list)));
         }
         if initiated && let Some(p) = st.pous.last_mut() {
             p.resolved = true;
@@ -92,7 +92,7 @@ fn parse_terminator(st: &mut PState<'_>, e: &Element, list: &[Literal], tc: Opti
     if e.common.markup.document_final_terminator_can_be_missing && st.pos >= st.input.bit_len() {
         return Ok(());
     }
-    Err(st.pe_for(what, format!("Terminator not found. Expected one of {}", markup::describe(list))))
+    Err(st.pe_for(what, markup::not_found("Terminator", list)))
 }
 
 fn content(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
