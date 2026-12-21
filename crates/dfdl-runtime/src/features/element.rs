@@ -252,8 +252,14 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
     let cur = Some(NodeRef::Real(node));
     if let Some(ovc) = &e.output_value_calc {
         let prim = e.simple().map(|s| s.prim).unwrap_or(PrimType::String);
-        let v = expr_ctx::eval(st, ovc, cur, what)?;
-        let v = v.cast_to(prim).map_err(|m| st.ue_for(what, m))?;
+        let v = match st.pending_failure(|st| expr_ctx::eval(st, ovc, cur, what))? {
+            Ok(v) => v.cast_to(prim).map_err(|m| st.ue_for(what, m))?,
+            // The value needs data that comes later: write a placeholder in this pass.
+            Err(_) => {
+                st.provisional.insert(node);
+                placeholder(prim)
+            }
+        };
         st.infoset.node_mut(node).value = Some(v);
     }
     let fill = e.common.fill_byte;
@@ -297,11 +303,29 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
     statements::set_variables(st, &e.common.statements, cur)
 }
 
+/// A value of the type `prim` that stands in for a value that is not known yet.
+fn placeholder(prim: PrimType) -> Value {
+    let text = match prim {
+        PrimType::String | PrimType::HexBinary | PrimType::AnyUri => "",
+        PrimType::Boolean => "false",
+        PrimType::Date => "1970-01-01",
+        PrimType::Time => "00:00:00",
+        PrimType::DateTime => "1970-01-01T00:00:00",
+        _ => "0",
+    };
+    Value::parse_lexical(prim, text).unwrap_or(Value::String(String::new()))
+}
+
 /// The length of a content region in bits, or in characters of a variable-width encoding.
-fn unparse_region(st: &PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>) -> PResult<Option<Region>> {
+/// `None` means the content has its natural length, also when the length needs a value that
+/// a later unparse pass will know.
+fn unparse_region(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>) -> PResult<Option<Region>> {
     let what = e.common.description.as_str();
     let Length::Explicit { length, units } = &e.length else { return Ok(None) };
-    let n = expr_ctx::prop(st, length, Some(NodeRef::Real(node)), what, expr_ctx::to_u64)?;
+    let cur = Some(NodeRef::Real(node));
+    let Ok(n) = st.pending_failure(|st| expr_ctx::prop(st, length, cur, what, expr_ctx::to_u64))? else {
+        return Ok(None);
+    };
     Ok(Some(match units {
         LengthUnits::Bits => Region::Bits(n),
         LengthUnits::Bytes => Region::Bits(n * 8),

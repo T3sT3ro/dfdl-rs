@@ -5,7 +5,8 @@ use dfdl_core::{Diagnostic, Value};
 use dfdl_io::{BitOrder, BitReader, BitWriter, ByteOrder, Charset};
 use dfdl_ir::Schema;
 use dfdl_ir::literals::Literal;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 
 /// A failure while parsing.
 #[derive(Clone, Debug)]
@@ -106,6 +107,14 @@ pub struct PState<'a> {
     pub steps: u64,
     /// The data that unparsing writes. `pos` is its length.
     pub out: BitWriter,
+    /// Unparsing: the number of times an expression needed a length or a value that is not
+    /// known yet. A later pass knows it from the earlier pass.
+    pub pending: Cell<u32>,
+    /// Unparsing: elements whose dfdl:outputValueCalc could not be computed in this pass and
+    /// hold a placeholder value.
+    pub provisional: HashSet<NodeId>,
+    /// Unparsing: this pass may write placeholders for values that are not known yet.
+    pub placeholders: bool,
 }
 
 /// The most elements that one parse may create, including ones that were backtracked.
@@ -132,6 +141,9 @@ impl<'a> PState<'a> {
             bit_order: BitOrder::MostSignificantBitFirst,
             steps: 0,
             out: BitWriter::new(),
+            pending: Cell::new(0),
+            provisional: HashSet::new(),
+            placeholders: false,
         }
     }
 
@@ -217,6 +229,17 @@ impl<'a> PState<'a> {
     pub fn write_align(&mut self, bits: u64, fill: u8) {
         if bits > 1 && !self.pos.is_multiple_of(bits) {
             self.write_fill(bits - self.pos % bits, fill);
+        }
+    }
+
+    /// Evaluates with `f`, and tells whether a failure came from a value that a later
+    /// unparse pass will know (unparsing).
+    pub fn pending_failure<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> PResult<Result<T, PErr>> {
+        let before = self.pending.get();
+        match f(self) {
+            Ok(v) => Ok(Ok(v)),
+            Err(e) if self.placeholders && self.pending.get() > before => Ok(Err(e)),
+            Err(e) => Err(e),
         }
     }
 
