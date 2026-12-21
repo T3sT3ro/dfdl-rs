@@ -4,6 +4,7 @@ use crate::expr_ctx::{self, NodeRef};
 use crate::features::markup::TextCtx;
 use crate::features::sequence::{
     group_end, group_markup, group_start, potentially_empty, unparse_group_end, unparse_group_start,
+    unparse_terminator_frame,
 };
 use crate::features::{parse_term, statements, unparse_term};
 use crate::state::{PErr, PResult, PState, Pou};
@@ -100,9 +101,19 @@ pub fn unparse(st: &mut PState<'_>, c: &Choice, cursor: &mut usize) -> PResult<(
 }
 
 fn unparse_body(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Option<NodeRef>) -> PResult<()> {
+    let tc = unparse_group_start(st, &c.common, cur)?;
+    let terminator = unparse_terminator_frame(st, &c.common, tc.as_ref(), cur)?;
+    let r = unparse_branch(st, c, cursor, cur);
+    if terminator.is_some() {
+        st.delims.pop();
+    }
+    r?;
+    unparse_group_end(st, &c.common, tc.as_ref(), terminator.as_deref())
+}
+
+fn unparse_branch(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Option<NodeRef>) -> PResult<()> {
     let what = c.common.description.as_str();
     let schema = st.schema;
-    let tc = unparse_group_start(st, &c.common, cur)?;
     let next = st.parent.and_then(|p| st.infoset.node(p).children.get(*cursor).copied());
     let next_decl = next.map(|n| ElementId(st.infoset.node(n).decl));
     let branch = match next_decl {
@@ -131,7 +142,7 @@ fn unparse_body(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Option
         }
         st.write_fill(bits - used, c.common.fill_byte);
     }
-    unparse_group_end(st, &c.common, tc.as_ref(), cur)
+    Ok(())
 }
 
 /// True if the element declaration `id` is part of the term, outside nested elements.

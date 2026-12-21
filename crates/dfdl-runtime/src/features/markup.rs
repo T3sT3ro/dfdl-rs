@@ -2,6 +2,7 @@
 
 use crate::expr_ctx::{self, NodeRef};
 use crate::state::{DelimFrame, DelimKind, PResult, PState};
+use dfdl_core::props::{EscapeKind, GenerateEscape};
 use dfdl_io::{BitOrder, Charset, Decoded};
 use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal_list};
 use dfdl_ir::markup::DelimList;
@@ -338,4 +339,91 @@ pub fn write_delim(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal], new_line
         }
     }
     Ok(())
+}
+
+/// The number of characters of `chars` from `i` on that a literal matches (unparsing).
+fn literal_len_at(l: &Literal, chars: &[char], i: usize, ignore_case: bool) -> Option<usize> {
+    let ws = |p: usize| chars.get(p).is_some_and(|c| is_dfdl_whitespace(*c));
+    let mut p = i;
+    for part in &l.parts {
+        match part {
+            LiteralPart::Char(c) => {
+                if !same_char(*c, *chars.get(p)?, ignore_case) {
+                    return None;
+                }
+                p += 1;
+            }
+            LiteralPart::Byte(b) => {
+                if *chars.get(p)? as u32 != *b as u32 {
+                    return None;
+                }
+                p += 1;
+            }
+            LiteralPart::Nl => match chars.get(p)? {
+                '\r' => {
+                    p += 1;
+                    if chars.get(p) == Some(&'\n') {
+                        p += 1;
+                    }
+                }
+                '\n' | '\u{85}' | '\u{2028}' => p += 1,
+                _ => return None,
+            },
+            LiteralPart::Wsp | LiteralPart::WspPlus => {
+                if !ws(p) {
+                    return None;
+                }
+                p += 1;
+                while *part == LiteralPart::WspPlus && ws(p) {
+                    p += 1;
+                }
+            }
+            LiteralPart::WspStar => {
+                while ws(p) {
+                    p += 1;
+                }
+            }
+        }
+    }
+    Some(p - i)
+}
+
+/// Applies an escape scheme to the text of a delimited element (unparsing, spec 13.2.1).
+/// `esc` and `esc_esc` are the escape character and the escape-escape character.
+pub fn escape(st: &PState<'_>, text: &str, es: &EscapeScheme, esc: Option<char>, esc_esc: Option<char>) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let delimiter_at = |i: usize| {
+        st.delims
+            .iter()
+            .any(|f| f.delims.iter().any(|l| literal_len_at(l, &chars, i, f.ignore_case).is_some_and(|n| n > 0)))
+    };
+    match es.kind {
+        EscapeKind::EscapeCharacter => {
+            let Some(ec) = esc else { return text.to_string() };
+            let mut out = String::new();
+            for (i, &c) in chars.iter().enumerate() {
+                if c == ec {
+                    out.extend(esc_esc);
+                } else if delimiter_at(i) || es.extra_escaped.contains(&c) {
+                    out.push(ec);
+                }
+                out.push(c);
+            }
+            out
+        }
+        EscapeKind::EscapeBlock => {
+            let needed = es.generate == GenerateEscape::Always
+                || (0..chars.len()).any(delimiter_at)
+                || (!es.block_start.is_empty() && text.starts_with(&es.block_start))
+                || chars.iter().any(|c| es.extra_escaped.contains(c));
+            if !needed {
+                return text.to_string();
+            }
+            let body = match esc_esc {
+                Some(eec) if !es.block_end.is_empty() => text.replace(&es.block_end, &format!("{eec}{}", es.block_end)),
+                _ => text.to_string(),
+            };
+            format!("{}{body}{}", es.block_start, es.block_end)
+        }
+    }
 }

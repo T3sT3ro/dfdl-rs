@@ -534,9 +534,24 @@ pub fn unparse(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize) -> PResult
 }
 
 fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Option<NodeRef>) -> PResult<()> {
-    let schema = st.schema;
-    let what = s.common.description.as_str();
     let tc = unparse_group_start(st, &s.common, cur)?;
+    let terminator = unparse_terminator_frame(st, &s.common, tc.as_ref(), cur)?;
+    let r = unparse_members(st, s, cursor, cur, tc);
+    if terminator.is_some() {
+        st.delims.pop();
+    }
+    r?;
+    unparse_group_end(st, &s.common, tc.as_ref(), terminator.as_deref())
+}
+
+fn unparse_members(
+    st: &mut PState<'_>,
+    s: &Sequence,
+    cursor: &mut usize,
+    cur: Option<NodeRef>,
+    tc: Option<TextCtx>,
+) -> PResult<()> {
+    let what = s.common.description.as_str();
     let mut sep = match &s.separator {
         Some(p) => {
             let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
@@ -552,6 +567,19 @@ fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Opti
         }
         None => None,
     };
+    if let Some(sep) = &sep {
+        markup::push_frame(st, DelimKind::Separator, sep.lits.clone(), &sep.tc);
+    }
+    let r = unparse_items(st, s, cursor, &mut sep);
+    if sep.is_some() {
+        st.delims.pop();
+    }
+    r
+}
+
+fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mut Option<SepOut>) -> PResult<()> {
+    let schema = st.schema;
+    let what = s.common.description.as_str();
     for c in &s.children {
         match c {
             Term::Element(id) => {
@@ -561,19 +589,19 @@ fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Opti
                 }
                 let nodes = occurs::nodes_of(st, *id, cursor);
                 for (i, n) in nodes.iter().enumerate() {
-                    if let Some(sep) = &mut sep {
+                    if let Some(sep) = sep.as_mut() {
                         sep.before(st, what)?;
                     }
                     st.occurs_index.push(i as u64 + 1);
                     let r = element::unparse_element(st, *id, *n);
                     st.occurs_index.pop();
                     r?;
-                    if let Some(sep) = &mut sep {
+                    if let Some(sep) = sep.as_mut() {
                         sep.after(st, what)?;
                     }
                 }
                 // Positional sequences keep the separators of absent occurrences (spec 14.2.2).
-                if let Some(sep) = &mut sep
+                if let Some(sep) = sep.as_mut()
                     && sep.policy != SeparatorSuppressionPolicy::AnyEmpty
                     && let Some(max) = e.occurs.max
                 {
@@ -582,7 +610,7 @@ fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Opti
             }
             _ if !has_rep(schema, c) => unparse_term(st, c, cursor)?,
             _ => {
-                let Some(sep) = &mut sep else {
+                let Some(sep) = sep.as_mut() else {
                     unparse_term(st, c, cursor)?;
                     continue;
                 };
@@ -601,7 +629,7 @@ fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Opti
             }
         }
     }
-    if let Some(sep) = &mut sep
+    if let Some(sep) = sep.as_mut()
         && sep.policy == SeparatorSuppressionPolicy::Never
         && sep.pending > 0
     {
@@ -612,7 +640,7 @@ fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Opti
             sep.after(st, what)?;
         }
     }
-    unparse_group_end(st, &s.common, tc.as_ref(), cur)
+    Ok(())
 }
 
 /// Writes the alignment, leading skip and initiator of a group, and runs its variable
@@ -635,18 +663,32 @@ pub fn unparse_group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<Node
     Ok(tc)
 }
 
+/// Evaluates the terminator of a group and makes it an in-scope delimiter (unparsing).
+pub fn unparse_terminator_frame(
+    st: &mut PState<'_>,
+    c: &TermCommon,
+    tc: Option<&TextCtx>,
+    cur: Option<NodeRef>,
+) -> PResult<Option<Vec<Literal>>> {
+    let what = c.description.as_str();
+    let Some(p) = &c.markup.terminator else { return Ok(None) };
+    let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+    let list = markup::delims(st, p, cur, what)?;
+    markup::push_frame(st, DelimKind::Terminator, list.clone(), tc);
+    Ok(Some(list))
+}
+
 /// Writes the terminator and trailing skip of a group (unparsing).
 pub fn unparse_group_end(
     st: &mut PState<'_>,
     c: &TermCommon,
     tc: Option<&TextCtx>,
-    cur: Option<NodeRef>,
+    terminator: Option<&[Literal]>,
 ) -> PResult<()> {
     let what = c.description.as_str();
-    if let Some(p) = &c.markup.terminator {
+    if let Some(list) = terminator {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
-        let list = markup::delims(st, p, cur, what)?;
-        markup::write_delim(st, tc, &list, &c.markup.output_new_line, what)?;
+        markup::write_delim(st, tc, list, &c.markup.output_new_line, what)?;
     }
     st.write_fill(c.trailing_skip_bits, c.fill_byte);
     Ok(())

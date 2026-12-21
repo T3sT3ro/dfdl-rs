@@ -277,11 +277,22 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
         let list = markup::delims(st, p, cur, what)?;
         markup::write_delim(st, tc, &list, new_line, what)?;
     }
-    let content_start = st.pos;
-    match &e.content {
-        Content::Simple(s) => unparse_simple(st, e, s, node, tc.as_ref())?,
-        Content::Complex(t) => unparse_complex(st, e, t, node)?,
+    let terminator = match &e.common.markup.terminator {
+        Some(p) => Some(markup::delims(st, p, cur, what)?),
+        None => None,
+    };
+    if let (Some(l), Some(tc)) = (&terminator, &tc) {
+        markup::push_frame(st, DelimKind::Terminator, l.clone(), tc);
     }
+    let content_start = st.pos;
+    let r = match &e.content {
+        Content::Simple(s) => unparse_simple(st, e, s, node, tc.as_ref()),
+        Content::Complex(t) => unparse_complex(st, e, t, node),
+    };
+    if terminator.is_some() && tc.is_some() {
+        st.delims.pop();
+    }
+    r?;
     // dfdl:emptyValueDelimiterPolicy and dfdl:nilValueDelimiterPolicy (spec 12.2, 13.16).
     let empty = st.pos == content_start;
     let policy = match &e.nil {
@@ -291,12 +302,11 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
     if empty && matches!(policy, DelimiterPolicy::None | DelimiterPolicy::Terminator) {
         st.truncate_output(data_start);
     }
-    if let Some(p) = &e.common.markup.terminator
+    if let Some(list) = &terminator
         && !(empty && matches!(policy, DelimiterPolicy::None | DelimiterPolicy::Initiator))
     {
         let tc = tc.as_ref().ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
-        let list = markup::delims(st, p, cur, what)?;
-        markup::write_delim(st, tc, &list, new_line, what)?;
+        markup::write_delim(st, tc, list, new_line, what)?;
     }
     st.write_fill(e.common.trailing_skip_bits, fill);
     st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
@@ -371,7 +381,11 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
             Representation::Text => {
                 let tc = tc.expect("checked above");
                 let rep = s.text.as_ref().expect("text representation");
-                let text = text::format(st, s.prim, rep, &v, node, what)?;
+                let mut text = text::format(st, s.prim, rep, &v, node, what)?;
+                if let (Length::Delimited, Some(es)) = (&e.length, &rep.escape_scheme) {
+                    let (esc, esc_esc) = escape_chars(st, e, s, node)?;
+                    text = markup::escape(st, &text, es, esc, esc_esc);
+                }
                 write_text_value(st, e, s, tc, &text, region)?;
             }
             Representation::Binary => {
@@ -408,7 +422,9 @@ fn write_text_value(
     let encoded = |cs: &[char]| -> u64 { cs.iter().map(|c| tc.charset.encoded_bits(*c).unwrap_or(8) as u64).sum() };
     match region {
         None => {
-            let min = padding.output_min_length;
+            // Strings pad to their minLength facet, other types to textOutputMinLength.
+            let facet = if s.prim == PrimType::String { s.facets.min_length.or(s.facets.length) } else { None };
+            let min = padding.output_min_length.max(facet.unwrap_or(0));
             let text = if padding.pad { text::pad(text, &padding, min) } else { text.to_string() };
             markup::write_text(st, tc, &text, what)
         }
@@ -421,7 +437,7 @@ fn write_text_value(
                 cs = if left { cs[..n as usize].to_vec() } else { cs[cs.len() - n as usize..].to_vec() };
             }
             let t: String = cs.iter().collect();
-            let t = if padding.pad || padding.pad_char.is_some() { text::pad(&t, &padding, n) } else { t };
+            let t = if padding.pad { text::pad(&t, &padding, n) } else { t };
             markup::write_text(st, tc, &t, what)
         }
         Some(Region::Bits(n)) => {
