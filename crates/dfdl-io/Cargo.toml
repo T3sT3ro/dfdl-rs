@@ -1,0 +1,12 @@
+[package]
+name = "dfdl-io"
+description = "Minimal bit-level I/O and primitive codecs for DFDL; the only runtime that generated code needs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+
+[lints]
+workspace = true

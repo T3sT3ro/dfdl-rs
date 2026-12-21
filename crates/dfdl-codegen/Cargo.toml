@@ -1,0 +1,12 @@
+[package]
+name = "dfdl-codegen"
+description = "Generates Rust parsers and serializers from a compiled DFDL schema (planned)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dfdl-core.workspace = true
+
+[lints]
+workspace = true

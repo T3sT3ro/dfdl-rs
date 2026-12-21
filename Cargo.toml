@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/T3sT3ro/dfdl-rs"
+rust-version = "1.88"
+
+[workspace.dependencies]
+# internal crates
+dfdl-io = { path = "crates/dfdl-io" }
+dfdl-core = { path = "crates/dfdl-core" }
+dfdl-expr = { path = "crates/dfdl-expr" }
+dfdl-ir = { path = "crates/dfdl-ir" }
+dfdl-compiler = { path = "crates/dfdl-compiler" }
+dfdl-runtime = { path = "crates/dfdl-runtime" }
+dfdl-xml = { path = "crates/dfdl-xml" }
+dfdl-tdml = { path = "crates/dfdl-tdml" }
+dfdl-codegen = { path = "crates/dfdl-codegen" }
+dfdl = { path = "crates/dfdl" }
+
+# third party
+num-bigint = "0.4"
+num-traits = "0.2"
+num-integer = "0.1"
+bigdecimal = "0.4"
+roxmltree = "0.21"
+regex = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev.package."*"]
+opt-level = 2
