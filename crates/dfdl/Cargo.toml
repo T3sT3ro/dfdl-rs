@@ -1,0 +1,17 @@
+[package]
+name = "dfdl"
+description = "dfdl-rs facade: compile DFDL schemas and parse data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dfdl-core.workspace = true
+dfdl-compiler.workspace = true
+dfdl-runtime.workspace = true
+dfdl-ir.workspace = true
+dfdl-expr.workspace = true
+dfdl-xml.workspace = true
+
+[lints]
+workspace = true
