@@ -254,8 +254,9 @@ fn path_errors() {
     assert!(e.message.contains("3 items"), "{}", e.message);
     let e = err("../ex:arr['x']");
     assert_eq!(e.kind, ExprErrorKind::Static);
+    // A predicate of the wrong type is a type error, which Daffodil reports as an SDE.
     let e = err("../ex:arr[../../ex:hdr/ex:name]");
-    assert_eq!(e.kind, ExprErrorKind::Dynamic);
+    assert_eq!(e.kind, ExprErrorKind::RuntimeSde);
     // A nilled element has no value.
     assert_eq!(err("../../ex:nil").kind, ExprErrorKind::Dynamic);
 }
@@ -313,7 +314,7 @@ fn comparisons() {
     // dynamic otherwise.
     assert_eq!(err("'a' eq 1").kind, ExprErrorKind::Static);
     let e = err("../../ex:hdr/ex:name eq 1");
-    assert_eq!(e.kind, ExprErrorKind::Dynamic);
+    assert_eq!(e.kind, ExprErrorKind::RuntimeSde);
     assert!(e.message.contains("Cannot compare"), "{}", e.message);
 }
 
@@ -565,7 +566,7 @@ fn errors_and_kinds() {
     assert_eq!(e.kind, ExprErrorKind::Dynamic);
     assert!(e.message.contains("went wrong"));
     let e = err("2.0 + ../../ex:hdr/ex:name");
-    assert_eq!(e.kind, ExprErrorKind::Dynamic);
+    assert_eq!(e.kind, ExprErrorKind::RuntimeSde);
     assert!(e.message.contains("numeric"), "{}", e.message);
 }
 

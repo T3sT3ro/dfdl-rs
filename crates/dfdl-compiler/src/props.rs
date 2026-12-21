@@ -126,9 +126,13 @@ impl PropSet {
     /// Compiles a property value that must be an expression.
     pub fn expr(&self, v: &PropVal) -> Result<Arc<CompiledExpr>, Diagnostic> {
         let sctx = StaticContext { namespaces: &v.scope, unqualified_path_step_policy: self.policy };
-        dfdl_expr::compile_property(&v.value, &sctx)
-            .map(Arc::new)
-            .map_err(|e| self.sde_at(v, format!("Invalid expression '{}': {}", v.value.trim(), e.message)))
+        let e = dfdl_expr::compile_property(&v.value, &sctx)
+            .map_err(|e| self.sde_at(v, format!("Invalid expression '{}': {}", v.value.trim(), e.message)))?;
+        // A constant expression is evaluated now; its failure is a schema definition error.
+        if let Some(Err(err)) = e.constant_result() {
+            return Err(self.sde_at(v, format!("Expression '{}' failed: {}", v.value.trim(), err.message)));
+        }
+        Ok(Arc::new(e))
     }
 
     /// A property that is either a literal (converted by `conv`) or an expression.

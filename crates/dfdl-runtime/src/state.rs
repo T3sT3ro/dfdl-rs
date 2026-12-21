@@ -17,6 +17,14 @@ pub enum PErr {
 }
 
 impl PErr {
+    /// Adds a schema location if the diagnostic has none.
+    pub fn with_loc(self, loc: &dfdl_core::SchemaLoc) -> PErr {
+        match self {
+            PErr::Parse(d) => PErr::Parse(d.with_loc(Some(loc.clone()))),
+            PErr::Sde(d) => PErr::Sde(d.with_loc(Some(loc.clone()))),
+        }
+    }
+
     pub fn diagnostic(&self) -> &Diagnostic {
         match self {
             PErr::Parse(d) | PErr::Sde(d) => d,

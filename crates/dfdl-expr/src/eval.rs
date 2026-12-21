@@ -187,7 +187,7 @@ impl<'c, C: Context> Evaluator<'c, C> {
     fn eval_index(&self, pred: &Expr) -> Result<Value, ExprError> {
         let v = self.single_atomic(pred)?;
         if !v.prim_type().is_numeric() {
-            return Err(ExprError::dynamic(format!(
+            return Err(ExprError::runtime_sde(format!(
                 "The predicate '[{pred}]' must be a number, but its value '{v}' has type {}",
                 v.prim_type()
             )));
@@ -225,7 +225,7 @@ impl<'c, C: Context> Evaluator<'c, C> {
         match values.len() {
             0 => Ok(None),
             1 => Ok(values.pop()),
-            n => Err(ExprError::dynamic(format!("'{e}' returned {n} values where a single value is required"))),
+            n => Err(ExprError::runtime_sde(format!("'{e}' returned {n} values where a single value is required"))),
         }
     }
 

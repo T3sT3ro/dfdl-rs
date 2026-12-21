@@ -105,7 +105,8 @@ pub fn after_group(st: &mut PState<'_>, s: &Statements) {
 pub fn set_variables(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>) -> PResult<()> {
     for sv in &s.set_variables {
         let w = what(st, sv.var);
-        let v = lexical_value(st, sv.var, &sv.value, current).map_err(|e| expr_ctx::expr_err(e, &w, st.pos))?;
+        let v = lexical_value(st, sv.var, &sv.value, current)
+            .map_err(|e| expr_ctx::expr_err(e, &format!("dfdl:setVariable of {w}"), st.pos).with_loc(&sv.loc))?;
         let mut vars = st.vars.borrow_mut();
         let inst = vars.stacks[sv.var.0 as usize].last_mut().expect("every variable has an instance");
         if inst.set {

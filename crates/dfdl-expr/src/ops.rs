@@ -18,14 +18,14 @@ use std::str::FromStr;
 const DECIMAL_DIVISION_DIGITS: u64 = 34;
 
 fn division_by_zero(op: BinaryOp) -> ExprError {
-    ExprError::dynamic(format!("Division by zero in the '{}' operator", op.symbol()))
+    ExprError::dynamic(format!("Division by zero (/ by zero) in the '{}' operator", op.symbol()))
 }
 
 fn require_numeric(op: &str, v: &Value) -> Result<(), ExprError> {
     if v.prim_type().is_numeric() {
         Ok(())
     } else {
-        Err(ExprError::dynamic(format!(
+        Err(ExprError::runtime_sde(format!(
             "The '{op}' operator requires numeric operands, but '{v}' has type {}",
             v.prim_type()
         )))
@@ -170,7 +170,7 @@ fn float_idiv(x: f64, y: f64) -> Result<BigInt, ExprError> {
     }
     if x.is_nan() || y.is_nan() || x.is_infinite() {
         return Err(ExprError::dynamic(format!(
-            "The 'idiv' operator is not defined for the operands {} and {}",
+            "The 'idiv' operator (integer division) is not defined for the operands {} and {}",
             dfdl_core::value::format_double(x, false),
             dfdl_core::value::format_double(y, false)
         )));
@@ -198,7 +198,7 @@ pub(crate) fn unary(op: UnaryOp, v: &Value) -> Result<Value, ExprError> {
 pub(crate) fn compare(op: CompOp, a: &Value, b: &Value) -> Result<bool, ExprError> {
     let (ta, tb) = (a.prim_type(), b.prim_type());
     let incompatible = || {
-        ExprError::dynamic(format!(
+        ExprError::runtime_sde(format!(
             "Cannot compare '{a}' of type {ta} with '{b}' of type {tb} using '{}'",
             op.value_keyword()
         ))
@@ -216,7 +216,7 @@ pub(crate) fn compare(op: CompOp, a: &Value, b: &Value) -> Result<bool, ExprErro
         return match op {
             CompOp::Eq => Ok(a == b),
             CompOp::Ne => Ok(a != b),
-            _ => Err(ExprError::dynamic(format!(
+            _ => Err(ExprError::runtime_sde(format!(
                 "Values of type xs:hexBinary cannot be ordered with '{}'",
                 op.value_keyword()
             ))),
