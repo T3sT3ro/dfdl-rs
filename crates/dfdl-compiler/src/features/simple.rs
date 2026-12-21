@@ -1,0 +1,121 @@
+//! Simple types: representation, facets and the prefix length element.
+
+use crate::features::{binary, text};
+use crate::lower::{Ctx, ElemUse, Lowerer};
+use crate::props::PropSet;
+use crate::schema_set::Global;
+use dfdl_core::props::Representation;
+use dfdl_core::qname::ns;
+use dfdl_core::xml::XmlElement;
+use dfdl_core::{Diagnostic, PrimType, QName, Value};
+use dfdl_ir::{ElementId, Facets, SimpleType};
+use std::sync::Arc;
+
+pub fn lower(
+    l: &mut Lowerer,
+    ps: &PropSet,
+    prim: PrimType,
+    facets: Facets,
+    has_rep: bool,
+) -> Result<SimpleType, Diagnostic> {
+    if !has_rep {
+        return Ok(SimpleType { prim, representation: Representation::Text, text: None, binary: None, facets });
+    }
+    let representation = match prim {
+        PrimType::HexBinary => Representation::Binary,
+        PrimType::String => {
+            if ps.get("representation").is_some_and(|v| v.value.trim() == "binary") {
+                // Strings are always text; Daffodil accepts the property and ignores it.
+            }
+            Representation::Text
+        }
+        _ => ps.req_enum("representation", Representation::parse)?,
+    };
+    let binary = if representation == Representation::Binary { Some(binary::lower(l, ps, prim)?) } else { None };
+    let text = if representation == Representation::Text {
+        Some(text::lower(l, ps, prim)?)
+    } else if binary.as_ref().is_some_and(|b| b.calendar_rep.is_some_and(|r| r.is_decimal_digits())) {
+        // Packed and BCD calendars are digits laid out by dfdl:calendarPattern.
+        Some(dfdl_ir::TextRep { calendar: Some(text::lower_calendar(ps)?), ..Default::default() })
+    } else {
+        None
+    };
+    Ok(SimpleType { prim, representation, text, binary, facets })
+}
+
+/// Collects facets from restriction levels, outermost (most derived) first.
+pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, Diagnostic> {
+    let mut f = Facets::default();
+    // Apply from the base outwards so that derived types override.
+    for r in levels.iter().rev() {
+        let mut enums = Vec::new();
+        for c in r.elements() {
+            if c.name.ns != ns::XSD {
+                continue;
+            }
+            let v = c.attr("value").unwrap_or("").to_string();
+            let num = |s: &str| {
+                s.trim()
+                    .parse::<u64>()
+                    .map_err(|_| Diagnostic::sde(format!("Invalid facet value '{s}'")).with_loc(Some(c.loc.clone())))
+            };
+            let val = |s: &str| {
+                let ty = if prim.is_numeric() || prim.is_calendar() { prim } else { PrimType::Decimal };
+                Value::parse_lexical(ty, s)
+                    .map_err(|m| Diagnostic::sde(format!("Invalid facet value: {m}")).with_loc(Some(c.loc.clone())))
+            };
+            match c.name.local.as_str() {
+                "length" => f.length = Some(num(&v)?),
+                "minLength" => f.min_length = Some(num(&v)?),
+                "maxLength" => f.max_length = Some(num(&v)?),
+                "pattern" => f.patterns.push(v),
+                "enumeration" => enums.push(v),
+                "minInclusive" => f.min_inclusive = Some(val(&v)?),
+                "maxInclusive" => f.max_inclusive = Some(val(&v)?),
+                "minExclusive" => f.min_exclusive = Some(val(&v)?),
+                "maxExclusive" => f.max_exclusive = Some(val(&v)?),
+                "totalDigits" => f.total_digits = Some(num(&v)? as u32),
+                "fractionDigits" => f.fraction_digits = Some(num(&v)? as u32),
+                "whiteSpace" | "simpleType" | "annotation" => {}
+                other => {
+                    return Err(
+                        Diagnostic::sde(format!("Facet xs:{other} is not supported")).with_loc(Some(c.loc.clone()))
+                    );
+                }
+            }
+        }
+        if !enums.is_empty() {
+            f.enumerations = enums;
+        }
+    }
+    if let (Some(min), Some(max)) = (f.min_length, f.max_length)
+        && min > max
+    {
+        return Err(Diagnostic::sde("minLength is greater than maxLength"));
+    }
+    Ok(f)
+}
+
+/// Creates the hidden element that describes a length prefix (dfdl:prefixLengthType).
+pub fn lower_prefix_element(l: &mut Lowerer, q: &QName, g: Global) -> Result<ElementId, Diagnostic> {
+    // A synthetic local element declaration whose type is the prefix type.
+    let mut decl = (*g.xml).clone();
+    decl.name = QName::new(ns::XSD, "element");
+    decl.attrs = vec![
+        dfdl_core::xml::XmlAttr { name: QName::local("name"), value: format!("_prefix_{}", q.local) },
+        dfdl_core::xml::XmlAttr { name: QName::local("type"), value: String::new() },
+    ];
+    decl.children.clear();
+    let mut st = (*g.xml).clone();
+    st.attrs.retain(|a| a.name.local != "name");
+    decl.attrs.retain(|a| a.name.local != "type");
+    decl.children.push(dfdl_core::xml::XmlNode::Element(st));
+    let u = ElemUse { decl: Arc::new(decl), decl_doc: g.doc, global: false, reference: None };
+    let id = l.lower_element(u, Ctx { hidden: true })?;
+    let e = l.elements[id.0 as usize].as_ref().unwrap();
+    if !matches!(e.length, dfdl_ir::Length::Explicit { length: dfdl_ir::Prop::Const(_), .. }) {
+        return Err(Diagnostic::sde(format!("dfdl:prefixLengthType {q} must have a fixed length"))
+            .with_loc(Some(e.common.loc.clone())));
+    }
+    Ok(id)
+}

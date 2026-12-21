@@ -1,0 +1,162 @@
+//! The combined properties of one schema component (spec 8.1.4) and typed access to them.
+
+use crate::annotations::{self, PropMap, PropVal};
+use crate::schema_set::{DocId, SchemaSet};
+use dfdl_core::props::LengthUnits;
+use dfdl_core::{Diagnostic, QName, SchemaLoc};
+use dfdl_expr::{CompiledExpr, StaticContext, UnqualifiedPathStepPolicy};
+use dfdl_ir::Prop;
+use std::sync::Arc;
+
+/// The properties that apply to a component after combining a chain of references.
+#[derive(Clone, Debug)]
+pub struct PropSet {
+    explicit: PropMap,
+    defaults: PropMap,
+    /// Description of the component for messages, such as `element ex:foo`.
+    pub what: String,
+    pub loc: SchemaLoc,
+    pub policy: UnqualifiedPathStepPolicy,
+}
+
+/// One link of a reference chain: the document of the component and its local properties.
+pub struct ChainLink {
+    pub doc: DocId,
+    pub props: PropMap,
+    pub what: String,
+}
+
+impl PropSet {
+    /// Combines properties along a reference chain, innermost component first (spec 8.1.4):
+    /// the same explicit property on two links is an SDE; for defaults the inner document wins.
+    pub fn combine(
+        set: &mut SchemaSet,
+        chain: Vec<ChainLink>,
+        what: String,
+        loc: SchemaLoc,
+        policy: UnqualifiedPathStepPolicy,
+    ) -> Result<PropSet, Diagnostic> {
+        let mut explicit = PropMap::new();
+        let mut owner: std::collections::BTreeMap<String, String> = Default::default();
+        let mut defaults = PropMap::new();
+        for link in chain {
+            let resolved = annotations::resolve_refs(set, link.props, &mut Vec::new())?;
+            for (k, v) in resolved {
+                if let Some(prev) = owner.get(&k) {
+                    return Err(Diagnostic::sde(format!(
+                        "Overlapping properties: {k} overlaps between {} and {prev}",
+                        link.what
+                    ))
+                    .with_loc(Some(v.loc.clone())));
+                }
+                owner.insert(k.clone(), link.what.clone());
+                explicit.insert(k, v);
+            }
+            let df = set.default_format(link.doc)?;
+            for (k, v) in df.iter() {
+                defaults.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
+        Ok(PropSet { explicit, defaults, what, loc, policy })
+    }
+
+    pub fn get(&self, name: &str) -> Option<&PropVal> {
+        self.explicit.get(name).or_else(|| self.defaults.get(name))
+    }
+
+    /// True if the property is set on the component itself (not only by a default format).
+    pub fn is_explicit(&self, name: &str) -> bool {
+        self.explicit.contains_key(name)
+    }
+
+    pub fn sde(&self, msg: impl Into<String>) -> Diagnostic {
+        Diagnostic::sde(msg).with_component(self.what.clone()).with_loc(Some(self.loc.clone()))
+    }
+
+    fn sde_at(&self, v: &PropVal, msg: impl Into<String>) -> Diagnostic {
+        Diagnostic::sde(msg).with_component(self.what.clone()).with_loc(Some(v.loc.clone()))
+    }
+
+    /// A required property: an SDE if it is not defined.
+    pub fn req(&self, name: &str) -> Result<&PropVal, Diagnostic> {
+        self.get(name).ok_or_else(|| self.sde(format!("Property {name} is not defined.")))
+    }
+
+    pub fn str_or<'a>(&'a self, name: &str, default: &'a str) -> &'a str {
+        self.get(name).map(|v| v.value.as_str()).unwrap_or(default)
+    }
+
+    /// A required enumerated property.
+    pub fn req_enum<T>(&self, name: &str, parse: fn(&str) -> Option<T>) -> Result<T, Diagnostic> {
+        let v = self.req(name)?;
+        parse(&v.value).ok_or_else(|| self.sde_at(v, format!("Property {name} has an invalid value '{}'", v.value)))
+    }
+
+    /// An optional enumerated property with a default.
+    pub fn enum_or<T>(&self, name: &str, parse: fn(&str) -> Option<T>, default: T) -> Result<T, Diagnostic> {
+        match self.get(name) {
+            None => Ok(default),
+            Some(v) => parse(&v.value)
+                .ok_or_else(|| self.sde_at(v, format!("Property {name} has an invalid value '{}'", v.value))),
+        }
+    }
+
+    pub fn yes_no(&self, name: &str, default: bool) -> Result<bool, Diagnostic> {
+        match self.get(name).map(|v| v.value.trim()) {
+            None => Ok(default),
+            Some("yes") => Ok(true),
+            Some("no") => Ok(false),
+            Some(other) => Err(self.sde(format!("Property {name} must be 'yes' or 'no', not '{other}'"))),
+        }
+    }
+
+    pub fn u64_or(&self, name: &str, default: u64) -> Result<u64, Diagnostic> {
+        match self.get(name) {
+            None => Ok(default),
+            Some(v) => v.value.trim().parse().map_err(|_| {
+                self.sde_at(v, format!("Property {name} must be a non-negative integer, not '{}'", v.value))
+            }),
+        }
+    }
+
+    pub fn is_expression(&self, name: &str) -> bool {
+        self.get(name).is_some_and(|v| dfdl_expr::is_expression(&v.value))
+    }
+
+    /// Compiles a property value that must be an expression.
+    pub fn expr(&self, v: &PropVal) -> Result<Arc<CompiledExpr>, Diagnostic> {
+        let sctx = StaticContext { namespaces: &v.scope, unqualified_path_step_policy: self.policy };
+        dfdl_expr::compile_property(&v.value, &sctx)
+            .map(Arc::new)
+            .map_err(|e| self.sde_at(v, format!("Invalid expression '{}': {}", v.value.trim(), e.message)))
+    }
+
+    /// A property that is either a literal (converted by `conv`) or an expression.
+    /// Constant expressions are folded and converted too.
+    pub fn prop<T>(&self, v: &PropVal, conv: impl Fn(&str) -> Result<T, String>) -> Result<Prop<T>, Diagnostic> {
+        if dfdl_expr::is_expression(&v.value) {
+            let e = self.expr(v)?;
+            if let Some(c) = e.constant_value() {
+                let s = c.to_canonical_string();
+                return conv(&s).map(Prop::Const).map_err(|m| self.sde_at(v, m));
+            }
+            return Ok(Prop::Expr(e));
+        }
+        let lit = if v.value.trim_start().starts_with("{{") { &v.value.trim_start()[1..] } else { v.value.as_str() };
+        conv(lit).map(Prop::Const).map_err(|m| self.sde_at(v, m))
+    }
+
+    /// Resolves a QName-valued property.
+    pub fn qname(&self, set: &SchemaSet, v: &PropVal) -> Result<QName, Diagnostic> {
+        set.resolve_qname(v.doc, &v.scope, v.value.trim()).map_err(|m| self.sde_at(v, m))
+    }
+
+    pub fn length_units(&self) -> Result<LengthUnits, Diagnostic> {
+        self.req_enum("lengthUnits", LengthUnits::parse)
+    }
+}
+
+/// Converts a literal to a non-negative integer.
+pub fn parse_u64(s: &str) -> Result<u64, String> {
+    s.trim().parse().map_err(|_| format!("'{}' is not a non-negative integer", s.trim()))
+}

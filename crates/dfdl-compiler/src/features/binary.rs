@@ -1,0 +1,96 @@
+//! Binary representation properties (spec 13.7 to 13.10, 13.13).
+
+use crate::lower::Lowerer;
+use crate::props::PropSet;
+use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder, CheckPolicy};
+use dfdl_core::{Diagnostic, PrimType};
+use dfdl_ir::binary::PackedSignCodes;
+use dfdl_ir::{BinaryRep, Prop};
+
+pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep, Diagnostic> {
+    let needs_order = prim != PrimType::HexBinary;
+    let byte_order = if needs_order {
+        let v = ps.req("byteOrder")?;
+        ps.prop(v, |s| ByteOrder::parse(s).ok_or_else(|| format!("Invalid byteOrder '{}'", s.trim())))?
+    } else {
+        Prop::Const(ByteOrder::BigEndian)
+    };
+    let number_rep = if prim.is_integer() || prim == PrimType::Decimal {
+        ps.req_enum("binaryNumberRep", BinaryNumberRep::parse)?
+    } else {
+        BinaryNumberRep::Binary
+    };
+    let float_rep = if matches!(prim, PrimType::Float | PrimType::Double) {
+        ps.enum_or("binaryFloatRep", BinaryFloatRep::parse, BinaryFloatRep::Ieee)?
+    } else {
+        BinaryFloatRep::Ieee
+    };
+    let decimal_virtual_point = if prim == PrimType::Decimal {
+        let v = ps.req("binaryDecimalVirtualPoint")?;
+        v.value.trim().parse::<i32>().map_err(|_| ps.sde("binaryDecimalVirtualPoint must be an integer"))?
+    } else {
+        0
+    };
+    let packed_sign_codes = match ps.get("binaryPackedSignCodes") {
+        Some(v) if number_rep == BinaryNumberRep::Packed => parse_sign_codes(&v.value).map_err(|m| ps.sde(m))?,
+        _ => PackedSignCodes::default(),
+    };
+    let (boolean_true, boolean_false) = if prim == PrimType::Boolean {
+        let f = ps.req("binaryBooleanFalseRep")?;
+        let fv = parse_rep(&f.value).map_err(|m| ps.sde(m))?;
+        let t = ps.get("binaryBooleanTrueRep").map(|v| v.value.trim()).unwrap_or("");
+        let tv = if t.is_empty() { None } else { Some(parse_rep(t).map_err(|m| ps.sde(m))?) };
+        (tv, fv)
+    } else {
+        (None, 0)
+    };
+    let calendar_rep =
+        if prim.is_calendar() { Some(ps.req_enum("binaryCalendarRep", BinaryCalendarRep::parse)?) } else { None };
+    let calendar_epoch = if prim.is_calendar() { ps.get("binaryCalendarEpoch").map(|v| v.value.clone()) } else { None };
+    Ok(BinaryRep {
+        byte_order,
+        number_rep,
+        float_rep,
+        decimal_virtual_point,
+        packed_sign_codes,
+        number_check: ps.enum_or("binaryNumberCheckPolicy", CheckPolicy::parse, CheckPolicy::Lax)?,
+        boolean_true,
+        boolean_false,
+        calendar_rep,
+        calendar_epoch,
+    })
+}
+
+fn parse_rep(s: &str) -> Result<u64, String> {
+    let t = s.trim();
+    if let Some(h) = t.strip_prefix('x').or_else(|| t.strip_prefix("0x")) {
+        return u64::from_str_radix(h, 16).map_err(|_| format!("Invalid binary boolean representation '{t}'"));
+    }
+    if let Some(b) = t.strip_prefix('b') {
+        return u64::from_str_radix(b, 2).map_err(|_| format!("Invalid binary boolean representation '{t}'"));
+    }
+    t.parse().map_err(|_| format!("Invalid binary boolean representation '{t}'"))
+}
+
+fn parse_sign_codes(s: &str) -> Result<PackedSignCodes, String> {
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    if parts.len() != 4 {
+        return Err(format!("dfdl:binaryPackedSignCodes needs four values, not '{s}'"));
+    }
+    let nibbles = |p: &str| -> Result<Vec<u8>, String> {
+        p.split(',')
+            .map(|x| {
+                u8::from_str_radix(x.trim(), 16)
+                    .ok()
+                    .filter(|n| *n >= 0xA)
+                    .ok_or_else(|| format!("Invalid sign code '{x}'"))
+            })
+            .collect()
+    };
+    Ok(PackedSignCodes {
+        positive: nibbles(parts[0])?,
+        negative: nibbles(parts[1])?,
+        unsigned: nibbles(parts[2])?,
+        zero_sign: nibbles(parts[3])?,
+    })
+}

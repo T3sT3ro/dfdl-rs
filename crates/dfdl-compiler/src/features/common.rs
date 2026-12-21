@@ -1,0 +1,146 @@
+//! Properties that every term has: alignment, skips, markup, encoding and bit order.
+
+use crate::lower::Lowerer;
+use crate::props::PropSet;
+use dfdl_core::props::{AlignmentUnits, BitOrder, EncodingErrorPolicy};
+use dfdl_core::{Diagnostic, PrimType};
+use dfdl_io::Charset;
+use dfdl_ir::literals::{EntityRules, parse_literal_list};
+use dfdl_ir::markup::DelimList;
+use dfdl_ir::{Markup, Prop, Statements, TermCommon};
+
+/// Builds the common part of a term. `needs_text` is true when the term itself has text
+/// (text content, separators); markup also makes the encoding required.
+pub fn lower_term_common(
+    _l: &mut Lowerer,
+    ps: &PropSet,
+    description: String,
+    statements: Statements,
+    has_rep: bool,
+    needs_text: bool,
+) -> Result<TermCommon, Diagnostic> {
+    let markup = if has_rep { lower_markup(ps)? } else { Markup::default() };
+    let units = ps.enum_or("alignmentUnits", AlignmentUnits::parse, AlignmentUnits::Bytes)?;
+    let unit_bits = if units == AlignmentUnits::Bytes { 8 } else { 1 };
+    let alignment_bits = match ps.get("alignment").map(|v| v.value.trim().to_string()) {
+        None => 1,
+        Some(a) if a == "implicit" => 1,
+        Some(a) => {
+            let n: u64 = a.parse().map_err(|_| {
+                ps.sde(format!("Property alignment must be 'implicit' or a positive integer, not '{a}'"))
+            })?;
+            if n == 0 || !n.is_power_of_two() {
+                return Err(ps.sde(format!("Property alignment must be a power of 2, not {n}")));
+            }
+            n * unit_bits
+        }
+    };
+    let leading_skip_bits = if has_rep { ps.u64_or("leadingSkip", 0)? * unit_bits } else { 0 };
+    let trailing_skip_bits = if has_rep { ps.u64_or("trailingSkip", 0)? * unit_bits } else { 0 };
+    let has_markup = markup.initiator.is_some() || markup.terminator.is_some();
+    let encoding = if has_rep && (needs_text || has_markup) {
+        Some(lower_encoding(ps)?)
+    } else {
+        match ps.get("encoding") {
+            Some(_) if has_rep => lower_encoding(ps).ok(),
+            _ => None,
+        }
+    };
+    let bit_order = match ps.enum_or("bitOrder", BitOrder::parse, BitOrder::MostSignificantBitFirst)? {
+        BitOrder::MostSignificantBitFirst => dfdl_io::BitOrder::MostSignificantBitFirst,
+        BitOrder::LeastSignificantBitFirst => dfdl_io::BitOrder::LeastSignificantBitFirst,
+    };
+    let encoding_error_policy =
+        ps.enum_or("encodingErrorPolicy", EncodingErrorPolicy::parse, EncodingErrorPolicy::Replace)?;
+    Ok(TermCommon {
+        loc: ps.loc.clone(),
+        description,
+        alignment_bits,
+        leading_skip_bits,
+        trailing_skip_bits,
+        markup,
+        encoding,
+        encoding_error_policy,
+        bit_order,
+        statements,
+    })
+}
+
+/// Common properties of an element; text content needs an encoding.
+pub fn lower(
+    l: &mut Lowerer,
+    ps: &PropSet,
+    description: String,
+    statements: Statements,
+    has_rep: bool,
+    simple: Option<&dfdl_ir::SimpleType>,
+) -> Result<TermCommon, Diagnostic> {
+    let text_content = simple.is_some_and(|s| s.text.is_some());
+    let char_units = ps.get("lengthUnits").is_some_and(|v| v.value.trim() == "characters")
+        && ps.get("lengthKind").is_some_and(|v| matches!(v.value.trim(), "explicit" | "prefixed"));
+    let delimited = ps.get("lengthKind").is_some_and(|v| v.value.trim() == "delimited") && simple.is_some();
+    let mut c = lower_term_common(l, ps, description, statements, has_rep, text_content || char_units || delimited)?;
+    if ps.get("alignment").is_some_and(|v| v.value.trim() == "implicit")
+        && let Some(b) = simple.and_then(|s| s.binary.as_ref().map(|b| (s.prim, b)))
+    {
+        c.alignment_bits = implicit_binary_alignment(b.0, b.1);
+    }
+    Ok(c)
+}
+
+/// The implicit alignment of binary data (spec 12.1.1, Table 15).
+fn implicit_binary_alignment(prim: PrimType, b: &dfdl_ir::BinaryRep) -> u64 {
+    use dfdl_core::props::{BinaryCalendarRep, BinaryNumberRep};
+    match prim {
+        PrimType::Float | PrimType::Boolean => 32,
+        PrimType::Double => 64,
+        p if p.is_calendar() => match b.calendar_rep {
+            Some(BinaryCalendarRep::BinarySeconds) => 32,
+            Some(BinaryCalendarRep::BinaryMilliseconds) => 64,
+            _ => 8,
+        },
+        p if b.number_rep == BinaryNumberRep::Binary => p.fixed_bits().map(u64::from).unwrap_or(8),
+        _ => 8,
+    }
+}
+
+pub fn lower_encoding(ps: &PropSet) -> Result<Prop<Charset>, Diagnostic> {
+    let v = ps.req("encoding")?;
+    ps.prop(v, |s| Charset::from_name(s).ok_or_else(|| format!("Unsupported encoding '{}'", s.trim())))
+}
+
+/// Parses a delimiter property: empty means none.
+pub fn delimiters(ps: &PropSet, name: &str) -> Result<Option<Prop<DelimList>>, Diagnostic> {
+    let v = ps.req(name)?;
+    if v.value.trim().is_empty() {
+        return Ok(None);
+    }
+    let p = ps.prop(v, |s| parse_literal_list(s, EntityRules::DELIMITER))?;
+    if let Prop::Const(list) = &p
+        && list.is_empty()
+    {
+        return Ok(None);
+    }
+    Ok(Some(p))
+}
+
+fn lower_markup(ps: &PropSet) -> Result<Markup, Diagnostic> {
+    let initiator = delimiters(ps, "initiator")?;
+    let terminator = delimiters(ps, "terminator")?;
+    if let Some(Prop::Const(list)) = &initiator
+        && list.iter().any(|l| l.is_es())
+        && list.len() == 1
+    {
+        return Err(ps.sde("The initiator cannot be only %ES;"));
+    }
+    let output_new_line = dfdl_ir::literals::parse_literal(ps.str_or("outputNewLine", "%LF;"), EntityRules::DELIMITER)
+        .map(|l| l.unparse_text("\n"))
+        .map_err(|m| ps.sde(format!("Invalid outputNewLine: {m}")))?;
+    Ok(Markup {
+        initiator,
+        terminator,
+        ignore_case: ps.yes_no("ignoreCase", false)?,
+        output_new_line,
+        document_final_terminator_can_be_missing: ps.yes_no("documentFinalTerminatorCanBeMissing", false)?,
+    })
+}

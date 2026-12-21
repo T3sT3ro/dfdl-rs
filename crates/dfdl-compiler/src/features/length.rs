@@ -1,0 +1,113 @@
+//! dfdl:lengthKind and dfdl:length (spec 12.3), including implicit lengths (Table 19).
+
+use crate::lower::{Lowerer, TypeInfo};
+use crate::props::{PropSet, parse_u64};
+use dfdl_core::props::{BinaryCalendarRep, BinaryNumberRep, LengthKind, LengthUnits, Representation};
+use dfdl_core::{Diagnostic, PrimType};
+use dfdl_ir::{Length, Prop, SimpleType, TermCommon};
+
+pub fn lower(
+    l: &mut Lowerer,
+    ps: &PropSet,
+    simple: Option<&SimpleType>,
+    has_rep: bool,
+    _common: &TermCommon,
+) -> Result<Length, Diagnostic> {
+    if !has_rep {
+        return Ok(Length::Implicit);
+    }
+    let kind = ps.req_enum("lengthKind", LengthKind::parse)?;
+    Ok(match kind {
+        LengthKind::Explicit => {
+            let v = ps.req("length")?;
+            let length = ps.prop(v, parse_u64)?;
+            let units = ps.length_units()?;
+            check_units(ps, simple, units)?;
+            Length::Explicit { length, units }
+        }
+        LengthKind::Implicit => match simple {
+            None => Length::Implicit,
+            Some(s) => implicit_simple(ps, s)?,
+        },
+        LengthKind::Delimited => Length::Delimited,
+        LengthKind::Pattern => Length::Pattern { regex: ps.req("lengthPattern")?.value.clone() },
+        LengthKind::EndOfParent => Length::EndOfParent,
+        LengthKind::Prefixed => {
+            let units = ps.length_units()?;
+            check_units(ps, simple, units)?;
+            let v = ps.req("prefixLengthType")?.clone();
+            let q = ps.qname(&l.set, &v)?;
+            let g = l
+                .set
+                .simple_types
+                .get(&q)
+                .cloned()
+                .ok_or_else(|| ps.sde(format!("dfdl:prefixLengthType {q} is not a global simple type")))?;
+            let TypeInfo::Simple { prim, .. } = l.simple_type_chain(g.xml.clone(), g.doc)? else { unreachable!() };
+            if !prim.is_integer() {
+                return Err(ps.sde(format!("dfdl:prefixLengthType {q} must be derived from xs:integer")));
+            }
+            let prefix = crate::features::simple::lower_prefix_element(l, &q, g)?;
+            Length::Prefixed { prefix, includes_prefix_length: ps.yes_no("prefixIncludesPrefixLength", false)?, units }
+        }
+    })
+}
+
+fn check_units(ps: &PropSet, simple: Option<&SimpleType>, units: LengthUnits) -> Result<(), Diagnostic> {
+    if let Some(s) = simple {
+        let text = s.representation == Representation::Text;
+        if !text && units == LengthUnits::Characters && s.prim != PrimType::String {
+            return Err(ps.sde("lengthUnits 'characters' is not allowed for binary representation"));
+        }
+        if s.prim == PrimType::Decimal
+            && units == LengthUnits::Bits
+            && s.binary.as_ref().is_some_and(|b| b.number_rep != BinaryNumberRep::Binary)
+        {
+            return Err(ps.sde("lengthUnits 'bits' is not allowed for packed decimals"));
+        }
+    }
+    Ok(())
+}
+
+/// Implicit lengths of simple types (spec 12.3.3, Table 19).
+fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
+    let bits = |n: u64| Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Bits });
+    let not_allowed = || {
+        Err(ps.sde(format!(
+            "lengthKind 'implicit' is not allowed for {} with {} representation",
+            s.prim, s.representation
+        )))
+    };
+    match (s.prim, s.representation) {
+        (PrimType::String, _) => match s.facets.max_length.or(s.facets.length) {
+            Some(n) => Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Characters }),
+            None => Err(ps.sde("lengthKind 'implicit' for xs:string requires the maxLength facet")),
+        },
+        (PrimType::HexBinary, _) => match s.facets.max_length.or(s.facets.length) {
+            Some(n) => Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Bytes }),
+            None => Err(ps.sde("lengthKind 'implicit' for xs:hexBinary requires the maxLength facet")),
+        },
+        (PrimType::Boolean, Representation::Text) => {
+            let b = s.text.as_ref().and_then(|t| t.boolean.as_ref()).expect("text booleans have reps");
+            let n = b.true_reps.iter().chain(&b.false_reps).map(|r| r.chars().count()).max().unwrap_or(0) as u64;
+            Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Characters })
+        }
+        (_, Representation::Text) => not_allowed(),
+        (PrimType::Boolean, Representation::Binary) => bits(32),
+        (PrimType::Float, _) => bits(32),
+        (PrimType::Double, _) => bits(64),
+        (p, Representation::Binary) if p.is_integer() || p == PrimType::Decimal => {
+            let rep = s.binary.as_ref().map(|b| b.number_rep).unwrap_or(BinaryNumberRep::Binary);
+            match (rep, p.fixed_bits()) {
+                (BinaryNumberRep::Binary, Some(n)) => bits(n as u64),
+                _ => not_allowed(),
+            }
+        }
+        (PrimType::DateTime, Representation::Binary) => match s.binary.as_ref().and_then(|b| b.calendar_rep) {
+            Some(BinaryCalendarRep::BinarySeconds) => bits(32),
+            Some(BinaryCalendarRep::BinaryMilliseconds) => bits(64),
+            _ => not_allowed(),
+        },
+        _ => not_allowed(),
+    }
+}

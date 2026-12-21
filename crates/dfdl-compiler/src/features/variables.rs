@@ -1,0 +1,73 @@
+//! dfdl:defineVariable and the predefined variables (spec 7.7).
+
+use crate::annotations::PropVal;
+use crate::lower::Lowerer;
+use crate::props::PropSet;
+use dfdl_core::qname::ns;
+use dfdl_core::{Diagnostic, PrimType, QName, SchemaLoc};
+use dfdl_ir::{Prop, VariableDef};
+
+/// Lowers all variable definitions. The predefined variables come first.
+pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
+    let predefined = |local: &str, default: &str| VariableDef {
+        name: QName::new(ns::DFDL, local),
+        prim: PrimType::String,
+        default: Some(Prop::Const(default.to_string())),
+        external: true,
+        loc: SchemaLoc::default(),
+    };
+    let mut out = vec![
+        predefined("encoding", "UTF-8"),
+        predefined("byteOrder", "bigEndian"),
+        predefined("binaryFloatRep", "ieee"),
+        predefined("outputNewLine", "%LF;"),
+    ];
+    for (name, g) in l.set.variables.clone() {
+        let x = &g.xml;
+        let ps = PropSet::combine(
+            &mut l.set,
+            Vec::new(),
+            format!("variable {name}"),
+            x.loc.clone(),
+            l.opts.unqualified_path_step_policy,
+        )?;
+        let prim = match x.attr("type") {
+            Some(t) => {
+                let q = l.qname_at(g.doc, x, t)?;
+                if q.ns != ns::XSD {
+                    return Err(ps.sde(format!("Variable type {q} must be a built-in type")));
+                }
+                PrimType::from_xsd_name(&q.local)
+                    .ok_or_else(|| ps.sde(format!("Unsupported variable type xs:{}", q.local)))?
+            }
+            None => PrimType::String,
+        };
+        let text = x.text();
+        let default_text =
+            x.attr("defaultValue").map(str::to_string).or(if text.trim().is_empty() { None } else { Some(text) });
+        let default = match default_text {
+            Some(d) => {
+                let pv = PropVal { value: d, loc: x.loc.clone(), scope: x.scope.clone(), doc: g.doc };
+                let p = ps.prop(&pv, |s| Ok(s.to_string()))?;
+                if let Prop::Const(s) = &p {
+                    dfdl_core::Value::parse_lexical(prim, s)
+                        .map_err(|m| ps.sde(format!("Invalid default value of variable {name}: {m}")))?;
+                }
+                Some(p)
+            }
+            None => None,
+        };
+        if let Some(i) = out.iter().position(|v| v.name == name) {
+            out.remove(i);
+        }
+        out.push(VariableDef {
+            name,
+            prim,
+            default,
+            external: x.attr("external").map(str::trim) == Some("true"),
+            loc: x.loc.clone(),
+        });
+    }
+    l.variable_ids = out.iter().map(|v| v.name.clone()).collect();
+    Ok(out)
+}
