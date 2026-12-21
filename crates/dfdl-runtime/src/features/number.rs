@@ -9,7 +9,7 @@ use dfdl_core::props::{CheckPolicy, TextNumberRep, ZonedSignStyle};
 use dfdl_core::value::check_integer_range;
 use dfdl_core::{PrimType, Value};
 use dfdl_ir::Prop;
-use dfdl_ir::number_pattern::{Affix, NumberPattern};
+use dfdl_ir::number_pattern::{Affix, NumberPattern, PadPosition};
 use dfdl_ir::text::{self, TextNumber};
 use num_bigint::BigInt;
 use std::str::FromStr;
@@ -548,15 +548,31 @@ fn format_decimal(
         body.push_str(&e);
         if exponent < 0 {
             body.push('-');
+        } else if p.exponent_plus {
+            body.push('+');
         }
-        body.push_str(&exponent.abs().to_string());
+        body.push_str(&format!("{:0>w$}", exponent.abs(), w = p.min_exp_digits as usize));
     }
     let zero = rounded.sign() == num_bigint::Sign::NoSign;
-    let (pre, suf) = if negative && !zero { (&p.neg_prefix, &p.neg_suffix) } else { (&p.pos_prefix, &p.pos_suffix) };
-    Ok(format!("{}{body}{}", pre.text, suf.text))
+    let neg = negative && !zero;
+    let (pre, suf) = if neg { (&p.neg_prefix, &p.neg_suffix) } else { (&p.pos_prefix, &p.pos_suffix) };
+    Ok(pad(&pre.text, &body, &suf.text, p, neg))
 }
 
-/// Multiplies by 10 to the power `n`.
+/// Joins prefix, number and suffix, and fills them up to the width of the pattern with its
+/// pad character (ICU "*x").
+fn pad(pre: &str, body: &str, suf: &str, p: &NumberPattern, neg: bool) -> String {
+    let Some(pad) = (if neg { p.neg_pad.or(p.pad) } else { p.pad }) else { return format!("{pre}{body}{suf}") };
+    let len = pre.chars().count() + body.chars().count() + suf.chars().count();
+    let fill: String = std::iter::repeat_n(pad.char, (p.pad_width as usize).saturating_sub(len)).collect();
+    match pad.position {
+        PadPosition::BeforePrefix => format!("{fill}{pre}{body}{suf}"),
+        PadPosition::AfterPrefix => format!("{pre}{fill}{body}{suf}"),
+        PadPosition::BeforeSuffix => format!("{pre}{body}{fill}{suf}"),
+        PadPosition::AfterSuffix => format!("{pre}{body}{suf}{fill}"),
+    }
+}
+
 /// Formats a number for a pattern with 'P' before its digits ("PP000"), the inverse of
 /// the parse: the digits are the fraction of the value times 10 to the number of 'P's.
 fn format_leading_p(d: &BigDecimal, p: &NumberPattern) -> Result<String, String> {
@@ -574,6 +590,7 @@ fn format_leading_p(d: &BigDecimal, p: &NumberPattern) -> Result<String, String>
     })
 }
 
+/// Multiplies by 10 to the power `n`.
 fn shift(x: &BigDecimal, n: i64) -> BigDecimal {
     let (digits, scale) = x.as_bigint_and_exponent();
     BigDecimal::new(digits, scale - n)
