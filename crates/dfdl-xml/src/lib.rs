@@ -1,0 +1,16 @@
+//! XML adapters: schema documents in, infosets out.
+//!
+//! * [`read_document`] parses XML text into the core [`XmlDocument`] tree.
+//! * [`FileResolver`] and [`MemoryResolver`] implement the
+//!   [`SchemaResolver`](dfdl_core::ports::SchemaResolver) port.
+//! * [`XmlInfosetWriter`] implements the [`InfosetOutputter`](dfdl_core::ports::InfosetOutputter) port.
+
+mod reader;
+mod resolver;
+mod writer;
+
+pub use reader::{read_document, read_document_from};
+pub use resolver::{ChainResolver, FileResolver, MemoryResolver};
+pub use writer::{XmlInfosetWriter, from_xml_char, infoset_to_xml, to_xml_char};
+
+pub use dfdl_core::xml::{XmlAttr, XmlDocument, XmlElement, XmlNode};
