@@ -139,6 +139,7 @@ pub fn pad(s: &str, p: &Padding, width: u64) -> String {
     match p.justification.unwrap_or(Justification::Left) {
         Justification::Left => format!("{s}{}", rep(fill)),
         Justification::Right => format!("{}{s}", rep(fill)),
-        Justification::Center => format!("{}{s}{}", rep(fill / 2), rep(fill - fill / 2)),
+        // An odd pad character goes on the left, as in Daffodil.
+        Justification::Center => format!("{}{s}{}", rep(fill - fill / 2), rep(fill / 2)),
     }
 }
