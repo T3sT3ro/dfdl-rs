@@ -1,0 +1,431 @@
+//! Numbers in text representation (spec 13.6): base 10 numbers that follow a
+//! dfdl:textNumberPattern, numbers in other bases, and zoned decimals.
+
+use crate::expr_ctx::{self, NodeRef};
+use crate::state::{PResult, PState};
+use bigdecimal::BigDecimal;
+use dfdl_core::infoset::NodeId;
+use dfdl_core::props::{CheckPolicy, TextNumberRep, ZonedSignStyle};
+use dfdl_core::value::check_integer_range;
+use dfdl_core::{PrimType, Value};
+use dfdl_ir::Prop;
+use dfdl_ir::number_pattern::{Affix, NumberPattern};
+use dfdl_ir::text::{self, TextNumber};
+use num_bigint::BigInt;
+use std::str::FromStr;
+
+/// The separators and the exponent symbol, with expressions evaluated.
+#[derive(Debug, Default)]
+pub struct Symbols {
+    pub decimal: Option<char>,
+    pub grouping: Option<char>,
+    pub exponent: Option<String>,
+}
+
+/// Evaluates the separator properties of `n` for the element `node`.
+pub fn symbols(st: &PState<'_>, n: &TextNumber, node: NodeId, what: &str) -> PResult<Symbols> {
+    let cur = Some(NodeRef::Real(node));
+    let sep = |p: &Option<Prop<char>>, name: &str| -> PResult<Option<char>> {
+        p.as_ref()
+            .map(|p| expr_ctx::prop(st, p, cur, what, |v| text::separator_char(name, &v.to_canonical_string())))
+            .transpose()
+    };
+    let decimal = sep(&n.decimal_separator, "textStandardDecimalSeparator")?;
+    let grouping = sep(&n.grouping_separator, "textStandardGroupingSeparator")?;
+    let exponent = n
+        .exponent_rep
+        .as_ref()
+        .map(|p| {
+            expr_ctx::prop(st, p, cur, what, |v| {
+                text::plain_text("textStandardExponentRep", &v.to_canonical_string(), true)
+            })
+        })
+        .transpose()?;
+    let is_expr = |p: Option<bool>| p.unwrap_or(false);
+    let dynamic = is_expr(n.decimal_separator.as_ref().map(|p| p.as_const().is_none()))
+        || is_expr(n.grouping_separator.as_ref().map(|p| p.as_const().is_none()))
+        || is_expr(n.exponent_rep.as_ref().map(|p| p.as_const().is_none()));
+    if dynamic {
+        text::check_distinct(n, decimal.map(String::from), grouping.map(String::from), exponent.clone())
+            .map_err(|m| st.sde(what, m))?;
+    }
+    Ok(Symbols { decimal, grouping, exponent })
+}
+
+/// Converts the text of a number to its value.
+pub fn parse(text: &str, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Result<Value, String> {
+    let fail = || format!("Unable to parse {prim} from text '{text}'");
+    if n.rep == TextNumberRep::Zoned {
+        return parse_zoned(text, prim, n).ok_or_else(fail);
+    }
+    if n.base != 10 {
+        return parse_base(text, prim, n.base);
+    }
+    let lax = n.check == CheckPolicy::Lax;
+    if n.zero_reps.iter().any(|z| eq(z, text, n.ignore_case) || lax && eq(z.trim(), text.trim(), n.ignore_case)) {
+        return Value::Integer(BigInt::from(0)).cast_to(prim).map_err(|_| fail());
+    }
+    // Infinity and NaN match without regard to case, as in ICU.
+    let ci = true;
+    let mut s = text;
+    if lax {
+        s = s.trim();
+    }
+    if eq(&n.nan_rep, s, ci) {
+        return special(prim, f64::NAN, text);
+    }
+    let p = &n.pattern;
+    let pad = p.pad.map(|p| p.char);
+    s = strip_pad(s, pad);
+    let (neg, body, divisor) = match_affixes(s, p, lax).ok_or_else(fail)?;
+    let mut body = strip_pad(body, pad);
+    let mut neg = neg;
+    if lax {
+        body = body.trim();
+        if let Some(b) = body.strip_prefix('-') {
+            neg = true;
+            body = b;
+        }
+    }
+    let body = body.strip_prefix('+').unwrap_or(body);
+    if eq(&n.infinity_rep, body, ci) {
+        return special(prim, if neg { f64::NEG_INFINITY } else { f64::INFINITY }, text);
+    }
+    let norm = normalize(body, p, sym, lax, n.ignore_case).ok_or_else(fail)?;
+    let mut d = BigDecimal::from_str(&norm.text).map_err(|_| fail())?;
+    if p.virtual_decimals > 0 && !norm.has_point {
+        d = d / pow10(p.virtual_decimals);
+    }
+    if p.leading_p > 0 {
+        d = d / pow10(p.leading_p + norm.int_digits);
+    }
+    if p.trailing_p > 0 {
+        d *= pow10(p.trailing_p);
+    }
+    if divisor > 1 {
+        d = d / BigDecimal::from(divisor);
+    }
+    if neg {
+        d = -d;
+    }
+    match prim {
+        PrimType::Float | PrimType::Double => {
+            let f = f64::from_str(&d.to_string()).map_err(|_| fail())?;
+            let f = if neg && f == 0.0 { -0.0 } else { f };
+            Ok(float(prim, f))
+        }
+        p if p.is_integer() => {
+            if !d.is_integer() {
+                return Err(fail());
+            }
+            let (i, _) = d.with_scale(0).as_bigint_and_exponent();
+            check_integer_range(prim, &i)?;
+            Ok(Value::Integer(i))
+        }
+        _ => Ok(Value::Decimal(d)),
+    }
+}
+
+fn pow10(n: u32) -> BigDecimal {
+    BigDecimal::from(BigInt::from(10).pow(n))
+}
+
+fn float(prim: PrimType, f: f64) -> Value {
+    if prim == PrimType::Float { Value::Float(f as f32) } else { Value::Double(f) }
+}
+
+/// Infinity and NaN: allowed only for xs:float and xs:double.
+fn special(prim: PrimType, f: f64, text: &str) -> Result<Value, String> {
+    if matches!(prim, PrimType::Float | PrimType::Double) {
+        Ok(float(prim, f))
+    } else {
+        Err(format!("Value '{text}' ({f}) is out of range for type {prim}"))
+    }
+}
+
+fn eq(a: &str, b: &str, ci: bool) -> bool {
+    if ci { a.to_lowercase() == b.to_lowercase() } else { a == b }
+}
+
+/// The byte length of `pat` at the start of `s`, if `s` starts with it.
+fn starts_with(s: &str, pat: &str, ci: bool) -> Option<usize> {
+    if !ci {
+        return s.starts_with(pat).then_some(pat.len());
+    }
+    let mut it = s.char_indices();
+    let mut end = 0;
+    for pc in pat.chars() {
+        let (i, c) = it.next()?;
+        if !c.to_lowercase().eq(pc.to_lowercase()) {
+            return None;
+        }
+        end = i + c.len_utf8();
+    }
+    Some(end)
+}
+
+/// Removes pad characters of the pattern from both ends. ICU accepts them on either side
+/// of the prefix and the suffix, whatever the position of the pad specifier.
+fn strip_pad(s: &str, pad: Option<char>) -> &str {
+    match pad {
+        Some(c) => s.trim_matches(c),
+        None => s,
+    }
+}
+
+/// Matches the prefix and suffix of the positive and the negative subpattern. The match
+/// that consumes the most text wins. Returns whether the number is negative, the text
+/// between the affixes and the divisor of a percent or per mille sign.
+fn match_affixes<'s>(s: &'s str, p: &NumberPattern, lax: bool) -> Option<(bool, &'s str, u32)> {
+    let pos = strip_affixes(s, &p.pos_prefix, &p.pos_suffix, lax);
+    let neg = strip_affixes(s, &p.neg_prefix, &p.neg_suffix, lax);
+    let divisor = |a: &Affix, b: &Affix| a.divisor.max(b.divisor);
+    let pos_neg = p.pos_prefix.minus || p.pos_suffix.minus;
+    match (pos, neg) {
+        (Some((_, pl)), Some((nb, nl))) if nl > pl => Some((true, nb, divisor(&p.neg_prefix, &p.neg_suffix))),
+        (Some((pb, _)), _) => Some((pos_neg, pb, divisor(&p.pos_prefix, &p.pos_suffix))),
+        (None, Some((nb, _))) => Some((true, nb, divisor(&p.neg_prefix, &p.neg_suffix))),
+        (None, None) => None,
+    }
+}
+
+/// Removes a prefix and a suffix. In lax mode the affixes are optional and whitespace
+/// around them is ignored. Returns the rest and the number of affix bytes matched.
+fn strip_affixes<'s>(s: &'s str, prefix: &Affix, suffix: &Affix, lax: bool) -> Option<(&'s str, usize)> {
+    if !lax {
+        let body = s.strip_prefix(prefix.text.as_str())?.strip_suffix(suffix.text.as_str())?;
+        return Some((body, prefix.text.len() + suffix.text.len()));
+    }
+    let (pre, suf) = (prefix.text.trim(), suffix.text.trim());
+    let mut body = s;
+    let mut matched = 0;
+    if !pre.is_empty()
+        && let Some(r) = body.strip_prefix(pre)
+    {
+        body = r.trim_start();
+        matched += pre.len();
+    }
+    if !suf.is_empty()
+        && let Some(r) = body.strip_suffix(suf)
+    {
+        body = r.trim_end();
+        matched += suf.len();
+    }
+    Some((body, matched))
+}
+
+/// The digits of a number in the form that `BigDecimal` parses.
+struct Normalized {
+    text: String,
+    has_point: bool,
+    int_digits: u32,
+}
+
+/// Replaces the separators and the exponent symbol by '.' and 'E' and removes grouping.
+/// In strict mode grouping separators must be where the pattern puts them.
+fn normalize(body: &str, p: &NumberPattern, sym: &Symbols, lax: bool, ci: bool) -> Option<Normalized> {
+    let mut out = String::new();
+    let mut groups: Vec<u32> = Vec::new();
+    let mut digits_in_group = 0u32;
+    let mut int_digits = 0u32;
+    let (mut in_frac, mut in_exp, mut exp_digits) = (false, false, 0);
+    let mut rest = body;
+    while let Some(c) = rest.chars().next() {
+        let mantissa = !in_exp;
+        let int_part = mantissa && !in_frac;
+        if int_part && sym.grouping == Some(c) {
+            if int_digits == 0 && !lax {
+                return None;
+            }
+            groups.push(digits_in_group);
+            digits_in_group = 0;
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        if int_part && sym.decimal == Some(c) {
+            out.push('.');
+            in_frac = true;
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        if mantissa && !out.is_empty() {
+            match sym.exponent.as_deref() {
+                Some(e) if !e.is_empty() => {
+                    if let Some(n) = starts_with(rest, e, ci) {
+                        out.push('E');
+                        in_exp = true;
+                        rest = &rest[n..];
+                        if let Some(sign @ ('+' | '-')) = rest.chars().next() {
+                            out.push(sign);
+                            rest = &rest[1..];
+                        }
+                        continue;
+                    }
+                }
+                // With an empty exponent symbol, a sign followed by a digit starts the exponent.
+                Some(_) if matches!(c, '+' | '-') && rest[1..].starts_with(|d: char| d.is_ascii_digit()) => {
+                    out.push('E');
+                    out.push(c);
+                    in_exp = true;
+                    rest = &rest[1..];
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if !c.is_ascii_digit() {
+            return None;
+        }
+        if in_exp {
+            exp_digits += 1;
+        } else if !in_frac {
+            int_digits += 1;
+            digits_in_group += 1;
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    if out.is_empty() || out == "." || (in_exp && exp_digits == 0) {
+        return None;
+    }
+    if !groups.is_empty() && !lax {
+        groups.push(digits_in_group);
+        // The last group has the primary size, the ones before it the secondary size, and
+        // the first group is at most as long as the group after it.
+        let primary = p.grouping;
+        let secondary = if p.secondary_grouping > 0 { p.secondary_grouping } else { primary };
+        let k = groups.len() - 1;
+        let size = |i: usize| if i == k { primary } else { secondary };
+        let ok = groups.iter().enumerate().all(|(i, g)| match i {
+            0 => *g >= 1 && *g <= size(1),
+            _ => *g == size(i),
+        });
+        if primary == 0 || !ok {
+            return None;
+        }
+    }
+    if out.starts_with('.') {
+        out.insert(0, '0');
+    }
+    if out.ends_with('.') || out.contains(".E") {
+        out = out.replacen('.', ".0", 1);
+    }
+    Some(Normalized { has_point: in_frac, text: out, int_digits })
+}
+
+/// A number in base 2, 8 or 16 (textStandardBase): digits only, no sign.
+fn parse_base(text: &str, prim: PrimType, base: u32) -> Result<Value, String> {
+    if text.starts_with(['-', '+']) {
+        return Err(format!(
+            "Unable to parse {prim} from text '{text}': a leading sign is not allowed with textStandardBase {base}"
+        ));
+    }
+    let i = BigInt::parse_bytes(text.as_bytes(), base).filter(|_| !text.is_empty()).ok_or_else(|| {
+        format!("Unable to parse {prim} from text '{text}': invalid characters for a base-{base} number")
+    })?;
+    check_integer_range(prim, &i)?;
+    Ok(Value::Integer(i))
+}
+
+/// Zoned decimal: the sign is overpunched in the first or last digit (textZonedSignStyle).
+fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber) -> Option<Value> {
+    let chars: Vec<char> = text.chars().collect();
+    let sign_first = n.pattern_text.trim_start().starts_with('+');
+    let idx = if sign_first { 0 } else { chars.len().checked_sub(1)? };
+    let mut digits = String::new();
+    let mut neg = false;
+    for (i, c) in chars.iter().enumerate() {
+        if i == idx {
+            let (d, ng) = unpunch(*c, n.zoned_sign_style)?;
+            neg = ng;
+            digits.push(d);
+        } else if c.is_ascii_digit() {
+            digits.push(*c);
+        } else {
+            return None;
+        }
+    }
+    let mut d = BigDecimal::from_str(&digits).ok()?;
+    if n.pattern.virtual_decimals > 0 {
+        d = d / pow10(n.pattern.virtual_decimals);
+    }
+    if neg {
+        if prim.is_unsigned() {
+            return None;
+        }
+        d = -d;
+    }
+    Value::Decimal(d).cast_to(prim).ok()
+}
+
+fn unpunch(c: char, style: ZonedSignStyle) -> Option<(char, bool)> {
+    let cp = c as u32;
+    if c.is_ascii_digit() {
+        return Some((c, false));
+    }
+    let digit = |base: u32| (b'0' + (cp - base) as u8) as char;
+    match style {
+        ZonedSignStyle::AsciiStandard => (0x70..=0x79).contains(&cp).then(|| (digit(0x70), true)),
+        ZonedSignStyle::AsciiTranslatedEbcdic => match c {
+            '{' => Some(('0', false)),
+            'A'..='I' => Some(((b'1' + (cp - 'A' as u32) as u8) as char, false)),
+            '}' => Some(('0', true)),
+            'J'..='R' => Some(((b'1' + (cp - 'J' as u32) as u8) as char, true)),
+            _ => None,
+        },
+        ZonedSignStyle::AsciiCarealia => (0x20..=0x29).contains(&cp).then(|| (digit(0x20), true)),
+        ZonedSignStyle::AsciiTandem => (0x80..=0x89).contains(&cp).then(|| (digit(0x80), true)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dfdl_ir::number_pattern;
+
+    fn tn(pattern: &str, check: CheckPolicy) -> TextNumber {
+        TextNumber {
+            rep: TextNumberRep::Standard,
+            pattern_text: pattern.into(),
+            pattern: number_pattern::parse(pattern).unwrap(),
+            check,
+            base: 10,
+            decimal_separator: None,
+            grouping_separator: None,
+            exponent_rep: None,
+            infinity_rep: "Inf".into(),
+            nan_rep: "NaN".into(),
+            zero_reps: vec![],
+            ignore_case: false,
+            rounding: None,
+            zoned_sign_style: ZonedSignStyle::AsciiStandard,
+        }
+    }
+
+    fn int(pattern: &str, check: CheckPolicy, text: &str) -> Option<String> {
+        let sym = Symbols { decimal: Some('.'), grouping: Some(','), exponent: Some("E".into()) };
+        parse(text, PrimType::Int, &tn(pattern, check), &sym).ok().map(|v| v.to_canonical_string())
+    }
+
+    #[test]
+    fn affixes_and_padding() {
+        use CheckPolicy::*;
+        assert_eq!(int("0000;", Strict, "-6000").as_deref(), Some("-6000"));
+        assert_eq!(int("## o''clock", Strict, "12 o'clock").as_deref(), Some("12"));
+        assert_eq!(int("**######;*/$###### 'is negative!'", Strict, "**$123 is negative!").as_deref(), Some("-123"));
+        assert_eq!(int("data:* #,###;(data:* #,###)", Strict, "(data:   4,999)").as_deref(), Some("-4999"));
+        assert_eq!(int("    0000    ", Strict, "    52    ").as_deref(), Some("52"));
+        assert_eq!(int("##", Strict, "  52  "), None);
+        assert_eq!(int("'$'0000", Lax, "1234").as_deref(), Some("1234"));
+        assert_eq!(int("####    ", Lax, "    3352    ").as_deref(), Some("3352"));
+        assert_eq!(int("-###;^###^", Strict, "-123").as_deref(), Some("-123"));
+    }
+
+    #[test]
+    fn grouping_in_strict_mode() {
+        use CheckPolicy::*;
+        assert_eq!(int("#,##0", Strict, "1,234,567").as_deref(), Some("1234567"));
+        assert_eq!(int("#,##0", Strict, "4,3,0"), None);
+        assert_eq!(int("#,##0", Lax, "4,3,0").as_deref(), Some("430"));
+    }
+}

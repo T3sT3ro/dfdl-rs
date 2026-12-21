@@ -6,6 +6,7 @@ pub mod element;
 pub mod length;
 pub mod markup;
 pub mod nil;
+pub mod number;
 pub mod occurs;
 pub mod sequence;
 pub mod statements;
