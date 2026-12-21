@@ -150,9 +150,14 @@ pub fn delimiters(ps: &PropSet, name: &str) -> Result<Option<Prop<DelimList>>, D
 fn lower_markup(ps: &PropSet) -> Result<Markup, Diagnostic> {
     let initiator = delimiters(ps, "initiator")?;
     let terminator = delimiters(ps, "terminator")?;
-    let output_new_line = dfdl_ir::literals::parse_literal(ps.str_or("outputNewLine", "%LF;"), EntityRules::DELIMITER)
-        .map(|l| l.unparse_text("\n"))
-        .map_err(|m| ps.sde(format!("Invalid outputNewLine: {m}")))?;
+    let output_new_line = match ps.get("outputNewLine") {
+        Some(v) => ps.prop(v, |s| {
+            dfdl_ir::literals::parse_literal(s, EntityRules::DELIMITER)
+                .map(|l| l.unparse_text("\n"))
+                .map_err(|m| format!("Invalid outputNewLine: {m}"))
+        })?,
+        None => Prop::Const("\n".to_string()),
+    };
     Ok(Markup {
         initiator,
         terminator,

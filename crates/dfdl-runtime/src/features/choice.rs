@@ -108,7 +108,7 @@ fn unparse_body(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Option
         st.delims.pop();
     }
     r?;
-    unparse_group_end(st, &c.common, tc.as_ref(), terminator.as_deref())
+    unparse_group_end(st, &c.common, tc.as_ref(), terminator.as_deref(), cur)
 }
 
 fn unparse_branch(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Option<NodeRef>) -> PResult<()> {

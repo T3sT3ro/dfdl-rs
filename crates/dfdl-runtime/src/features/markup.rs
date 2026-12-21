@@ -4,7 +4,7 @@ use crate::expr_ctx::{self, NodeRef};
 use crate::state::{DelimFrame, DelimKind, PResult, PState};
 use dfdl_core::props::{EscapeKind, GenerateEscape};
 use dfdl_io::{BitOrder, Charset, Decoded};
-use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal_list};
+use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal, parse_literal_list};
 use dfdl_ir::markup::DelimList;
 use dfdl_ir::text::EscapeScheme;
 use dfdl_ir::{Prop, TermCommon};
@@ -134,6 +134,19 @@ pub fn delims(st: &PState<'_>, p: &Prop<DelimList>, current: Option<NodeRef>, wh
         Prop::Expr(e) => {
             let v = expr_ctx::eval(st, e, current, what)?;
             parse_literal_list(&v.to_canonical_string(), EntityRules::DELIMITER).map_err(|m| st.sde(what, m))
+        }
+    }
+}
+
+/// The text that dfdl:outputNewLine writes for %NL; (unparsing).
+pub fn new_line(st: &PState<'_>, p: &Prop<String>, current: Option<NodeRef>, what: &str) -> PResult<String> {
+    match p {
+        Prop::Const(s) => Ok(s.clone()),
+        Prop::Expr(e) => {
+            let v = expr_ctx::eval(st, e, current, what)?;
+            parse_literal(&v.to_canonical_string(), EntityRules::DELIMITER)
+                .map(|l| l.unparse_text("\n"))
+                .map_err(|m| st.sde(what, format!("Invalid outputNewLine: {m}")))
         }
     }
 }

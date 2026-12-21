@@ -541,7 +541,7 @@ fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Opti
         st.delims.pop();
     }
     r?;
-    unparse_group_end(st, &s.common, tc.as_ref(), terminator.as_deref())
+    unparse_group_end(st, &s.common, tc.as_ref(), terminator.as_deref(), cur)
 }
 
 fn unparse_members(
@@ -560,7 +560,7 @@ fn unparse_members(
                 tc,
                 position: p.position,
                 policy: p.suppression,
-                new_line: s.common.markup.output_new_line.clone(),
+                new_line: markup::new_line(st, &s.common.markup.output_new_line, cur, what)?,
                 items: 0,
                 pending: 0,
             })
@@ -658,7 +658,8 @@ pub fn unparse_group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<Node
     if let Some(p) = &c.markup.initiator {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         let list = markup::delims(st, p, cur, what)?;
-        markup::write_delim(st, &tc, &list, &c.markup.output_new_line, what)?;
+        let nl = markup::new_line(st, &c.markup.output_new_line, cur, what)?;
+        markup::write_delim(st, &tc, &list, &nl, what)?;
     }
     Ok(tc)
 }
@@ -684,11 +685,13 @@ pub fn unparse_group_end(
     c: &TermCommon,
     tc: Option<&TextCtx>,
     terminator: Option<&[Literal]>,
+    cur: Option<NodeRef>,
 ) -> PResult<()> {
     let what = c.description.as_str();
     if let Some(list) = terminator {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
-        markup::write_delim(st, tc, list, &c.markup.output_new_line, what)?;
+        let nl = markup::new_line(st, &c.markup.output_new_line, cur, what)?;
+        markup::write_delim(st, tc, list, &nl, what)?;
     }
     st.write_fill(c.trailing_skip_bits, c.fill_byte);
     Ok(())
