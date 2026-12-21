@@ -145,10 +145,14 @@ pub fn delimiters(ps: &PropSet, name: &str) -> Result<Option<Prop<DelimList>>, D
         return Ok(None);
     }
     let p = ps.prop(v, |s| parse_literal_list(s, EntityRules::DELIMITER))?;
-    if let Prop::Const(list) = &p
-        && list.is_empty()
-    {
-        return Ok(None);
+    if let Prop::Const(list) = &p {
+        if list.is_empty() {
+            return Ok(None);
+        }
+        // Separators cannot be empty (spec 14.2).
+        if name == "separator" && list.iter().any(|l| l.is_es()) {
+            return Err(ps.sde("dfdl:separator contains disallowed %ES;"));
+        }
     }
     Ok(Some(p))
 }
