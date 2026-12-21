@@ -128,23 +128,24 @@ pub fn parse_literal(s: &str, rules: EntityRules) -> Result<Literal, String> {
             rest = r;
             continue;
         }
-        let end = after.find(';').ok_or_else(|| format!("Unterminated DFDL entity in '{s}'"))?;
+        let end = after.find(';').ok_or_else(|| format!("Invalid DFDL Entity (%{after}) found in \"{s}\""))?;
         let name = &after[..end];
         rest = &after[end + 1..];
+        let invalid = || format!("Invalid DFDL Entity (%{name};) found in \"{s}\"");
         let part = if let Some(hex) = name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")) {
-            let cp = u32::from_str_radix(hex, 16).map_err(|_| format!("Invalid hex entity '%{name};' in '{s}'"))?;
-            LiteralPart::Char(char::from_u32(cp).ok_or_else(|| format!("Invalid code point in '%{name};'"))?)
+            let cp = u32::from_str_radix(hex, 16).map_err(|_| invalid())?;
+            LiteralPart::Char(char::from_u32(cp).ok_or_else(invalid)?)
         } else if let Some(hex) = name.strip_prefix("#r") {
+            if hex.len() != 2 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err(invalid());
+            }
             if !rules.allow_bytes {
-                return Err(format!("Byte value entity '%{name};' is not allowed here"));
+                return Err(format!("DFDL Byte Entity (%{name};) is not allowed here"));
             }
-            if hex.len() != 2 {
-                return Err(format!("Byte value entity '%{name};' must have two hex digits"));
-            }
-            LiteralPart::Byte(u8::from_str_radix(hex, 16).map_err(|_| format!("Invalid byte entity '%{name};'"))?)
+            LiteralPart::Byte(u8::from_str_radix(hex, 16).map_err(|_| invalid())?)
         } else if let Some(dec) = name.strip_prefix('#') {
-            let cp: u32 = dec.parse().map_err(|_| format!("Invalid decimal entity '%{name};' in '{s}'"))?;
-            LiteralPart::Char(char::from_u32(cp).ok_or_else(|| format!("Invalid code point in '%{name};'"))?)
+            let cp: u32 = dec.parse().map_err(|_| invalid())?;
+            LiteralPart::Char(char::from_u32(cp).ok_or_else(invalid)?)
         } else {
             match name {
                 "NL" | "WSP" | "WSP*" | "WSP+" if !rules.allow_char_classes => {
@@ -163,7 +164,7 @@ pub fn parse_literal(s: &str, rules: EntityRules) -> Result<Literal, String> {
                     }
                     return Ok(Literal { parts: Vec::new() });
                 }
-                _ => LiteralPart::Char(named_entity(name).ok_or_else(|| format!("Unknown DFDL entity '%{name};'"))?),
+                _ => LiteralPart::Char(named_entity(name).ok_or_else(invalid)?),
             }
         };
         parts.push(part);
