@@ -584,10 +584,10 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
         match c {
             Term::Element(id) => {
                 let e = schema.element(*id);
+                let nodes = occurs::nodes_of(st, *id, cursor);
                 if e.input_value_calc.is_some() {
                     continue;
                 }
-                let nodes = occurs::nodes_of(st, *id, cursor);
                 for (i, n) in nodes.iter().enumerate() {
                     if let Some(sep) = sep.as_mut() {
                         sep.before(st, what)?;
