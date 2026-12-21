@@ -489,6 +489,8 @@ pub fn format(v: &Value, prim: PrimType, c: &TextCalendar) -> Result<String, Str
                 let n = *n;
                 match letter {
                     'G' => out.push_str(if cal.year > 0 { "AD" } else { "BC" }),
+                    // 'y' is the year of the era: year 0 is 1 BC.
+                    'y' if cal.year <= 0 => num(&mut out, 1 - cal.year, n),
                     'y' | 'u' | 'Y' if n == 2 => num(&mut out, cal.year.rem_euclid(100), 2),
                     'y' | 'u' | 'Y' => num(&mut out, cal.year, n),
                     'M' | 'L' if n >= 4 => out.push_str(MONTHS[cal.month as usize - 1]),
@@ -496,6 +498,9 @@ pub fn format(v: &Value, prim: PrimType, c: &TextCalendar) -> Result<String, Str
                     'M' | 'L' => num(&mut out, cal.month as i64, n),
                     'd' => num(&mut out, cal.day as i64, n),
                     'D' => num(&mut out, days - days_from_civil(cal.year, 1, 1) + 1, n),
+                    'F' => num(&mut out, (cal.day as i64 - 1) / 7 + 1, n),
+                    'W' => num(&mut out, week(c, days_from_civil(cal.year, cal.month as u32, 1), days), n),
+                    'w' => num(&mut out, week_of_year(c, cal.year, days), n),
                     'E' if n >= 4 => out.push_str(DAYS[weekday(days) as usize - 1]),
                     'E' => out.push_str(&DAYS[weekday(days) as usize - 1][..3]),
                     'e' => {
@@ -524,6 +529,29 @@ pub fn format(v: &Value, prim: PrimType, c: &TextCalendar) -> Result<String, Str
         }
     }
     Ok(out)
+}
+
+/// The first day of week 1 of a month or year that starts on day `start`: the first week
+/// with at least calendarDaysInFirstWeek days in it, as in ICU.
+fn week_one(c: &TextCalendar, start: i64) -> i64 {
+    let first = (weekday(start) - c.first_day_of_week as i64).rem_euclid(7);
+    if 7 - first < c.days_in_first_week as i64 { start - first + 7 } else { start - first }
+}
+
+/// The week of a month or year that starts on day `start` (pattern letter 'W'); 0 before
+/// week 1.
+fn week(c: &TextCalendar, start: i64, days: i64) -> i64 {
+    (days - week_one(c, start)).div_euclid(7) + 1
+}
+
+/// The week of the year (pattern letter 'w'). Days before week 1 belong to the last week
+/// of the year before, and days from week 1 of the next year to that week.
+fn week_of_year(c: &TextCalendar, year: i64, days: i64) -> i64 {
+    if days >= week_one(c, days_from_civil(year + 1, 1, 1)) {
+        return 1;
+    }
+    let w = week(c, days_from_civil(year, 1, 1), days);
+    if w >= 1 { w } else { week(c, days_from_civil(year - 1, 1, 1), days) }
 }
 
 /// The text of a time zone field.
