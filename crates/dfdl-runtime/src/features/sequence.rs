@@ -1,13 +1,14 @@
 //! Sequences and separators (spec 14).
 
 use crate::expr_ctx::NodeRef;
+use crate::features::element::parse_element;
 use crate::features::markup::{self, TextCtx, text_ctx};
 use crate::features::{occurs, parse_term, statements};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
 use dfdl_ir::length::Length;
 use dfdl_ir::literals::Literal;
-use dfdl_ir::{Schema, Sequence, Term, TermCommon};
+use dfdl_ir::{ElementId, Schema, Sequence, Term, TermCommon};
 
 /// The separator of the sequence that is being parsed.
 pub struct SepState {
@@ -264,6 +265,79 @@ pub fn has_rep(schema: &Schema, t: &Term) -> bool {
     }
 }
 
+/// An unordered sequence (spec 14.3). Its members are parsed like a repeating choice, and
+/// then the new children are sorted into schema order.
+fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PResult<()> {
+    let what = s.common.description.as_str();
+    let members: Vec<ElementId> = s
+        .children
+        .iter()
+        .filter_map(|c| match c {
+            Term::Element(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let parent = st.parent.ok_or_else(|| st.sde(what, "An unordered sequence must be inside an element"))?;
+    let first = st.infoset.node(parent).children.len();
+    let mut counts = vec![0u64; members.len()];
+    let item = Item { can_be_empty: false, array: true, empty_is_absent: false, single_optional: None };
+    loop {
+        let before = st.pos;
+        let mut chosen = None;
+        let outcome = optional_item(st, sep, &item, |st| {
+            let mut failures = Vec::new();
+            for (i, id) in members.iter().enumerate() {
+                let m = st.mark();
+                st.pous.push(Pou::default());
+                st.occurs_index.push(counts[i] + 1);
+                let r = parse_element(st, *id, s.initiated_content);
+                st.occurs_index.pop();
+                let pou = st.pous.pop().expect("pushed above");
+                match r {
+                    Ok(_) => {
+                        chosen = Some(i);
+                        return Ok(());
+                    }
+                    Err(PErr::Parse(d)) if !pou.resolved => {
+                        st.reset(&m);
+                        failures.push(d.message);
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            Err(st.pe_for(what, format!("No member of the unordered sequence matched: {}", failures.join("; "))))
+        })?;
+        match (outcome, chosen) {
+            (Optional::Present, Some(i)) => counts[i] += 1,
+            _ => break,
+        }
+        if st.pos == before {
+            break;
+        }
+    }
+    let position = |decl: u32| members.iter().position(|m| m.0 == decl).unwrap_or(members.len());
+    let mut children = st.infoset.node(parent).children[first..].to_vec();
+    children.sort_by_key(|c| position(st.infoset.node(*c).decl));
+    st.infoset.node_mut(parent).children.truncate(first);
+    st.infoset.node_mut(parent).children.extend(children);
+    for (id, n) in members.iter().zip(&counts) {
+        let e = st.schema.element(*id);
+        if e.occurs.min != 1 || e.occurs.max != Some(1) {
+            continue;
+        }
+        let name = e.common.description.strip_prefix("element ").unwrap_or(&e.common.description);
+        if *n == 0 {
+            return Err(st.pe_for(what, format!("Scalar Element Error: Required element {name} was not found")));
+        }
+        if *n > 1 {
+            return Err(
+                st.pe_for(what, format!("Scalar Element Error: Multiple instances detected for scalar element {name}"))
+            );
+        }
+    }
+    Ok(())
+}
+
 /// True if a model group can be absent from the data: its initiator and terminator are not
 /// known to occupy bits, and all of its content is optional. In a sequence whose separators
 /// can be suppressed, such a group is optional like an element with minOccurs 0.
@@ -387,7 +461,7 @@ fn body(st: &mut PState<'_>, s: &Sequence, tc: Option<&TextCtx>, cur: Option<Nod
 
 fn children(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PResult<()> {
     if s.kind == SequenceKind::Unordered {
-        return Err(st.sde(&s.common.description, "Unordered sequences are not supported yet"));
+        return unordered(st, s, sep);
     }
     let schema = st.schema;
     for c in &s.children {
