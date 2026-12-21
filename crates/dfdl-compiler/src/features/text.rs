@@ -43,7 +43,12 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
     }
     let truncate = prim == PrimType::String && ps.yes_no("truncateSpecifiedLengthString", false)?;
     let number = if prim.is_numeric() { Some(lower_number(ps, prim)?) } else { None };
-    let boolean = if prim == PrimType::Boolean { Some(lower_boolean(ps)?) } else { None };
+    let boolean = if prim == PrimType::Boolean {
+        let fixed = matches!(ps.get("lengthKind").map(|v| v.value.trim()), Some("explicit" | "implicit"));
+        Some(lower_boolean(ps, fixed && (pad_kind == TextPadKind::None || trim_kind == TextTrimKind::None))?)
+    } else {
+        None
+    };
     let calendar = if prim.is_calendar() { Some(lower_calendar(ps, prim, None)?) } else { None };
     let escape_scheme = lower_escape_scheme(l, ps)?;
     Ok(TextRep { padding, truncate, escape_scheme, number, boolean, calendar })
@@ -134,13 +139,26 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
     Ok(n)
 }
 
-fn lower_boolean(ps: &PropSet) -> Result<TextBoolean, Diagnostic> {
+/// Boolean properties. With `same_length`, all representations must have the same length
+/// (spec 13.11).
+fn lower_boolean(ps: &PropSet, same_length: bool) -> Result<TextBoolean, Diagnostic> {
     let reps = |name: &str| ps.prop(ps.req(name)?, |v| text::boolean_reps(name, v));
-    Ok(TextBoolean {
+    let b = TextBoolean {
         true_reps: reps("textBooleanTrueRep")?,
         false_reps: reps("textBooleanFalseRep")?,
         ignore_case: ps.yes_no("ignoreCase", false)?,
-    })
+    };
+    if same_length && let (Prop::Const(t), Prop::Const(f)) = (&b.true_reps, &b.false_reps) {
+        let mut lens = t.iter().chain(f).map(|r| r.chars().count());
+        let first = lens.next();
+        if lens.any(|n| Some(n) != first) {
+            return Err(ps.sde(
+                "dfdl:textBooleanTrueRep and dfdl:textBooleanFalseRep must have the same length when \
+                 dfdl:lengthKind is 'explicit' or 'implicit' and dfdl:textPadKind or dfdl:textTrimKind is 'none'",
+            ));
+        }
+    }
+    Ok(b)
 }
 
 /// Calendar properties. `packed` is the binaryCalendarRep of packed and BCD calendars,
