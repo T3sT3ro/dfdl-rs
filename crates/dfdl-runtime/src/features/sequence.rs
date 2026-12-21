@@ -589,11 +589,22 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
                     continue;
                 }
                 for (i, n) in nodes.iter().enumerate() {
-                    if let Some(sep) = sep.as_mut() {
-                        sep.before(st, what)?;
-                    }
+                    let Some(sep) = sep.as_mut() else {
+                        occurs::unparse_occurrence(st, *id, *n, i)?;
+                        continue;
+                    };
+                    let (pos, items, pending) = (st.pos, sep.items, sep.pending);
+                    sep.before(st, what)?;
+                    let content = st.pos;
                     occurs::unparse_occurrence(st, *id, *n, i)?;
-                    if let Some(sep) = sep.as_mut() {
+                    // An optional occurrence with no data is suppressed like an absent one
+                    // (spec 14.2.3).
+                    let optional = e.is_array_or_optional() && i as u64 >= e.occurs.min;
+                    if optional && st.pos == content && sep.policy != SeparatorSuppressionPolicy::Never {
+                        st.truncate_output(pos);
+                        sep.items = items;
+                        sep.pending = pending + (sep.policy != SeparatorSuppressionPolicy::AnyEmpty) as u64;
+                    } else {
                         sep.after(st, what)?;
                     }
                 }
