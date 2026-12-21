@@ -478,6 +478,21 @@ fn write_text_value(
     let padding = s.text.as_ref().map(|t| t.padding.clone()).unwrap_or_default();
     let truncate = s.prim == PrimType::String && s.text.as_ref().is_some_and(|t| t.truncate);
     let left = padding.justification != Some(dfdl_core::props::Justification::Right);
+    // Centered text is not truncated (spec 13.4).
+    let center = padding.justification == Some(dfdl_core::props::Justification::Center);
+    let too_long = |st: &PState<'_>, have: u64, room: u64, units: &str| {
+        if truncate && center {
+            st.ue_for(
+                what,
+                format!(
+                    "The data is {have} {units} long, which is more than the specified length of {room} {units}. \
+                     truncateSpecifiedLengthString 'yes' does not truncate when textStringJustification is 'center'."
+                ),
+            )
+        } else {
+            too_long(st, what, have, room, units)
+        }
+    };
     let chars: Vec<char> = text.chars().collect();
     let encoded = |cs: &[char]| -> u64 { cs.iter().map(|c| tc.charset.encoded_bits(*c).unwrap_or(8) as u64).sum() };
     match region {
@@ -491,8 +506,8 @@ fn write_text_value(
         Some(Region::Chars(n)) => {
             let mut cs = chars;
             if cs.len() as u64 > n {
-                if !truncate {
-                    return Err(too_long(st, what, cs.len() as u64, n, "characters"));
+                if !truncate || center {
+                    return Err(too_long(st, cs.len() as u64, n, "characters"));
                 }
                 cs = if left { cs[..n as usize].to_vec() } else { cs[cs.len() - n as usize..].to_vec() };
             }
@@ -503,8 +518,8 @@ fn write_text_value(
         Some(Region::Bits(n)) => {
             let mut cs = chars;
             if encoded(&cs) > n {
-                if !truncate {
-                    return Err(too_long(st, what, encoded(&cs), n, "bits"));
+                if !truncate || center {
+                    return Err(too_long(st, encoded(&cs), n, "bits"));
                 }
                 while encoded(&cs) > n {
                     if left {
