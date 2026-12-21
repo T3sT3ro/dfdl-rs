@@ -111,7 +111,8 @@ impl Context for ExprCtx<'_, '_> {
     fn value_length(&self, n: NodeRef, units: LengthUnits) -> Result<u64, ExprError> {
         let id = self.real(n)?;
         let node = self.st.infoset.node(id);
-        let (s, e) = node.content_range.ok_or_else(|| self.not_yet("The value length is not known yet".into()))?;
+        let range = node.value_range.or(node.content_range);
+        let (s, e) = range.ok_or_else(|| self.not_yet("The value length is not known yet".into()))?;
         length_in(units, e - s, node.value.as_ref())
     }
 
