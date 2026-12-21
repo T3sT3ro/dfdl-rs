@@ -69,7 +69,22 @@ fn pick_root(set: &schema_set::SchemaSet, opts: &CompileOptions) -> Result<QName
                 .collect();
             match found.as_slice() {
                 [q] => Ok((*q).clone()),
-                [] => Err(Diagnostic::sde(format!("No global element named '{local}' was found to use as the root"))),
+                [] => {
+                    let same_name: Vec<String> =
+                        set.element_order.iter().filter(|q| &q.local == local).map(|q| q.expanded()).collect();
+                    let mut msg = format!("No global element named '{local}' was found to use as the root");
+                    if let Some(n) = ns
+                        && !same_name.is_empty()
+                    {
+                        let in_ns =
+                            if n.is_empty() { "in no namespace".to_string() } else { format!("in namespace '{n}'") };
+                        msg = format!(
+                            "No global element named '{local}' {in_ns} was found to use as the root; the schema has {}",
+                            same_name.join(", ")
+                        );
+                    }
+                    Err(Diagnostic::sde(msg))
+                }
                 [first, ..] => {
                     // Prefer the main document's namespace when the name is ambiguous.
                     let main_ns = &set.docs[0].tns;
