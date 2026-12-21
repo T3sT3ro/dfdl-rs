@@ -495,9 +495,9 @@ impl Value {
             PrimType::Double => {
                 Value::Double(parse_xsd_double(t).ok_or_else(|| format!("'{s}' is not a valid xs:double"))?)
             }
-            PrimType::HexBinary => {
-                Value::HexBinary(parse_hex(t).ok_or_else(|| format!("'{s}' is not a valid xs:hexBinary"))?)
-            }
+            PrimType::HexBinary => Value::HexBinary(
+                parse_hex(t).ok_or_else(|| format!("'{s}' is not a valid xs:hexBinary: {}", hex_problem(t)))?,
+            ),
             PrimType::Date | PrimType::Time | PrimType::DateTime => {
                 let fail = |m: String| format!("Failed to parse {ty} from string: {s} ({m})");
                 match ty {
@@ -734,6 +734,15 @@ pub fn parse_hex(t: &str) -> Option<Vec<u8>> {
         return None;
     }
     (0..t.len()).step_by(2).map(|i| u8::from_str_radix(&t[i..i + 2], 16).ok()).collect()
+}
+
+/// Why text that `parse_hex` rejects is not hexadecimal.
+fn hex_problem(t: &str) -> &'static str {
+    if t.chars().filter(|c| !c.is_whitespace()).count() % 2 != 0 {
+        "it must have an even number of characters"
+    } else {
+        "each hex character must be 0-9, a-f or A-F"
+    }
 }
 
 impl fmt::Display for Value {
