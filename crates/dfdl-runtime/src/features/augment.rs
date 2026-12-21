@@ -14,7 +14,11 @@ pub fn build(st: &mut PState<'_>, root: ElementId, input: &InputElement) -> PRes
     if !matches(st.schema, root, input) {
         return Err(st.ue_for(
             &e.common.description,
-            format!("Expected element start event for {}, but received element start event for {}", e.name, input.name),
+            format!(
+                "Expected element start event for {}, but received element start event for {}",
+                e.name.expanded(),
+                input.name.expanded()
+            ),
         ));
     }
     element(st, None, root, Some(input))
@@ -67,9 +71,14 @@ fn element(
             let mut i = 0;
             term(st, t, node, kids, &mut i)?;
             if let Some(k) = kids.get(i) {
-                return Err(
-                    st.ue_for(what, format!("Unexpected element {} in the content of element {}", k.name, e.name))
-                );
+                return Err(st.ue_for(
+                    what,
+                    format!(
+                        "Expected element end event for {}, but received element start event for {}",
+                        e.name.expanded(),
+                        k.name.expanded()
+                    ),
+                ));
             }
         }
     }
@@ -81,6 +90,15 @@ fn lexical(prim: PrimType, text: &str) -> Result<Value, String> {
     match prim {
         PrimType::String => Ok(Value::String(text.to_string())),
         _ => Value::parse_lexical(prim, text.trim()),
+    }
+}
+
+/// Describes the input event at `i`, for messages: the start of the next element or the
+/// end of the parent element.
+fn next_event(st: &PState<'_>, parent: NodeId, kids: &[InputElement], i: usize) -> String {
+    match kids.get(i) {
+        Some(k) => format!("element start event for {}", k.name.expanded()),
+        None => format!("element end event for {}", st.infoset.node(parent).name.expanded()),
     }
 }
 
@@ -122,16 +140,33 @@ fn occurrences(
             *i += 1;
             n += 1;
         }
+        if max.is_some_and(|m| m > 1 && n == m) && kids.get(*i).is_some_and(|k| matches(schema, id, k)) {
+            return Err(st.ue_for(
+                &e.common.description,
+                format!(
+                    "Expected array end event for {}, but received {}",
+                    e.name.expanded(),
+                    next_event(st, parent, kids, *i)
+                ),
+            ));
+        }
     }
     // Required occurrences that the input does not have: apply defaults (spec 9.7).
     while n < e.occurs.min {
         let m = st.infoset.mark(Some(parent));
         match element(st, Some(parent), id, None) {
             Ok(_) => n += 1,
-            Err(PErr::Parse(d)) => {
+            Err(PErr::Parse(_)) => {
                 st.infoset.reset(m);
                 if matches!(e.occurs.kind, OccursCountKind::Implicit | OccursCountKind::Fixed) {
-                    return Err(PErr::Parse(d));
+                    return Err(st.ue_for(
+                        &e.common.description,
+                        format!(
+                            "Expected element start event for {}, but received {}",
+                            e.name.expanded(),
+                            next_event(st, parent, kids, *i)
+                        ),
+                    ));
                 }
                 break;
             }
