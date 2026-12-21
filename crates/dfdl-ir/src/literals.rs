@@ -88,6 +88,8 @@ impl EntityRules {
     pub const DELIMITER: EntityRules = EntityRules { allow_char_classes: true, allow_es: true, allow_bytes: true };
     /// Rules for plain text values such as pad characters.
     pub const PLAIN: EntityRules = EntityRules { allow_char_classes: false, allow_es: false, allow_bytes: true };
+    /// Rules for the strings of an escape scheme (spec 13.2.1): only characters.
+    pub const ESCAPE: EntityRules = EntityRules { allow_char_classes: false, allow_es: false, allow_bytes: false };
 }
 
 /// Maps a DFDL entity mnemonic to its character (spec Table 4).
@@ -188,7 +190,13 @@ pub fn parse_literal_list(s: &str, rules: EntityRules) -> Result<Vec<Literal>, S
 /// Decodes a DFDL string literal into plain text, as for dfdl:textStringPadCharacter or
 /// dfdl:decodeDFDLEntities. Character classes are not allowed.
 pub fn decode_text(s: &str) -> Result<String, String> {
-    let lit = parse_literal(s, EntityRules::PLAIN)?;
+    decode_text_with(s, EntityRules::PLAIN)
+}
+
+/// Decodes a DFDL string literal into plain text with the given rules, which must not allow
+/// character classes.
+pub fn decode_text_with(s: &str, rules: EntityRules) -> Result<String, String> {
+    let lit = parse_literal(s, rules)?;
     Ok(lit
         .parts
         .iter()
