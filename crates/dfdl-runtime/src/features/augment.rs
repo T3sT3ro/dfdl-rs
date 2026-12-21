@@ -109,9 +109,15 @@ fn occurrences(
         }
         return Ok(());
     }
+    // maxOccurs limits only implicit and fixed arrays; for other kinds it is used only for
+    // validation (spec 16.1).
+    let max = match e.occurs.kind {
+        OccursCountKind::Implicit | OccursCountKind::Fixed => e.occurs.max,
+        _ => None,
+    };
     let mut n = 0u64;
     if !e.hidden {
-        while kids.get(*i).is_some_and(|k| matches(schema, id, k)) && e.occurs.max.is_none_or(|m| n < m) {
+        while kids.get(*i).is_some_and(|k| matches(schema, id, k)) && max.is_none_or(|m| n < m) {
             element(st, Some(parent), id, Some(&kids[*i]))?;
             *i += 1;
             n += 1;
