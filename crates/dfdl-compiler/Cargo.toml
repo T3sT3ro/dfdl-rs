@@ -1,0 +1,16 @@
+[package]
+name = "dfdl-compiler"
+description = "DFDL schema compiler: XSD with DFDL annotations to the schema IR"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dfdl-core.workspace = true
+dfdl-expr.workspace = true
+dfdl-ir.workspace = true
+dfdl-io.workspace = true
+regex.workspace = true
+
+[lints]
+workspace = true

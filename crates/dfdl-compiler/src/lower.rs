@@ -1,0 +1,526 @@
+//! Turns XSD components into IR terms: elements, types and model groups.
+//!
+//! The DFDL properties of each component are handled by the feature modules in
+//! [`crate::features`].
+
+use crate::CompileOptions;
+use crate::annotations;
+use crate::features::{self, common, group, length, nil, occurs, simple, statements};
+use crate::props::{ChainLink, PropSet};
+use crate::schema_set::{DocId, Global, SchemaSet};
+use dfdl_core::qname::ns;
+use dfdl_core::xml::XmlElement;
+use dfdl_core::{Diagnostic, PrimType, QName};
+use dfdl_ir::{Content, Element, ElementId, Facets, Schema, Term};
+use std::sync::Arc;
+
+pub struct Lowerer {
+    pub set: SchemaSet,
+    pub opts: CompileOptions,
+    pub elements: Vec<Option<Element>>,
+    pub warnings: Vec<Diagnostic>,
+    /// Names of the variables in the order of `Schema::variables`.
+    pub variable_ids: Vec<QName>,
+    /// Global components that are being lowered, to detect recursion.
+    stack: Vec<String>,
+}
+
+/// One use of an element declaration.
+pub struct ElemUse {
+    pub decl: Arc<XmlElement>,
+    pub decl_doc: DocId,
+    pub global: bool,
+    /// The `xs:element ref=".."` that refers to a global declaration.
+    pub reference: Option<(Arc<XmlElement>, DocId)>,
+}
+
+/// The type of an element, after following references.
+#[allow(clippy::large_enum_variant)]
+pub enum TypeInfo {
+    Simple {
+        prim: PrimType,
+        /// The simple type definitions from the outermost (closest to the element) to the
+        /// built-in base, with the document of each.
+        chain: Vec<(Arc<XmlElement>, DocId)>,
+        facets: Facets,
+    },
+    Complex {
+        def: Arc<XmlElement>,
+        doc: DocId,
+    },
+}
+
+/// Context passed down while lowering.
+#[derive(Clone, Copy)]
+pub struct Ctx {
+    pub hidden: bool,
+}
+
+impl Lowerer {
+    pub fn new(set: SchemaSet, opts: CompileOptions) -> Self {
+        Lowerer { set, opts, elements: Vec::new(), warnings: Vec::new(), variable_ids: Vec::new(), stack: Vec::new() }
+    }
+
+    pub fn finish(self, roots: Vec<ElementId>, variables: Vec<dfdl_ir::VariableDef>) -> (Schema, Vec<Diagnostic>) {
+        let elements = self.elements.into_iter().map(|e| e.expect("every reserved element is filled")).collect();
+        (Schema { elements, roots, variables }, self.warnings)
+    }
+
+    pub fn qname_at(&self, doc: DocId, e: &XmlElement, lexical: &str) -> Result<QName, Diagnostic> {
+        self.set.resolve_qname(doc, &e.scope, lexical).map_err(|m| Diagnostic::sde(m).with_loc(Some(e.loc.clone())))
+    }
+
+    pub fn lower_root(&mut self, name: &QName) -> Result<ElementId, Diagnostic> {
+        let g = self
+            .set
+            .elements
+            .get(name)
+            .cloned()
+            .ok_or_else(|| Diagnostic::sde(format!("No global element named {name}")))?;
+        self.lower_element(
+            ElemUse { decl: g.xml, decl_doc: g.doc, global: true, reference: None },
+            Ctx { hidden: false },
+        )
+    }
+
+    fn enter(&mut self, key: String, e: &XmlElement) -> Result<(), Diagnostic> {
+        if self.stack.contains(&key) {
+            return Err(Diagnostic::sde(format!("Recursive definition through {key}; DFDL does not allow recursion"))
+                .with_loc(Some(e.loc.clone())));
+        }
+        self.stack.push(key);
+        Ok(())
+    }
+
+    fn leave(&mut self) {
+        self.stack.pop();
+    }
+
+    /// The element name, with the target namespace if the declaration is qualified.
+    fn element_name(&self, u: &ElemUse) -> Result<QName, Diagnostic> {
+        let local = u.decl.attr("name").ok_or_else(|| {
+            Diagnostic::sde("An element declaration needs a name or a ref").with_loc(Some(u.decl.loc.clone()))
+        })?;
+        let doc = &self.set.docs[u.decl_doc];
+        let qualified = u.global
+            || match u.decl.attr("form") {
+                Some("qualified") => true,
+                Some("unqualified") => false,
+                _ => doc.element_form_qualified,
+            };
+        Ok(QName::new(if qualified { doc.tns.clone() } else { String::new() }, local.trim()))
+    }
+
+    pub fn display_name(&self, q: &QName) -> String {
+        if q.ns.is_empty() {
+            return q.local.clone();
+        }
+        let p = self.set.docs.first().and_then(|d| d.xml.root.scope.prefix_for(&q.ns).map(str::to_string));
+        match p {
+            Some(p) => format!("{p}:{}", q.local),
+            None => q.local.clone(),
+        }
+    }
+
+    pub fn lower_element(&mut self, u: ElemUse, ctx: Ctx) -> Result<ElementId, Diagnostic> {
+        let name = self.element_name(&u)?;
+        let what = format!("element {}", self.display_name(&name));
+        let loc = u.reference.as_ref().map(|r| r.0.loc.clone()).unwrap_or(u.decl.loc.clone());
+        let in_ctx = |d: Diagnostic| d.with_component(what.clone()).with_loc(Some(loc.clone()));
+
+        if u.decl.first(ns::XSD, "complexType").is_some() && u.decl.attr("type").is_some() {
+            return Err(in_ctx(Diagnostic::sde("An element cannot have both a type attribute and an anonymous type")));
+        }
+        let ty = self.element_type(&u).map_err(in_ctx)?;
+        let global_key = format!("element {name}");
+        if u.global {
+            self.enter(global_key, &u.decl)?;
+        }
+
+        // Property chain, innermost first: simple types (base first), declaration, reference.
+        let mut chain = Vec::new();
+        if let TypeInfo::Simple { chain: types, .. } = &ty {
+            for (t, d) in types.iter().rev() {
+                let what = match t.attr("name") {
+                    Some(n) => format!("simpleType {n}"),
+                    None => "anonymous simpleType".to_string(),
+                };
+                chain.push(ChainLink { doc: *d, props: annotations::component_props(t, "simpleType", *d)?, what });
+            }
+        }
+        chain.push(ChainLink {
+            doc: u.decl_doc,
+            props: annotations::component_props(&u.decl, "element", u.decl_doc)?,
+            what: what.clone(),
+        });
+        if let Some((r, d)) = &u.reference {
+            chain.push(ChainLink {
+                doc: *d,
+                props: annotations::component_props(r, "element", *d)?,
+                what: format!("{what} (reference)"),
+            });
+        }
+        let ps =
+            PropSet::combine(&mut self.set, chain, what.clone(), loc.clone(), self.opts.unqualified_path_step_policy)?;
+
+        let id = ElementId(self.elements.len() as u32);
+        self.elements.push(None);
+
+        // Statements from the simple types, the declaration and the reference.
+        let mut stmt_sources: Vec<(Arc<XmlElement>, DocId)> = Vec::new();
+        if let TypeInfo::Simple { chain, .. } = &ty {
+            stmt_sources.extend(chain.iter().rev().cloned());
+        }
+        stmt_sources.push((u.decl.clone(), u.decl_doc));
+        if let Some(r) = &u.reference {
+            stmt_sources.push(r.clone());
+        }
+        let stmts = statements::lower(self, &ps, &stmt_sources)?;
+
+        let ivc = match ps.get("inputValueCalc") {
+            Some(v) => Some(ps.expr(v)?),
+            None => None,
+        };
+        let ovc = match ps.get("outputValueCalc") {
+            Some(v) => Some(ps.expr(v)?),
+            None => None,
+        };
+        if ivc.is_some() && ovc.is_some() {
+            return Err(ps.sde("dfdl:inputValueCalc and dfdl:outputValueCalc cannot both be specified"));
+        }
+
+        let occurs = occurs::lower(self, &ps, u.reference.as_ref().map(|r| &*r.0).unwrap_or(&u.decl), u.global)?;
+        if ivc.is_some() && occurs.max != Some(1) {
+            return Err(ps.sde("dfdl:inputValueCalc is not allowed on an optional or array element"));
+        }
+        let nillable = u.decl.attr("nillable").map(str::trim) == Some("true");
+        let default = u.decl.attr("default").map(str::to_string);
+        let fixed = u.decl.attr("fixed").map(str::to_string);
+        if default.is_some() && fixed.is_some() {
+            return Err(ps.sde("An element cannot have both a default and a fixed value"));
+        }
+
+        let has_rep = ivc.is_none();
+        let (content, simple_info) = match ty {
+            TypeInfo::Simple { prim, facets, .. } => {
+                let st = simple::lower(self, &ps, prim, facets, has_rep)?;
+                (None, Some(st))
+            }
+            TypeInfo::Complex { def, doc } => {
+                if ivc.is_some() {
+                    return Err(ps.sde("dfdl:inputValueCalc is only allowed on simple elements"));
+                }
+                if nillable {
+                    features::nil::check_complex_nillable(&ps)?;
+                }
+                let key = def.attr("name").map(|n| format!("complexType {n}"));
+                if let Some(k) = &key {
+                    self.enter(k.clone(), &def)?;
+                }
+                let term = self.lower_complex_type(&def, doc, ctx)?;
+                if key.is_some() {
+                    self.leave();
+                }
+                (Some(term), None)
+            }
+        };
+        let is_simple = simple_info.is_some();
+        let common = common::lower(self, &ps, what.clone(), stmts, has_rep, simple_info.as_ref())?;
+        let length = length::lower(self, &ps, simple_info.as_ref(), has_rep, &common)?;
+        let nil = if nillable && has_rep { Some(nil::lower(self, &ps, simple_info.as_ref())?) } else { None };
+        let empty_value_delimiter_policy =
+            if has_rep && (common.markup.initiator.is_some() || common.markup.terminator.is_some()) {
+                ps.enum_or(
+                    "emptyValueDelimiterPolicy",
+                    dfdl_core::props::DelimiterPolicy::parse,
+                    dfdl_core::props::DelimiterPolicy::Both,
+                )?
+            } else {
+                dfdl_core::props::DelimiterPolicy::Both
+            };
+        let empty_is_absent = ps.enum_or(
+            "emptyElementParsePolicy",
+            dfdl_core::props::EmptyElementParsePolicy::parse,
+            dfdl_core::props::EmptyElementParsePolicy::TreatAsEmpty,
+        )? == dfdl_core::props::EmptyElementParsePolicy::TreatAsAbsent;
+
+        let content = match (content, simple_info) {
+            (Some(t), _) => Content::Complex(t),
+            (None, Some(s)) => Content::Simple(s),
+            _ => unreachable!(),
+        };
+        if let Some(d) = &default
+            && let Content::Simple(s) = &content
+        {
+            dfdl_core::Value::parse_lexical(s.prim, d).map_err(|m| ps.sde(format!("Invalid default value: {m}")))?;
+        }
+        let _ = is_simple;
+        self.elements[id.0 as usize] = Some(Element {
+            id,
+            name,
+            common,
+            occurs,
+            nillable,
+            nil,
+            length,
+            content,
+            default,
+            fixed,
+            input_value_calc: ivc,
+            output_value_calc: ovc,
+            empty_value_delimiter_policy,
+            empty_is_absent,
+            hidden: ctx.hidden,
+        });
+        if u.global {
+            self.leave();
+        }
+        Ok(id)
+    }
+
+    /// Resolves the type of an element use.
+    fn element_type(&mut self, u: &ElemUse) -> Result<TypeInfo, Diagnostic> {
+        if let Some(t) = u.decl.attr("type") {
+            let q = self.qname_at(u.decl_doc, &u.decl, t)?;
+            return self.named_type(&q, &u.decl);
+        }
+        if let Some(st) = u.decl.first(ns::XSD, "simpleType") {
+            return self.simple_type_chain(Arc::new(st.clone()), u.decl_doc);
+        }
+        if let Some(ct) = u.decl.first(ns::XSD, "complexType") {
+            return Ok(TypeInfo::Complex { def: Arc::new(ct.clone()), doc: u.decl_doc });
+        }
+        Err(Diagnostic::sde("The element has no type; DFDL requires a simple or complex type")
+            .with_loc(Some(u.decl.loc.clone())))
+    }
+
+    fn named_type(&mut self, q: &QName, at: &XmlElement) -> Result<TypeInfo, Diagnostic> {
+        if q.ns == ns::XSD {
+            let prim = PrimType::from_xsd_name(&q.local).ok_or_else(|| {
+                Diagnostic::sde(format!("Type xs:{} is not supported by DFDL", q.local)).with_loc(Some(at.loc.clone()))
+            })?;
+            return Ok(TypeInfo::Simple { prim, chain: Vec::new(), facets: Facets::default() });
+        }
+        if let Some(g) = self.set.simple_types.get(q).cloned() {
+            return self.simple_type_chain(g.xml, g.doc);
+        }
+        if let Some(g) = self.set.complex_types.get(q).cloned() {
+            return Ok(TypeInfo::Complex { def: g.xml, doc: g.doc });
+        }
+        Err(Diagnostic::sde(format!("Type {q} was not found")).with_loc(Some(at.loc.clone())))
+    }
+
+    /// Follows xs:restriction bases down to a built-in type, collecting facets.
+    pub fn simple_type_chain(&mut self, st: Arc<XmlElement>, doc: DocId) -> Result<TypeInfo, Diagnostic> {
+        let mut chain = Vec::new();
+        let mut cur = (st, doc);
+        let mut facet_levels = Vec::new();
+        let prim = loop {
+            if chain.len() > 64 {
+                return Err(
+                    Diagnostic::sde("Simple type derivation is too deep or circular").with_loc(Some(cur.0.loc.clone()))
+                );
+            }
+            chain.push(cur.clone());
+            let (t, d) = cur.clone();
+            if t.first(ns::XSD, "union").is_some() {
+                return Err(
+                    Diagnostic::sde("xs:union simple types are not supported yet").with_loc(Some(t.loc.clone()))
+                );
+            }
+            if t.first(ns::XSD, "list").is_some() {
+                return Err(Diagnostic::sde("xs:list is not allowed in DFDL schemas").with_loc(Some(t.loc.clone())));
+            }
+            let r = t
+                .first(ns::XSD, "restriction")
+                .ok_or_else(|| Diagnostic::sde("A simple type must be a restriction").with_loc(Some(t.loc.clone())))?;
+            facet_levels.push(r.clone());
+            if let Some(base) = r.attr("base") {
+                let q = self.qname_at(d, r, base)?;
+                if q.ns == ns::XSD {
+                    break PrimType::from_xsd_name(&q.local).ok_or_else(|| {
+                        Diagnostic::sde(format!("Type xs:{} is not supported by DFDL", q.local))
+                            .with_loc(Some(r.loc.clone()))
+                    })?;
+                }
+                let g: Global = self.set.simple_types.get(&q).cloned().ok_or_else(|| {
+                    Diagnostic::sde(format!("Simple type {q} was not found")).with_loc(Some(r.loc.clone()))
+                })?;
+                cur = (g.xml, g.doc);
+            } else if let Some(inner) = r.first(ns::XSD, "simpleType") {
+                cur = (Arc::new(inner.clone()), d);
+            } else {
+                return Err(Diagnostic::sde("xs:restriction needs a base").with_loc(Some(r.loc.clone())));
+            }
+        };
+        let facets = simple::collect_facets(&facet_levels, prim)?;
+        Ok(TypeInfo::Simple { prim, chain, facets })
+    }
+
+    fn lower_complex_type(&mut self, ct: &XmlElement, doc: DocId, ctx: Ctx) -> Result<Term, Diagnostic> {
+        if ct.attr("mixed") == Some("true") {
+            return Err(Diagnostic::sde("Mixed content is not allowed in DFDL schemas").with_loc(Some(ct.loc.clone())));
+        }
+        let mut groups = Vec::new();
+        for c in ct.elements() {
+            match (c.name.ns.as_str(), c.name.local.as_str()) {
+                (ns::XSD, "sequence" | "choice" | "group") => groups.push(c),
+                (ns::XSD, "annotation") => {}
+                (ns::XSD, "attribute" | "attributeGroup" | "anyAttribute") => {
+                    return Err(
+                        Diagnostic::sde("Attributes are not allowed in DFDL schemas").with_loc(Some(c.loc.clone()))
+                    );
+                }
+                (ns::XSD, other) => {
+                    return Err(Diagnostic::sde(format!("xs:{other} is not supported in a DFDL complex type"))
+                        .with_loc(Some(c.loc.clone())));
+                }
+                _ => {}
+            }
+        }
+        match groups.as_slice() {
+            [g] => Ok(self.lower_term(g, doc, ctx)?.0),
+            [] => Err(Diagnostic::sde("A complex type must contain a sequence, choice or group reference")
+                .with_loc(Some(ct.loc.clone()))),
+            _ => Err(Diagnostic::sde("A complex type can contain only one model group").with_loc(Some(ct.loc.clone()))),
+        }
+    }
+
+    /// Lowers a member of a model group. Also returns the dfdl:choiceBranchKey of the
+    /// member, if it has one.
+    pub fn lower_term(
+        &mut self,
+        x: &XmlElement,
+        doc: DocId,
+        ctx: Ctx,
+    ) -> Result<(Term, Option<(String, dfdl_core::SchemaLoc)>), Diagnostic> {
+        match (x.name.ns.as_str(), x.name.local.as_str()) {
+            (ns::XSD, "element") => {
+                let u = if let Some(r) = x.attr("ref") {
+                    let q = self.qname_at(doc, x, r)?;
+                    let g = self.set.elements.get(&q).cloned().ok_or_else(|| {
+                        Diagnostic::sde(format!("Referenced element {q} was not found")).with_loc(Some(x.loc.clone()))
+                    })?;
+                    ElemUse { decl: g.xml, decl_doc: g.doc, global: true, reference: Some((Arc::new(x.clone()), doc)) }
+                } else {
+                    ElemUse { decl: Arc::new(x.clone()), decl_doc: doc, global: false, reference: None }
+                };
+                let key = branch_key(&[u.reference.as_ref().map(|r| &*r.0), Some(&*u.decl)]);
+                let id = self.lower_element(u, ctx)?;
+                Ok((Term::Element(id), key))
+            }
+            (ns::XSD, "sequence") => {
+                if let Some(h) =
+                    x.attr_ns(ns::DFDL, "hiddenGroupRef").map(str::to_string).or_else(|| hidden_ref_long_form(x))
+                {
+                    if x.has_element_children() && x.elements().any(|c| !c.is(ns::XSD, "annotation")) {
+                        return Err(Diagnostic::sde("A sequence with dfdl:hiddenGroupRef must be empty")
+                            .with_loc(Some(x.loc.clone())));
+                    }
+                    let q = self.qname_at(doc, x, &h)?;
+                    let g = self.global_group(&q, x)?;
+                    let key = format!("group {q}");
+                    self.enter(key, x)?;
+                    let inner = group_model(&g.xml)?;
+                    let outer = ChainLink {
+                        doc,
+                        props: without(annotations::component_props(x, "sequence", doc)?, "hiddenGroupRef"),
+                        what: "sequence (hidden group reference)".into(),
+                    };
+                    let t = group::lower_model_group(self, inner, g.doc, vec![outer], Ctx { hidden: true }, true)?;
+                    self.leave();
+                    return Ok((t, branch_key(&[Some(x)])));
+                }
+                let t = group::lower_model_group(self, x, doc, Vec::new(), ctx, false)?;
+                Ok((t, branch_key(&[Some(x)])))
+            }
+            (ns::XSD, "choice") => {
+                let t = group::lower_model_group(self, x, doc, Vec::new(), ctx, false)?;
+                Ok((t, branch_key(&[Some(x)])))
+            }
+            (ns::XSD, "group") => {
+                let r = x
+                    .attr("ref")
+                    .ok_or_else(|| Diagnostic::sde("A local xs:group needs a ref").with_loc(Some(x.loc.clone())))?;
+                let q = self.qname_at(doc, x, r)?;
+                let g = self.global_group(&q, x)?;
+                let key = format!("group {q}");
+                self.enter(key, x)?;
+                let inner = group_model(&g.xml)?;
+                let outer = ChainLink {
+                    doc,
+                    props: annotations::component_props(x, "group", doc)?,
+                    what: format!("group reference {r}"),
+                };
+                let t = group::lower_model_group(self, inner, g.doc, vec![outer], ctx, false)?;
+                self.leave();
+                Ok((t, branch_key(&[Some(x)])))
+            }
+            (ns::XSD, "any") => {
+                Err(Diagnostic::sde("xs:any is not allowed in DFDL schemas").with_loc(Some(x.loc.clone())))
+            }
+            (ns::XSD, other) => {
+                Err(Diagnostic::sde(format!("xs:{other} is not allowed in a model group"))
+                    .with_loc(Some(x.loc.clone())))
+            }
+            _ => Err(Diagnostic::sde(format!("Unexpected element {} in a model group", x.name))
+                .with_loc(Some(x.loc.clone()))),
+        }
+    }
+
+    fn global_group(&self, q: &QName, at: &XmlElement) -> Result<Global, Diagnostic> {
+        self.set
+            .groups
+            .get(q)
+            .cloned()
+            .ok_or_else(|| Diagnostic::sde(format!("Group {q} was not found")).with_loc(Some(at.loc.clone())))
+    }
+}
+
+fn without(mut m: annotations::PropMap, k: &str) -> annotations::PropMap {
+    m.remove(k);
+    m
+}
+
+fn hidden_ref_long_form(x: &XmlElement) -> Option<String> {
+    for a in annotations::dfdl_annotation_elements(x) {
+        if a.name.local == "sequence" {
+            if let Some(v) = a.attr("hiddenGroupRef") {
+                return Some(v.to_string());
+            }
+            for p in a.elements_named(ns::DFDL, "property") {
+                if p.attr("name") == Some("hiddenGroupRef") {
+                    return Some(p.text());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The sequence or choice inside a global xs:group.
+fn group_model(g: &XmlElement) -> Result<&XmlElement, Diagnostic> {
+    g.elements().find(|c| c.is(ns::XSD, "sequence") || c.is(ns::XSD, "choice")).ok_or_else(|| {
+        Diagnostic::sde("A global group must contain a sequence or a choice").with_loc(Some(g.loc.clone()))
+    })
+}
+
+/// Finds dfdl:choiceBranchKey in short or long form on any of the given components.
+fn branch_key(sources: &[Option<&XmlElement>]) -> Option<(String, dfdl_core::SchemaLoc)> {
+    for s in sources.iter().flatten() {
+        if let Some(v) = s.attr_ns(ns::DFDL, "choiceBranchKey") {
+            return Some((v.to_string(), s.loc.clone()));
+        }
+        for a in annotations::dfdl_annotation_elements(s) {
+            if let Some(v) = a.attr("choiceBranchKey") {
+                return Some((v.to_string(), a.loc.clone()));
+            }
+            for p in a.elements_named(ns::DFDL, "property") {
+                if p.attr("name") == Some("choiceBranchKey") {
+                    return Some((p.text(), p.loc.clone()));
+                }
+            }
+        }
+    }
+    None
+}

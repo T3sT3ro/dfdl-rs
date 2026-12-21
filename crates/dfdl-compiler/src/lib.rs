@@ -1,0 +1,85 @@
+//! The DFDL schema compiler: XML Schema documents with DFDL annotations in, the schema IR
+//! ([`dfdl_ir::Schema`]) out.
+//!
+//! Schema documents come in through the [`SchemaResolver`] port, so the compiler does no
+//! I/O of its own. The work is split into:
+//!
+//! * [`schema_set`]: loading documents (includes, imports) and indexing global components;
+//! * [`annotations`] and [`props`]: reading DFDL properties and combining them along
+//!   reference chains (spec 8);
+//! * [`lower`]: walking elements, types and groups;
+//! * [`features`]: one module per feature slice that turns properties into IR.
+
+pub mod annotations;
+pub mod features;
+pub mod lower;
+pub mod props;
+pub mod schema_set;
+
+use dfdl_core::ports::SchemaResolver;
+use dfdl_core::xml::XmlDocument;
+use dfdl_core::{Diagnostic, Diagnostics, QName};
+use dfdl_expr::UnqualifiedPathStepPolicy;
+use dfdl_ir::Schema;
+use std::sync::Arc;
+
+/// Options for [`compile`].
+#[derive(Clone, Debug, Default)]
+pub struct CompileOptions {
+    /// The root element: a local name and optionally its namespace. Without it, the
+    /// first global element of the main schema document is the root.
+    pub root: Option<(Option<String>, String)>,
+    pub unqualified_path_step_policy: UnqualifiedPathStepPolicy,
+}
+
+/// A successful compilation.
+#[derive(Debug)]
+pub struct Compiled {
+    pub schema: Schema,
+    pub warnings: Vec<Diagnostic>,
+}
+
+/// Compiles the schema that starts at document `main`. Includes and imports are loaded
+/// through `resolver`.
+pub fn compile(
+    resolver: &dyn SchemaResolver,
+    main: Arc<XmlDocument>,
+    opts: CompileOptions,
+) -> Result<Compiled, Diagnostics> {
+    let one = |d: Diagnostic| Diagnostics(vec![d]);
+    let set = schema_set::SchemaSet::load(resolver, main).map_err(one)?;
+    let root_name = pick_root(&set, &opts).map_err(one)?;
+    let mut l = lower::Lowerer::new(set, opts);
+    let variables = features::variables::lower(&mut l).map_err(one)?;
+    let root = l.lower_root(&root_name).map_err(one)?;
+    let (schema, warnings) = l.finish(vec![root], variables);
+    Ok(Compiled { schema, warnings })
+}
+
+fn pick_root(set: &schema_set::SchemaSet, opts: &CompileOptions) -> Result<QName, Diagnostic> {
+    match &opts.root {
+        Some((ns, local)) => {
+            let found: Vec<&QName> = set
+                .element_order
+                .iter()
+                .filter(|q| &q.local == local && ns.as_ref().is_none_or(|n| &q.ns == n))
+                .collect();
+            match found.as_slice() {
+                [q] => Ok((*q).clone()),
+                [] => Err(Diagnostic::sde(format!("No global element named '{local}' was found to use as the root"))),
+                [first, ..] => {
+                    // Prefer the main document's namespace when the name is ambiguous.
+                    let main_ns = &set.docs[0].tns;
+                    Ok(found.iter().find(|q| &q.ns == main_ns).copied().unwrap_or(first).clone())
+                }
+            }
+        }
+        None => set
+            .element_order
+            .iter()
+            .find(|q| set.elements.get(*q).is_some_and(|g| g.doc == 0))
+            .or_else(|| set.element_order.first())
+            .cloned()
+            .ok_or_else(|| Diagnostic::sde("The schema has no global element")),
+    }
+}

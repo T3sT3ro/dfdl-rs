@@ -1,0 +1,13 @@
+//! DFDL properties grouped by feature slice. Each module reads the properties of one
+//! feature from a [`PropSet`](crate::props::PropSet) and produces its part of the IR.
+
+pub mod binary;
+pub mod common;
+pub mod group;
+pub mod length;
+pub mod nil;
+pub mod occurs;
+pub mod simple;
+pub mod statements;
+pub mod text;
+pub mod variables;
