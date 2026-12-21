@@ -466,6 +466,17 @@ pub fn format(v: &Value, prim: PrimType, c: &TextCalendar) -> Result<String, Str
     let implicit =
         c.pattern_kind == CalendarPatternKind::Implicit || c.tokens.iter().any(|t| matches!(t, Token::Field('I', _)));
     if implicit {
+        // The inverse of the parse, which gives a value without a time zone the zone of
+        // dfdl:calendarTimeZone.
+        if cal.tz_minutes.is_some() && cal.tz_minutes == c.time_zone {
+            let local = Calendar { tz_minutes: None, ..cal };
+            let v = match v {
+                Value::Date(_) => Value::Date(local),
+                Value::Time(_) => Value::Time(local),
+                _ => Value::DateTime(local),
+            };
+            return Ok(v.to_canonical_string());
+        }
         return Ok(v.to_canonical_string());
     }
     let days = days_from_civil(cal.year, cal.month as u32, cal.day as u32);
