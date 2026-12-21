@@ -222,6 +222,18 @@ impl Lowerer {
         if default.is_some() && fixed.is_some() {
             return Err(ps.sde("An element cannot have both a default and a fixed value"));
         }
+        // Where dfdl:outputValueCalc is allowed (spec 17).
+        if ovc.is_some() {
+            if occurs.max != Some(1) {
+                return Err(ps.sde("dfdl:outputValueCalc cannot be defined on array elements"));
+            }
+            if occurs.min == 0 {
+                return Err(ps.sde("dfdl:outputValueCalc cannot be defined on optional elements"));
+            }
+            if matches!(ty, TypeInfo::Complex { .. }) {
+                return Err(ps.sde("dfdl:outputValueCalc cannot be defined on complexType elements."));
+            }
+        }
 
         let has_rep = ivc.is_none();
         let (content, simple_info) = match ty {
