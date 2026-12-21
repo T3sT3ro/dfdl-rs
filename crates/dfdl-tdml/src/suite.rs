@@ -246,10 +246,12 @@ fn test_case(n: Node<'_, '_>, tdml_path: &Path, default_validation: &str, defaul
     let strings = |outer: &str| -> Vec<String> {
         tdml_all(n, outer).flat_map(|e| tdml_all(e, "error").chain(tdml_all(e, "warning"))).map(text_of).collect()
     };
+    // Without a root attribute, Daffodil's runner takes the root from the expected infoset.
+    let infoset_root = infoset.as_ref().and_then(|i| i.as_ref().ok());
     TestCase {
         name: n.attribute("name").unwrap_or("").to_string(),
         kind,
-        root: n.attribute("root").map(str::to_string),
+        root: n.attribute("root").map(str::to_string).or_else(|| infoset_root.map(|r| r.local.clone())),
         root_ns: n.attribute("rootNS").map(str::to_string),
         model: n.attribute("model").map(str::to_string),
         config: n.attribute("config").map(str::to_string),
