@@ -100,6 +100,7 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
     let resources = resolve_resources(args.resources);
     let mut opts = Options { resource_roots: resources, ..Default::default() };
     opts.compile.root = args.root.map(|r| (None, r));
+    std::fs::metadata(&args.schema).map_err(|e| format!("{}: {e}", args.schema.display()))?;
     let p = match Processor::compile_file(&args.schema, &opts) {
         Ok(p) => p,
         Err(diags) => {
@@ -132,10 +133,26 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
     println!("{}", p.to_xml(&out.infoset));
     let left = data.len() as u64 * 8 - out.bits_consumed;
     if left > 0 {
-        eprintln!("Left over data: {left} bit(s) after bit {}", out.bits_consumed);
+        eprintln!("{}", left_over(&data, out.bits_consumed));
         return Ok(ExitCode::FAILURE);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Describes the data after the parsed part, in bytes if the parser stopped at a byte.
+fn left_over(data: &[u8], consumed: u64) -> String {
+    let total = data.len() as u64 * 8;
+    if !consumed.is_multiple_of(8) {
+        return format!("Left over data: the schema describes {consumed} of {total} bits");
+    }
+    let rest = &data[(consumed / 8) as usize..];
+    let head = &rest[..rest.len().min(16)];
+    let more = if head.len() < rest.len() { " ..." } else { "" };
+    let shown = match std::str::from_utf8(head) {
+        Ok(s) => format!("{s:?}{more}"),
+        Err(_) => format!("{}{more}", head.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")),
+    };
+    format!("Left over data: {} byte(s) after byte {} were not parsed: {shown}", rest.len(), consumed / 8)
 }
 
 fn find_tdml(p: &Path, out: &mut Vec<PathBuf>) {
