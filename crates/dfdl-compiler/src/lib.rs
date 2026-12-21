@@ -53,7 +53,9 @@ pub fn compile(
     let mut l = lower::Lowerer::new(set, opts);
     let variables = features::variables::lower(&mut l).map_err(one)?;
     let root = l.lower_root(&root_name).map_err(one)?;
+    let exprs = std::mem::take(&mut l.exprs);
     let (schema, warnings) = l.finish(vec![root], variables);
+    features::paths::check(&schema, &exprs).map_err(one)?;
     Ok(Compiled { schema, warnings })
 }
 
