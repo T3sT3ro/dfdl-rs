@@ -404,8 +404,11 @@ pub fn format(v: &Value, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
     }
     if n.base != 10 {
         let i = d.as_bigint_and_exponent();
-        if i.1 != 0 || d.sign() == num_bigint::Sign::Minus {
-            return Err(format!("Only non-negative integers can be written in base {}", n.base));
+        if d.sign() == num_bigint::Sign::Minus {
+            return Err(format!("Unable to unparse the negative value {d} with textStandardBase=\"{}\"", n.base));
+        }
+        if i.1 != 0 {
+            return Err(format!("Only integers can be written with textStandardBase=\"{}\"", n.base));
         }
         return Ok(i.0.to_str_radix(n.base));
     }
@@ -414,7 +417,7 @@ pub fn format(v: &Value, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
     {
         return Ok(z.clone());
     }
-    Ok(format_decimal(&d, &n.pattern, n.rounding, sym))
+    format_decimal(&d, &n.pattern, n.rounding, sym)
 }
 
 /// The value of a number as a decimal.
@@ -434,7 +437,7 @@ fn format_decimal(
     p: &NumberPattern,
     rounding: Option<(dfdl_core::props::RoundingMode, f64)>,
     sym: &Symbols,
-) -> String {
+) -> Result<String, String> {
     let negative = d.sign() == num_bigint::Sign::Minus;
     let mut x = d.abs();
     let divisor = [&p.pos_prefix, &p.pos_suffix].iter().map(|a| a.divisor).max().unwrap_or(1);
@@ -472,6 +475,9 @@ fn format_decimal(
         mantissa = (&mantissa / &inc).with_scale_round(0, mode) * inc;
     }
     let rounded = mantissa.with_scale_round(max_frac as i64, mode);
+    if matches!(rounding, Some((dfdl_core::props::RoundingMode::Unnecessary, _))) && rounded != mantissa {
+        return Err(format!("The value {d} needs rounding, but textNumberRoundingMode is 'roundUnnecessary'"));
+    }
     let text = rounded.to_string();
     let (int_part, frac_part) = match text.split_once('.') {
         Some((i, f)) => (i.to_string(), f.to_string()),
@@ -501,7 +507,7 @@ fn format_decimal(
     }
     let zero = rounded.sign() == num_bigint::Sign::NoSign;
     let (pre, suf) = if negative && !zero { (&p.neg_prefix, &p.neg_suffix) } else { (&p.pos_prefix, &p.pos_suffix) };
-    format!("{}{body}{}", pre.text, suf.text)
+    Ok(format!("{}{body}{}", pre.text, suf.text))
 }
 
 /// Multiplies by 10 to the power `n`.
