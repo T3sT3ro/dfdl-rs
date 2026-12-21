@@ -30,6 +30,7 @@ pub struct Config {
     pub unqualified_path_step_policy: Option<UnqualifiedPathStepPolicy>,
     /// External variable bindings: namespace (if known), local name and value.
     pub variables: Vec<(Option<String>, String, String)>,
+    pub tunables: dfdl::Tunables,
 }
 
 #[derive(Clone, Debug)]
@@ -154,6 +155,12 @@ pub fn read_config(n: Node<'_, '_>) -> Config {
                     "preferDefaultNamespace" => Some(UnqualifiedPathStepPolicy::PreferDefaultNamespace),
                     _ => None,
                 }
+            }
+            "allowSignedIntegerLength1Bit" => {
+                c.tunables.allow_signed_integer_length_1_bit = text_of(d).trim() != "false";
+            }
+            "maxBinaryNumberLengthInBits" => {
+                c.tunables.max_binary_number_length_in_bits = text_of(d).trim().parse().ok();
             }
             "bind" if d.tag_name().namespace() == Some(DAF_NS) => {
                 let name = d.attribute("name").unwrap_or("").trim();

@@ -30,6 +30,7 @@ pub struct CompileOptions {
     /// first global element of the main schema document is the root.
     pub root: Option<(Option<String>, String)>,
     pub unqualified_path_step_policy: UnqualifiedPathStepPolicy,
+    pub tunables: dfdl_ir::Tunables,
 }
 
 /// A successful compilation.

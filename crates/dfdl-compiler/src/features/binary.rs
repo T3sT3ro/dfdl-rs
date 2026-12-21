@@ -52,6 +52,7 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep
         number_rep,
         float_rep,
         decimal_virtual_point,
+        decimal_signed: prim != PrimType::Decimal || ps.yes_no("decimalSigned", true)?,
         packed_sign_codes,
         number_check: ps.enum_or("binaryNumberCheckPolicy", CheckPolicy::parse, CheckPolicy::Lax)?,
         boolean_true,

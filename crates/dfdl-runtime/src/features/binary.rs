@@ -5,7 +5,7 @@ use crate::state::{PResult, PState};
 use bigdecimal::BigDecimal;
 use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder};
 use dfdl_core::value::check_integer_range;
-use dfdl_core::{Calendar, PrimType, Value};
+use dfdl_core::{Calendar, DiagKind, Diagnostic, PrimType, Value};
 use dfdl_io::BitOrder;
 use dfdl_ir::{BinaryRep, SimpleType};
 use num_bigint::{BigInt, Sign};
@@ -35,6 +35,9 @@ fn is_signed(prim: PrimType) -> bool {
 pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what: &str) -> PResult<Value> {
     let b = s.binary.as_ref().expect("binary representation");
     let bit_order = st.bit_order;
+    // The length is checked before the data, so that a wrong length is reported as such.
+    let number = (s.prim.is_integer() || s.prim == PrimType::Decimal) && b.number_rep == BinaryNumberRep::Binary;
+    let length_check = if number { Some(check_number_length(st, b, s.prim, bits, what)?) } else { None };
     if bits > st.remaining() {
         return Err(st.pe_for(
             what,
@@ -90,16 +93,18 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
         p if p.is_integer() || p == PrimType::Decimal => {
             let (int, scale) = match b.number_rep {
                 BinaryNumberRep::Binary => {
-                    if bits == 0 {
-                        return Err(st.pe_for(what, format!("Binary {} must have a length greater than zero", s.prim)));
-                    }
+                    let (signed, warning) = length_check.clone().expect("checked above");
                     let mut v = read_big_unsigned(st, pos, bits, bo()?, bit_order).expect("checked length");
-                    if is_signed(p) && v.bit(bits - 1) {
+                    st.warnings.extend(warning);
+                    if signed && v.bit(bits - 1) {
                         v -= BigInt::from(1) << bits;
                     }
                     (v, b.decimal_virtual_point)
                 }
                 rep => {
+                    if bits == 0 {
+                        return Err(st.pe_for(what, format!("The length of a {rep} number must be greater than zero")));
+                    }
                     let bytes = st.input.read_bytes(pos, bits / 8, bit_order).expect("checked length");
                     let v = decode_packed(rep, &bytes, b).map_err(|m| st.pe_for(what, m))?;
                     (v, b.decimal_virtual_point)
@@ -119,6 +124,42 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
     };
     st.pos += bits;
     Ok(value)
+}
+
+/// Checks the length of a binary integer or decimal and returns whether it is read as a
+/// signed number. Daffodil reads a signed number of 1 bit as unsigned.
+fn check_number_length(
+    st: &PState<'_>,
+    b: &BinaryRep,
+    p: PrimType,
+    bits: u64,
+    what: &str,
+) -> PResult<(bool, Option<Diagnostic>)> {
+    let decimal = p == PrimType::Decimal;
+    let signed = if decimal { b.decimal_signed } else { is_signed(p) };
+    let (sign, kind) = (if signed { "signed" } else { "unsigned" }, if decimal { "number" } else { "integer" });
+    let min = if signed { 2 } else { 1 };
+    let allow_1_bit = st.schema.tunables.allow_signed_integer_length_1_bit;
+    if bits == 0 || (signed && bits == 1 && !allow_1_bit) {
+        let m = format!("Minimum length for {sign} binary {kind} is {min} bit(s), number of bits {bits} out of range");
+        // Daffodil finds this for integers when it compiles the schema.
+        return Err(if decimal { st.pe_for(what, m) } else { st.sde(what, m) });
+    }
+    let max = match p.fixed_bits() {
+        Some(n) => Some(n as u64),
+        None => st.schema.tunables.max_binary_number_length_in_bits,
+    };
+    if let Some(max) = max
+        && bits > max
+    {
+        return Err(st.pe_for(what, format!("Number of bits {bits} out of range, must be between 1 and {max} bits")));
+    }
+    let warning = (signed && bits == 1 && !decimal).then(|| {
+        let m = "Minimum length for signed binary integer is 2 bit(s), number of bits 1 out of range. \
+                 The value is read as an unsigned integer";
+        Diagnostic { kind: DiagKind::SchemaDefinitionWarning, ..st.sde(what, m).diagnostic().clone() }
+    });
+    Ok((signed && bits > 1, warning))
 }
 
 /// Decodes packed decimal, BCD and IBM 4690 packed digits (spec 13.7).

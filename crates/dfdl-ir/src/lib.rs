@@ -70,6 +70,22 @@ pub struct Schema {
     /// The global elements, which can be document roots.
     pub roots: Vec<ElementId>,
     pub variables: Vec<VariableDef>,
+    pub tunables: Tunables,
+}
+
+/// Daffodil tunables that change how data is processed.
+#[derive(Clone, Debug)]
+pub struct Tunables {
+    /// A signed binary number of 1 bit is read as unsigned instead of being an error.
+    pub allow_signed_integer_length_1_bit: bool,
+    /// The largest length in bits of binary xs:integer and xs:decimal values.
+    pub max_binary_number_length_in_bits: Option<u64>,
+}
+
+impl Default for Tunables {
+    fn default() -> Self {
+        Tunables { allow_signed_integer_length_1_bit: true, max_binary_number_length_in_bits: None }
+    }
 }
 
 impl Schema {
