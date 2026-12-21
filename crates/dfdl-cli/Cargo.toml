@@ -1,0 +1,18 @@
+[package]
+name = "dfdl-cli"
+description = "Command line interface for dfdl-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dfdl.workspace = true
+dfdl-core.workspace = true
+dfdl-tdml.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "dfdl"
+path = "src/main.rs"
