@@ -116,9 +116,11 @@ fn unparse_branch(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Opti
     let schema = st.schema;
     let next = st.parent.and_then(|p| st.infoset.node(p).children.get(*cursor).copied());
     let next_decl = next.map(|n| ElementId(st.infoset.node(n).decl));
-    let branch = match next_decl {
-        Some(d) => c.branches.iter().find(|b| owns(b, d)),
-        None => None,
+    let chosen = st.parent.and_then(|p| st.choice_branches.get(&(p, *cursor, c as *const Choice)));
+    let branch = match (chosen, next_decl) {
+        (Some(n), _) => c.branches.get(*n),
+        (None, Some(d)) => c.branches.iter().find(|b| owns(b, d)),
+        (None, None) => None,
     };
     let branch = branch.or_else(|| c.branches.iter().find(|b| potentially_empty(schema, b)));
     let Some(branch) = branch else {
