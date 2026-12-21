@@ -258,13 +258,18 @@ fn scaled_integer(st: &PState<'_>, b: &BinaryRep, v: &Value, what: &str) -> PRes
         Value::Decimal(d) => {
             let (digits, scale) = d.as_bigint_and_exponent();
             let shift = b.decimal_virtual_point as i64 - scale;
-            if shift < 0 {
+            if shift >= 0 {
+                return Ok(digits * BigInt::from(10).pow(shift as u32));
+            }
+            // A negative virtual point drops trailing zeros of the integer part.
+            let div = BigInt::from(10).pow((-shift) as u32);
+            if (&digits % &div).sign() != Sign::NoSign {
                 return Err(st.ue_for(
                     what,
                     format!("The value {d} has more fraction digits than binaryDecimalVirtualPoint allows"),
                 ));
             }
-            Ok(digits * BigInt::from(10).pow(shift as u32))
+            Ok(digits / div)
         }
         other => other.as_bigint().ok_or_else(|| st.ue_for(what, format!("{other} is not an integer"))),
     }
