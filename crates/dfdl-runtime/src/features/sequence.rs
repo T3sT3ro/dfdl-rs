@@ -5,6 +5,7 @@ use crate::features::markup::{self, TextCtx, text_ctx};
 use crate::features::{occurs, parse_term, statements};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
+use dfdl_ir::length::Length;
 use dfdl_ir::literals::Literal;
 use dfdl_ir::{Schema, Sequence, Term, TermCommon};
 
@@ -16,6 +17,10 @@ pub struct SepState {
     pub policy: SeparatorSuppressionPolicy,
     /// The number of items found so far.
     pub items: usize,
+    /// An optional element that was absent without its separator.
+    pub omitted: Option<String>,
+    /// The last item that was found is empty: it kept only its separator.
+    pub trailing_empty: bool,
     pub what: String,
 }
 
@@ -52,10 +57,89 @@ impl SepState {
     }
 }
 
+/// What the separator rules need to know about an item of a sequence.
+pub struct Item<'s> {
+    /// The item can be absent with zero-length content between its separators.
+    pub can_be_empty: bool,
+    /// The item is an occurrence of an array.
+    pub array: bool,
+    /// dfdl:emptyElementParsePolicy is treatAsAbsent.
+    pub empty_is_absent: bool,
+    /// The name of an optional element that occurs at most once. In a positional
+    /// sequence it must keep its separator unless it is trailing.
+    pub single_optional: Option<&'s str>,
+}
+
+impl<'s> Item<'s> {
+    pub fn of(schema: &'s Schema, t: &Term) -> Item<'s> {
+        match t {
+            Term::Element(id) => {
+                let e = schema.element(*id);
+                Item {
+                    can_be_empty: !matches!(e.length, Length::Explicit { .. } | Length::Prefixed { .. }),
+                    array: e.occurs.max != Some(1),
+                    empty_is_absent: e.empty_is_absent,
+                    single_optional: (e.occurs.min == 0 && e.occurs.max == Some(1)).then_some(e.name.local.as_str()),
+                }
+            }
+            _ => Item { can_be_empty: true, array: false, empty_is_absent: false, single_optional: None },
+        }
+    }
+}
+
+impl SepState {
+    fn positional(&self) -> bool {
+        self.policy != SeparatorSuppressionPolicy::AnyEmpty
+    }
+
+    /// Checks that no optional item before this one was left out with its separator.
+    fn check_not_omitted(&self, st: &PState<'_>) -> PResult<()> {
+        match &self.omitted {
+            Some(name) if self.positional() => Err(st.pe_for(
+                &self.what,
+                format!(
+                    "Non-trailing zero length occurrences may not be omitted when \
+                     separatorSuppressionPolicy='{}': the absent element {name} must keep its separator",
+                    self.policy
+                ),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// After a failed optional item: true if there is nothing between its separators. The
+    /// separator is consumed, so the item keeps its position. A postfix separator after
+    /// an array is left to the enclosing sequence, which can use the same separator.
+    fn empty_item(&self, st: &mut PState<'_>, item: &Item<'_>) -> PResult<bool> {
+        let m = st.mark();
+        let found = match self.position {
+            SeparatorPosition::Postfix => !item.array && self.parse_sep(st)?,
+            _ => self.before(st)? && (st.remaining() == 0 || markup::delimiter_at(st, &self.tc, st.pos)),
+        };
+        if !found {
+            st.reset(&m);
+        }
+        Ok(found)
+    }
+
+    /// Checks the end of a sequence: trailingEmptyStrict does not allow empty items at the end.
+    pub fn end(&self, st: &PState<'_>) -> PResult<()> {
+        if self.trailing_empty && self.policy == SeparatorSuppressionPolicy::TrailingEmptyStrict {
+            return Err(st.pe_for(
+                &self.what,
+                "Empty trailing optional elements are not allowed when \
+                 separatorSuppressionPolicy='trailingEmptyStrict'",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Parses a required item of a sequence with its separators.
 pub fn required_item(
     st: &mut PState<'_>,
     sep: &mut Option<SepState>,
+    item: &Item<'_>,
     f: impl FnOnce(&mut PState<'_>) -> PResult<()>,
 ) -> PResult<()> {
     if let Some(s) = sep.as_ref()
@@ -63,12 +147,20 @@ pub fn required_item(
     {
         return Err(s.missing(st));
     }
+    let start = st.pos;
     f(st)?;
+    if st.pos == start && item.empty_is_absent && sep.is_some() {
+        return Err(
+            st.pe("Empty element not allowed for required element when emptyElementParsePolicy='treatAsAbsent'")
+        );
+    }
     if let Some(s) = sep.as_mut() {
         if !s.after(st)? {
             return Err(s.missing(st));
         }
+        s.check_not_omitted(st)?;
         s.items += 1;
+        s.trailing_empty = false;
     }
     Ok(())
 }
@@ -86,6 +178,7 @@ pub enum Optional {
 pub fn optional_item(
     st: &mut PState<'_>,
     sep: &mut Option<SepState>,
+    item: &Item<'_>,
     f: impl FnOnce(&mut PState<'_>) -> PResult<()>,
 ) -> PResult<Optional> {
     let m = st.mark();
@@ -107,22 +200,47 @@ pub fn optional_item(
         Ok((start, end))
     })();
     let pou = st.pous.pop().expect("pushed above");
-    match r {
+    let outcome = match r {
         Ok((start, end)) => {
-            let Some(s) = sep.as_mut() else { return Ok(Optional::Present) };
-            s.items += 1;
-            if start == end && s.policy != SeparatorSuppressionPolicy::Never {
+            let Some(s) = sep.as_ref() else { return Ok(Optional::Present) };
+            // An empty item is absent, unless a discriminator said it is there or
+            // separators are never suppressed.
+            let drop = !pou.resolved && (s.policy != SeparatorSuppressionPolicy::Never || item.empty_is_absent);
+            if start == end && drop {
                 st.drop_nodes(&m);
-                return Ok(Optional::Empty);
+                Optional::Empty
+            } else {
+                Optional::Present
             }
-            Ok(Optional::Present)
         }
         Err(PErr::Parse(_)) if !pou.resolved => {
             st.reset(&m);
-            Ok(Optional::Absent)
+            match sep.as_ref() {
+                Some(s) if item.can_be_empty && s.positional() && s.empty_item(st, item)? => Optional::Empty,
+                _ => Optional::Absent,
+            }
         }
-        Err(e) => Err(e),
+        Err(e) => return Err(e),
+    };
+    let Some(s) = sep.as_mut() else { return Ok(outcome) };
+    match outcome {
+        Optional::Absent => {
+            if s.omitted.is_none() {
+                s.omitted = item.single_optional.map(str::to_string);
+            }
+        }
+        Optional::Empty => {
+            s.check_not_omitted(st)?;
+            s.items += 1;
+            s.trailing_empty = st.pos != m.pos;
+        }
+        Optional::Present => {
+            s.check_not_omitted(st)?;
+            s.items += 1;
+            s.trailing_empty = false;
+        }
     }
+    Ok(outcome)
 }
 
 /// True if the term can have a representation in the data. Terms without one (such as
@@ -245,6 +363,8 @@ fn body(st: &mut PState<'_>, s: &Sequence, tc: Option<&TextCtx>, cur: Option<Nod
                 position: p.position,
                 policy: p.suppression,
                 items: 0,
+                omitted: None,
+                trailing_empty: false,
                 what: what.to_string(),
             });
         }
@@ -269,10 +389,13 @@ fn children(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PR
             _ if sep.as_ref().is_some_and(|s| s.policy != SeparatorSuppressionPolicy::Never)
                 && potentially_empty(schema, c) =>
             {
-                optional_item(st, sep, |st| parse_term(st, c, s.initiated_content))?;
+                optional_item(st, sep, &Item::of(schema, c), |st| parse_term(st, c, s.initiated_content))?;
             }
-            _ => required_item(st, sep, |st| parse_term(st, c, s.initiated_content))?,
+            _ => required_item(st, sep, &Item::of(schema, c), |st| parse_term(st, c, s.initiated_content))?,
         }
     }
-    Ok(())
+    match sep {
+        Some(s) => s.end(st),
+        None => Ok(()),
+    }
 }
