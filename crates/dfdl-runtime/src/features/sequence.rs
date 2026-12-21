@@ -39,6 +39,14 @@ impl SepState {
         }
     }
 
+    /// True if a separator is next in the data. Nothing is consumed.
+    pub fn follows(&self, st: &mut PState<'_>) -> bool {
+        let m = st.mark();
+        let found = self.parse_sep(st).unwrap_or(false);
+        st.reset(&m);
+        found
+    }
+
     fn missing(&self, st: &PState<'_>) -> PErr {
         st.pe_for(&self.what, format!("Separator not found. Expected one of {}", markup::describe(&self.lits)))
     }
@@ -127,6 +135,25 @@ pub fn has_rep(schema: &Schema, t: &Term) -> bool {
             markup(&s.common) || s.separator.is_some() || s.children.iter().any(|c| has_rep(schema, c))
         }
         Term::Choice(c) => markup(&c.common) || c.branches.iter().any(|b| has_rep(schema, b)),
+    }
+}
+
+/// True if a model group can be absent from the data: its initiator and terminator are not
+/// known to occupy bits, and all of its content is optional. In a sequence whose separators
+/// can be suppressed, such a group is optional like an element with minOccurs 0.
+pub fn potentially_empty(schema: &Schema, t: &Term) -> bool {
+    let zero_length = |d: &Option<dfdl_ir::Prop<Vec<Literal>>>| match d {
+        None | Some(dfdl_ir::Prop::Expr(_)) => true,
+        Some(dfdl_ir::Prop::Const(l)) => l.iter().any(|l| l.can_match_empty()),
+    };
+    let framing = |c: &TermCommon| !zero_length(&c.markup.initiator) || !zero_length(&c.markup.terminator);
+    match t {
+        Term::Element(id) => {
+            let e = schema.element(*id);
+            e.input_value_calc.is_some() || e.occurs.min == 0
+        }
+        Term::Sequence(s) => !framing(&s.common) && s.children.iter().all(|c| potentially_empty(schema, c)),
+        Term::Choice(c) => !framing(&c.common) && c.branches.iter().any(|b| potentially_empty(schema, b)),
     }
 }
 
@@ -239,6 +266,11 @@ fn children(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PR
         match c {
             Term::Element(id) => occurs::parse(st, *id, sep, s.initiated_content)?,
             _ if !has_rep(schema, c) => parse_term(st, c, s.initiated_content)?,
+            _ if sep.as_ref().is_some_and(|s| s.policy != SeparatorSuppressionPolicy::Never)
+                && potentially_empty(schema, c) =>
+            {
+                optional_item(st, sep, |st| parse_term(st, c, s.initiated_content))?;
+            }
             _ => required_item(st, sep, |st| parse_term(st, c, s.initiated_content))?,
         }
     }
