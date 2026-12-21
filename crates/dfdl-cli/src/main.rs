@@ -1,5 +1,6 @@
 //! The `dfdl` command: parse data with a DFDL schema, or run TDML test suites.
 
+use clap::{Args, Parser, Subcommand};
 use dfdl::{Options, ParseOptions, Processor, ValidationMode};
 use dfdl_tdml::suite::Suite;
 use dfdl_tdml::{Runner, Status, TestResult};
@@ -8,86 +9,98 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Mutex;
 
-const USAGE: &str = "\
-Usage:
-  dfdl parse -s <schema> [-r <root>] [-I <dir>]... [--validate] [<data file>]
-  dfdl test [-I <dir>]... [-n <test name>] [--report <file>] [-v] <tdml file or dir>...
+const DEFAULT_RESOURCES_DIR: &str = "conformance/daffodil/resources";
 
-Options:
-  -s, --schema <file>   the DFDL schema
-  -r, --root <name>     the root element (default: the first global element)
-  -I, --resources <dir> a directory that schema locations resolve against
-                        (default: conformance/daffodil/resources if it exists)
-  --validate            check facets and occurrence bounds after parsing
-  -n, --name <name>     run only test cases whose name contains this text
-  --report <file>       write a Markdown summary of the results
-  -v, --verbose         list each failing test case with the reason
-";
+#[derive(Parser)]
+#[command(name = "dfdl", about = "Parse data with a DFDL schema, or run TDML test suites.")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Parse input data using a DFDL schema and print the infoset as XML.
+    Parse(ParseArgs),
+    /// Run TDML test suites.
+    Test(TestArgs),
+}
+
+#[derive(Args)]
+struct ParseArgs {
+    /// The DFDL schema
+    #[arg(short = 's', long = "schema", value_name = "FILE")]
+    schema: PathBuf,
+
+    /// The root element (default: the first global element)
+    #[arg(short = 'r', long = "root", value_name = "NAME")]
+    root: Option<String>,
+
+    /// A directory that schema locations resolve against
+    #[arg(short = 'I', long = "resources", value_name = "DIR")]
+    resources: Vec<PathBuf>,
+
+    /// Check facets and occurrence bounds after parsing
+    #[arg(long)]
+    validate: bool,
+
+    /// Data file to parse (reads from stdin if omitted)
+    data_file: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct TestArgs {
+    /// A directory that schema locations resolve against
+    #[arg(short = 'I', long = "resources", value_name = "DIR")]
+    resources: Vec<PathBuf>,
+
+    /// Run only test cases whose name contains this text
+    #[arg(short = 'n', long = "name", value_name = "NAME")]
+    name: Option<String>,
+
+    /// Write a Markdown summary of the results
+    #[arg(long = "report", value_name = "FILE")]
+    report: Option<PathBuf>,
+
+    /// List each failing test case with the reason
+    #[arg(short = 'v', long = "verbose")]
+    verbose: bool,
+
+    /// TDML files or directories to run
+    #[arg(required = true)]
+    paths: Vec<PathBuf>,
+}
+
+fn resolve_resources(mut resources: Vec<PathBuf>) -> Vec<PathBuf> {
+    if resources.is_empty() {
+        let default_dir = PathBuf::from(DEFAULT_RESOURCES_DIR);
+        if default_dir.is_dir() {
+            resources.push(default_dir);
+        }
+    }
+    resources
+}
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let r = match args.first().map(String::as_str) {
-        Some("parse") => parse(&args[1..]),
-        Some("test") => test(&args[1..]),
-        _ => {
-            eprint!("{USAGE}");
-            return ExitCode::from(2);
-        }
+    let cli = Cli::parse();
+    let res = match cli.command {
+        Command::Parse(args) => parse(args),
+        Command::Test(args) => test(args),
     };
-    match r {
+    match res {
         Ok(code) => code,
-        Err(m) => {
-            eprintln!("error: {m}");
+        Err(msg) => {
+            eprintln!("error: {msg}");
             ExitCode::from(2)
         }
     }
 }
 
-#[derive(Default)]
-struct Args {
-    schema: Option<PathBuf>,
-    root: Option<String>,
-    resources: Vec<PathBuf>,
-    validate: bool,
-    name: Option<String>,
-    report: Option<PathBuf>,
-    verbose: bool,
-    positional: Vec<String>,
-}
-
-fn read_args(args: &[String]) -> Result<Args, String> {
-    let mut a = Args::default();
-    let mut it = args.iter();
-    while let Some(x) = it.next() {
-        let mut value = || it.next().cloned().ok_or_else(|| format!("{x} needs a value"));
-        match x.as_str() {
-            "-s" | "--schema" => a.schema = Some(value()?.into()),
-            "-r" | "--root" => a.root = Some(value()?),
-            "-I" | "--resources" => a.resources.push(value()?.into()),
-            "-n" | "--name" => a.name = Some(value()?),
-            "--report" => a.report = Some(value()?.into()),
-            "--validate" => a.validate = true,
-            "-v" | "--verbose" => a.verbose = true,
-            "-h" | "--help" => return Err(USAGE.to_string()),
-            s if s.starts_with('-') && s.len() > 1 => return Err(format!("unknown option {s}\n{USAGE}")),
-            s => a.positional.push(s.to_string()),
-        }
-    }
-    if a.resources.is_empty() {
-        let d = PathBuf::from("conformance/daffodil/resources");
-        if d.is_dir() {
-            a.resources.push(d);
-        }
-    }
-    Ok(a)
-}
-
-fn parse(args: &[String]) -> Result<ExitCode, String> {
-    let a = read_args(args)?;
-    let schema = a.schema.ok_or("missing --schema")?;
-    let mut opts = Options { resource_roots: a.resources, ..Default::default() };
-    opts.compile.root = a.root.map(|r| (None, r));
-    let p = match Processor::compile_file(&schema, &opts) {
+fn parse(args: ParseArgs) -> Result<ExitCode, String> {
+    let resources = resolve_resources(args.resources);
+    let mut opts = Options { resource_roots: resources, ..Default::default() };
+    opts.compile.root = args.root.map(|r| (None, r));
+    let p = match Processor::compile_file(&args.schema, &opts) {
         Ok(p) => p,
         Err(diags) => {
             for d in &diags.0 {
@@ -99,15 +112,15 @@ fn parse(args: &[String]) -> Result<ExitCode, String> {
     for w in p.warnings() {
         eprintln!("{w}");
     }
-    let data = match a.positional.first() {
-        Some(f) => std::fs::read(f).map_err(|e| format!("{f}: {e}"))?,
+    let data = match args.data_file {
+        Some(f) => std::fs::read(&f).map_err(|e| format!("{}: {e}", f.display()))?,
         None => {
             let mut v = Vec::new();
             std::io::stdin().read_to_end(&mut v).map_err(|e| e.to_string())?;
             v
         }
     };
-    let validation = if a.validate { ValidationMode::Limited } else { ValidationMode::Off };
+    let validation = if args.validate { ValidationMode::Limited } else { ValidationMode::Off };
     let out = p.parse(&data, &ParseOptions { validation, ..Default::default() });
     for d in &out.diagnostics {
         eprintln!("{d}");
@@ -143,18 +156,15 @@ struct SuiteResult {
     results: Result<Vec<TestResult>, String>,
 }
 
-fn test(args: &[String]) -> Result<ExitCode, String> {
-    let a = read_args(args)?;
-    if a.positional.is_empty() {
-        return Err(format!("no TDML files given\n{USAGE}"));
-    }
+fn test(args: TestArgs) -> Result<ExitCode, String> {
+    let resources = resolve_resources(args.resources);
     let mut files = Vec::new();
-    for p in &a.positional {
-        find_tdml(Path::new(p), &mut files);
+    for p in &args.paths {
+        find_tdml(p, &mut files);
     }
     std::panic::set_hook(Box::new(|_| {}));
-    let runner = Runner::new(a.resources.clone());
-    let name = a.name.clone();
+    let runner = Runner::new(resources.clone());
+    let name = args.name;
     let filter = move |n: &str| name.as_ref().is_none_or(|f| n.contains(f.as_str()));
     let queue = Mutex::new(files.iter());
     let done = Mutex::new(Vec::new());
@@ -190,7 +200,7 @@ fn test(args: &[String]) -> Result<ExitCode, String> {
                     continue;
                 }
                 let _ = writeln!(o, "{}: {p} passed, {f} failed, {k} skipped", s.path.display());
-                if a.verbose {
+                if args.verbose {
                     for r in rs.iter().filter(|r| r.status == Status::Fail) {
                         let msg = r.message.replace('\n', " ");
                         let _ = writeln!(o, "  FAIL {}: {msg}", r.name);
@@ -200,8 +210,8 @@ fn test(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let _ = writeln!(o, "\nTotal: {pass} passed, {fail} failed, {skip} skipped");
-    if let Some(r) = &a.report {
-        std::fs::write(r, report(&done, &a.resources)).map_err(|e| format!("{}: {e}", r.display()))?;
+    if let Some(r) = &args.report {
+        std::fs::write(r, report(&done, &resources)).map_err(|e| format!("{}: {e}", r.display()))?;
     }
     Ok(if fail == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
