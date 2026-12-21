@@ -233,6 +233,26 @@ pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Resul
 
 /// The integer that a binary number stores: decimals move their point by
 /// dfdl:binaryDecimalVirtualPoint (unparsing).
+/// The length of a binary number or boolean that has no specified length, such as one
+/// with a length prefix: like Daffodil, the fewest whole bytes that hold the value.
+pub fn min_bits(st: &PState<'_>, s: &SimpleType, v: &Value, what: &str) -> PResult<Option<u64>> {
+    let b = s.binary.as_ref().expect("binary representation");
+    let bits = match (s.prim, v) {
+        (PrimType::Boolean, _) => 64 - (b.boolean_false | b.boolean_true.unwrap_or(0)).leading_zeros() as u64,
+        (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep == BinaryNumberRep::Binary => {
+            let int = scaled_integer(st, b, v, what)?;
+            let signed = if p == PrimType::Decimal { b.decimal_signed } else { is_signed(p) };
+            match (signed, int.sign() == Sign::Minus) {
+                (true, true) => (-int - 1u32).bits() + 1,
+                (true, false) => int.bits() + 1,
+                (false, _) => int.bits(),
+            }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(bits.max(1).div_ceil(8) * 8))
+}
+
 fn scaled_integer(st: &PState<'_>, b: &BinaryRep, v: &Value, what: &str) -> PResult<BigInt> {
     match v {
         Value::Decimal(d) => {

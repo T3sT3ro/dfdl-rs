@@ -463,6 +463,7 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
             Representation::Binary => {
                 let bits = match region {
                     Some(Region::Bits(b)) => Some(b),
+                    None if matches!(e.length, Length::Prefixed { .. }) => binary::min_bits(st, s, &v, what)?,
                     Some(Region::Delimited) | None => None,
                     Some(Region::Chars(_)) => {
                         return Err(st.sde(what, "lengthUnits 'characters' is not allowed for binary data"));
