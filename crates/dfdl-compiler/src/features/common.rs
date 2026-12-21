@@ -127,12 +127,6 @@ pub fn delimiters(ps: &PropSet, name: &str) -> Result<Option<Prop<DelimList>>, D
 fn lower_markup(ps: &PropSet) -> Result<Markup, Diagnostic> {
     let initiator = delimiters(ps, "initiator")?;
     let terminator = delimiters(ps, "terminator")?;
-    if let Some(Prop::Const(list)) = &initiator
-        && list.iter().any(|l| l.is_es())
-        && list.len() == 1
-    {
-        return Err(ps.sde("The initiator cannot be only %ES;"));
-    }
     let output_new_line = dfdl_ir::literals::parse_literal(ps.str_or("outputNewLine", "%LF;"), EntityRules::DELIMITER)
         .map(|l| l.unparse_text("\n"))
         .map_err(|m| ps.sde(format!("Invalid outputNewLine: {m}")))?;
