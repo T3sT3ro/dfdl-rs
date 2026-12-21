@@ -10,6 +10,8 @@ pub struct BinaryRep {
     pub float_rep: BinaryFloatRep,
     /// dfdl:binaryDecimalVirtualPoint.
     pub decimal_virtual_point: i32,
+    /// dfdl:decimalSigned: a binary xs:decimal can be negative.
+    pub decimal_signed: bool,
     /// dfdl:binaryPackedSignCodes: positive, negative, unsigned and zero sign nibbles.
     pub packed_sign_codes: PackedSignCodes,
     pub number_check: CheckPolicy,

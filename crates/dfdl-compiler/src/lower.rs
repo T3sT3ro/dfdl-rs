@@ -63,7 +63,7 @@ impl Lowerer {
 
     pub fn finish(self, roots: Vec<ElementId>, variables: Vec<dfdl_ir::VariableDef>) -> (Schema, Vec<Diagnostic>) {
         let elements = self.elements.into_iter().map(|e| e.expect("every reserved element is filled")).collect();
-        (Schema { elements, roots, variables }, self.warnings)
+        (Schema { elements, roots, variables, tunables: self.opts.tunables }, self.warnings)
     }
 
     pub fn qname_at(&self, doc: DocId, e: &XmlElement, lexical: &str) -> Result<QName, Diagnostic> {

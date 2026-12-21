@@ -92,6 +92,7 @@ impl Runner {
             }
         };
         let mut opts = CompileOptions { root: t.root.clone().map(|r| (t.root_ns.clone(), r)), ..Default::default() };
+        opts.tunables = config.tunables.clone();
         if let Some(p) = config.unqualified_path_step_policy {
             opts.unqualified_path_step_policy = p;
         }

@@ -19,6 +19,7 @@ use std::sync::Arc;
 pub use dfdl_compiler::CompileOptions;
 pub use dfdl_core::{DiagKind, Diagnostic, infoset::Infoset, ports::SchemaResolver};
 pub use dfdl_expr::UnqualifiedPathStepPolicy;
+pub use dfdl_ir::Tunables;
 pub use dfdl_runtime::ExternalVariable;
 pub use dfdl_runtime::{ParseOptions, ParseOutcome, ValidationMode};
 pub use dfdl_xml::{FileResolver, MemoryResolver};
