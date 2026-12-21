@@ -151,6 +151,11 @@ pub fn parse_markup(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal]) -> PRes
 }
 
 /// Describes a delimiter list for error messages.
+/// The message for markup that is missing, as in "Initiator '(' not found".
+pub fn not_found(kind: &str, list: &[Literal]) -> String {
+    format!("{kind} {} not found", describe(list))
+}
+
 pub fn describe(list: &[Literal]) -> String {
     list.iter().map(|l| format!("'{l}'")).collect::<Vec<_>>().join(", ")
 }
