@@ -199,29 +199,63 @@ fn unparse_test(
         diags.push(e.clone());
         return expect_errors(t, &diags, "unparse failed");
     }
-    if !t.errors.is_empty() {
-        return (Status::Fail, format!("expected errors {:?}, but the unparse succeeded", t.errors));
-    }
     let expected = match t.document.as_deref().map(|p| document::build(p, dir)) {
         Some(Ok(d)) => d,
         Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
+        None if !t.errors.is_empty() => {
+            return (Status::Fail, format!("expected errors {:?}, but the unparse succeeded", t.errors));
+        }
         None => return (Status::Fail, "the test case has no document".into()),
     };
-    // Like Daffodil, compare whole bytes unless the expected document ends inside a byte.
-    let bit_len = if expected.bit_len % 8 == 0 { out.bit_len.div_ceil(8) * 8 } else { out.bit_len };
-    if bit_len != expected.bit_len || out.data != expected.bytes {
-        return (
-            Status::Fail,
-            format!(
-                "data differs: expected {} bits {}, got {} bits {}",
-                expected.bit_len,
-                hex(&expected.bytes),
-                out.bit_len,
-                hex(&out.data)
-            ),
-        );
+    let mismatch = data_mismatch(&out.data, out.bit_len, &expected.bytes, expected.bit_len);
+    // Tests of the TDML runner itself expect the error that a data mismatch reports.
+    match (mismatch, t.errors.is_empty()) {
+        (None, true) => (Status::Pass, String::new()),
+        (None, false) => (Status::Fail, format!("expected errors {:?}, but the unparse succeeded", t.errors)),
+        (Some(m), true) => (Status::Fail, m),
+        (Some(m), false) => {
+            let d = Diagnostic::new(dfdl_core::DiagKind::UnparseError, m);
+            match match_strings(&t.errors, &[d]) {
+                Ok(()) => (Status::Pass, String::new()),
+                Err(m) => (Status::Fail, format!("wrong error: {m}")),
+            }
+        }
     }
-    (Status::Pass, String::new())
+}
+
+/// Describes how unparsed data differs from the expected data, in the words of Daffodil's
+/// TDML runner. Like Daffodil, compares whole bytes unless the expected data ends inside a
+/// byte.
+fn data_mismatch(data: &[u8], bit_len: u64, expected: &[u8], expected_bits: u64) -> Option<String> {
+    let bits = if expected_bits.is_multiple_of(8) { bit_len.div_ceil(8) * 8 } else { bit_len };
+    if bits == expected_bits && data == expected {
+        return None;
+    }
+    let text = |d: &[u8]| String::from_utf8_lossy(d).into_owned();
+    if data.len() != expected.len() {
+        return Some(format!(
+            "TDML Error: output data length {} for '{}' doesn't match expected length {} for '{}' \
+             (expected {} bits {}, got {} bits {})",
+            data.len(),
+            text(data),
+            expected.len(),
+            text(expected),
+            expected_bits,
+            hex(expected),
+            bit_len,
+            hex(data)
+        ));
+    }
+    let at = data.iter().zip(expected).position(|(a, b)| a != b).unwrap_or(data.len());
+    Some(format!(
+        "TDML Error: data differs at byte {at}. Expected '{}' Actual was '{}' (expected {} bits {}, got {} bits {})",
+        text(expected),
+        text(data),
+        expected_bits,
+        hex(expected),
+        bit_len,
+        hex(data)
+    ))
 }
 
 /// The first bytes of data in hexadecimal, for messages.
