@@ -29,8 +29,11 @@ pub struct Node {
     /// The bit range of the element's representation in the data, from the start of
     /// its initiator to the end of its terminator.
     pub data_range: Option<(u64, u64)>,
-    /// The bit range of the element's content (without markup and padding).
+    /// The bit range of the element's content (without markup).
     pub content_range: Option<(u64, u64)>,
+    /// The bit range of the element's value: the content without padding and fill, or
+    /// for a complex element without its unused bits at the end (dfdl:valueLength).
+    pub value_range: Option<(u64, u64)>,
 }
 
 /// An element of an infoset to unparse, as an infoset reader (for example of XML) gives it.
@@ -97,6 +100,7 @@ impl Infoset {
             decl,
             data_range: None,
             content_range: None,
+            value_range: None,
         });
         match parent {
             Some(p) => self.nodes[p.0 as usize].children.push(id),

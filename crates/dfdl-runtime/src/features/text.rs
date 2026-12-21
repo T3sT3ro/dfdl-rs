@@ -130,16 +130,22 @@ pub fn format(st: &PState<'_>, prim: PrimType, rep: &TextRep, v: &Value, node: N
 /// Pads text to `width` characters with the pad character (unparsing, spec 13.2).
 pub fn pad(s: &str, p: &Padding, width: u64) -> String {
     let Some(c) = p.pad_char else { return s.to_string() };
-    let n = s.chars().count() as u64;
-    if n >= width {
-        return s.to_string();
+    let (left, right) = pad_split(s.chars().count() as u64, p, width);
+    let rep = |k: u64| std::iter::repeat_n(c, k as usize).collect::<String>();
+    format!("{}{s}{}", rep(left), rep(right))
+}
+
+/// The number of pad characters that [`pad`] puts before and after a text of `n`
+/// characters.
+pub fn pad_split(n: u64, p: &Padding, width: u64) -> (u64, u64) {
+    if p.pad_char.is_none() || n >= width {
+        return (0, 0);
     }
-    let fill = (width - n) as usize;
-    let rep = |k: usize| std::iter::repeat_n(c, k).collect::<String>();
+    let fill = width - n;
     match p.justification.unwrap_or(Justification::Left) {
-        Justification::Left => format!("{s}{}", rep(fill)),
-        Justification::Right => format!("{}{s}", rep(fill)),
+        Justification::Left => (0, fill),
+        Justification::Right => (fill, 0),
         // An odd pad character goes on the left, as in Daffodil.
-        Justification::Center => format!("{}{s}{}", rep(fill - fill / 2), rep(fill / 2)),
+        Justification::Center => (fill - fill / 2, fill / 2),
     }
 }

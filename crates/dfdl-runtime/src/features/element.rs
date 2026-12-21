@@ -156,6 +156,12 @@ fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Op
             st.infoset.node_mut(node).content_range = Some((start, st.pos));
             let rep = s.text.as_ref().expect("text representation");
             let trimmed = text::trim(&raw, &rep.padding);
+            let bits = |t: &str| -> u64 { t.chars().map(|c| tc.charset.encoded_bits(c).unwrap_or(8) as u64).sum() };
+            let lead = trimmed.as_ptr() as usize - raw.as_ptr() as usize;
+            let trail = raw.len() - lead - trimmed.len();
+            let value_start = start + bits(&raw[..lead]);
+            let value_end = st.pos - bits(&raw[raw.len() - trail..]);
+            st.infoset.node_mut(node).value_range = Some((value_start, value_end.max(value_start)));
             if nil::text_is_nil(e, &raw, trimmed, tc.ignore_case) {
                 st.infoset.node_mut(node).nilled = true;
                 return Ok(());
@@ -241,6 +247,7 @@ fn complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId, tc: Opti
     st.parent = saved_parent;
     st.limit = saved_limit;
     r?;
+    st.infoset.node_mut(node).value_range = Some((start, st.pos));
     if let Some(end) = end {
         st.pos = end;
     }
@@ -446,7 +453,8 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
             }
             NilKind::LogicalValue => spec.logical_values.first().cloned().unwrap_or_default(),
         };
-        write_text_value(st, e, s, tc, &text, region)?;
+        let range = write_text_value(st, e, s, tc, &text, region)?;
+        st.infoset.node_mut(node).value_range = Some(range);
     } else {
         let v = n.value.clone().ok_or_else(|| st.ue_for(what, format!("Element {} has no value", e.name)))?;
         match s.representation {
@@ -458,7 +466,8 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
                     let (esc, esc_esc) = escape_chars(st, e, s, node)?;
                     text = markup::escape(st, &text, es, esc, esc_esc);
                 }
-                write_text_value(st, e, s, tc, &text, region)?;
+                let range = write_text_value(st, e, s, tc, &text, region)?;
+                st.infoset.node_mut(node).value_range = Some(range);
             }
             Representation::Binary => {
                 let bits = match region {
@@ -486,7 +495,7 @@ fn write_text_value(
     tc: &TextCtx,
     text: &str,
     region: Option<Region>,
-) -> PResult<()> {
+) -> PResult<(u64, u64)> {
     let what = e.common.description.as_str();
     let padding = s.text.as_ref().map(|t| t.padding.clone()).unwrap_or_default();
     let truncate = s.prim == PrimType::String && s.text.as_ref().is_some_and(|t| t.truncate);
@@ -508,13 +517,26 @@ fn write_text_value(
     };
     let chars: Vec<char> = text.chars().collect();
     let encoded = |cs: &[char]| -> u64 { cs.iter().map(|c| tc.charset.encoded_bits(*c).unwrap_or(8) as u64).sum() };
+    // Writes the value padded to `width` characters and returns the bits of the value.
+    let write = |st: &mut PState<'_>, cs: &[char], width: u64| -> PResult<(u64, u64)> {
+        let t: String = cs.iter().collect();
+        let (t, lead) = if padding.pad {
+            (text::pad(&t, &padding, width), text::pad_split(cs.len() as u64, &padding, width).0)
+        } else {
+            (t, 0)
+        };
+        let start = st.pos;
+        markup::write_text(st, tc, &t, what)?;
+        let pad_bits = padding.pad_char.and_then(|c| tc.charset.encoded_bits(c)).unwrap_or(8) as u64;
+        let value_start = start + lead * pad_bits;
+        Ok((value_start, value_start + encoded(cs)))
+    };
     match region {
         None => {
             // Strings pad to their minLength facet, other types to textOutputMinLength.
             let facet = if s.prim == PrimType::String { s.facets.min_length.or(s.facets.length) } else { None };
             let min = padding.output_min_length.max(facet.unwrap_or(0));
-            let text = if padding.pad { text::pad(text, &padding, min) } else { text.to_string() };
-            markup::write_text(st, tc, &text, what)
+            write(st, &chars, min)
         }
         Some(Region::Chars(n)) => {
             let mut cs = chars;
@@ -524,9 +546,7 @@ fn write_text_value(
                 }
                 cs = if left { cs[..n as usize].to_vec() } else { cs[cs.len() - n as usize..].to_vec() };
             }
-            let t: String = cs.iter().collect();
-            let t = if padding.pad { text::pad(&t, &padding, n) } else { t };
-            markup::write_text(st, tc, &t, what)
+            write(st, &cs, n)
         }
         Some(Region::Bits(n)) => {
             let mut cs = chars;
@@ -542,21 +562,15 @@ fn write_text_value(
                     }
                 }
             }
-            let mut t: String = cs.iter().collect();
-            if padding.pad
-                && let Some(pc) = padding.pad_char
-            {
-                let room = n - encoded(&cs);
-                let k = room / tc.charset.encoded_bits(pc).unwrap_or(8) as u64;
-                t = text::pad(&t, &padding, cs.len() as u64 + k);
-            }
+            let pad_bits = padding.pad_char.and_then(|c| tc.charset.encoded_bits(c)).unwrap_or(8) as u64;
+            let width = cs.len() as u64 + (n - encoded(&cs)) / pad_bits;
             let start = st.pos;
-            markup::write_text(st, tc, &t, what)?;
+            let range = write(st, &cs, width)?;
             let used = st.pos - start;
             st.write_fill(n.saturating_sub(used), e.common.fill_byte, what)?;
-            Ok(())
+            Ok(range)
         }
-        Some(Region::Delimited) => markup::write_text(st, tc, text, what),
+        Some(Region::Delimited) => write(st, &chars, 0),
     }
 }
 
@@ -585,6 +599,7 @@ fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId) 
             return Err(st.ue_for(what, format!("Element {name} was not unparsed: it does not fit the schema here")));
         }
     }
+    st.infoset.node_mut(node).value_range = Some((start, st.pos));
     if let Some(region) = unparse_region(st, e, node, None)? {
         let Region::Bits(bits) = region else {
             return Err(st.sde(what, "lengthUnits 'characters' needs a fixed-width encoding for complex elements"));
