@@ -1,5 +1,7 @@
 //! Reading TDML files: test cases, embedded schemas and configurations.
 
+use dfdl_core::QName;
+use dfdl_core::infoset::InputElement;
 use dfdl_expr::UnqualifiedPathStepPolicy;
 use dfdl_io::BitOrder;
 use roxmltree::Node;
@@ -58,6 +60,18 @@ pub struct ENode {
     pub nil: bool,
     pub text: String,
     pub children: Vec<ENode>,
+}
+
+impl ENode {
+    /// The element as input for the unparser.
+    pub fn to_input(&self) -> InputElement {
+        InputElement {
+            name: QName::new(self.ns.clone(), self.local.clone()),
+            nil: self.nil,
+            text: self.text.clone(),
+            children: self.children.iter().map(ENode::to_input).collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
