@@ -8,7 +8,7 @@ use dfdl_core::props::{
 };
 use dfdl_core::qname::ns;
 use dfdl_core::{Diagnostic, PrimType};
-use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text};
+use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text_with};
 use dfdl_ir::text::{self, EscapeScheme, Padding, TextBoolean, TextCalendar, TextNumber};
 use dfdl_ir::{Prop, TextRep};
 use dfdl_ir::{calendar_pattern, number_pattern};
@@ -214,20 +214,31 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
             Some(s) if !s.trim().is_empty() => {
                 let pv =
                     crate::annotations::PropVal { value: s, loc: es.loc.clone(), scope: es.scope.clone(), doc: g.doc };
-                Ok(Some(ps.prop(&pv, |t| decode_text(t.trim()))?))
+                Ok(Some(ps.prop(&pv, |t| decode_text_with(t.trim(), EntityRules::ESCAPE))?))
             }
             _ => Ok(None),
         }
     };
     let escape_char = opt_prop("escapeCharacter")?;
     let escape_escape_char = opt_prop("escapeEscapeCharacter")?;
-    let dec = |n: &str| get(n).map(|s| decode_text(s.trim()).unwrap_or_default()).unwrap_or_default();
-    let extra: Vec<char> = get("extraEscapedCharacters")
-        .unwrap_or_default()
-        .split_whitespace()
-        .filter_map(|s| decode_text(s).ok())
-        .flat_map(|s| s.chars().collect::<Vec<_>>())
-        .collect();
+    let dec = |n: &str| -> Result<String, Diagnostic> {
+        get(n)
+            .map(|s| decode_text_with(s.trim(), EntityRules::ESCAPE).map_err(|m| ps.sde(m)))
+            .unwrap_or(Ok(String::new()))
+    };
+    let mut extra = Vec::new();
+    for s in get("extraEscapedCharacters").unwrap_or_default().split_whitespace() {
+        let t = decode_text_with(s, EntityRules::ESCAPE).map_err(|m| ps.sde(m))?;
+        let mut cs = t.chars();
+        match (cs.next(), cs.next()) {
+            (Some(c), None) => extra.push(c),
+            _ => {
+                return Err(
+                    ps.sde(format!("Each entry of dfdl:extraEscapedCharacters must be exactly 1 character, not '{s}'"))
+                );
+            }
+        }
+    }
     let generate =
         get("generateEscapeBlock").and_then(|g| GenerateEscape::parse(&g)).unwrap_or(GenerateEscape::WhenNeeded);
     if kind == EscapeKind::EscapeCharacter && escape_char.is_none() {
@@ -237,8 +248,8 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
         kind,
         escape_char,
         escape_escape_char,
-        block_start: dec("escapeBlockStart"),
-        block_end: dec("escapeBlockEnd"),
+        block_start: dec("escapeBlockStart")?,
+        block_end: dec("escapeBlockEnd")?,
         extra_escaped: extra,
         generate,
     }))
