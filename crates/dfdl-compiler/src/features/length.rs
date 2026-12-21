@@ -78,6 +78,16 @@ fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
             s.prim, s.representation
         )))
     };
+    // The length is the maxLength facet, which must equal the minLength facet (spec 5.3).
+    if matches!(s.prim, PrimType::String | PrimType::HexBinary)
+        && let (Some(min), Some(max)) = (s.facets.min_length, s.facets.max_length)
+        && min != max
+    {
+        let ty = if s.prim == PrimType::String { "string" } else { "hexBinary" };
+        return Err(ps.sde(format!(
+            "minLength and maxLength must be equal for type {ty} with lengthKind='implicit', not {min} and {max}"
+        )));
+    }
     match (s.prim, s.representation) {
         (PrimType::String, _) => match s.facets.max_length.or(s.facets.length) {
             Some(n) => Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Characters }),
