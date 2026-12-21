@@ -41,6 +41,9 @@ pub struct NumberPattern {
     pub neg_prefix: Affix,
     pub neg_suffix: Affix,
     pub pad: Option<Pad>,
+    /// The pad specifier of the negative subpattern, which places the padding of negative
+    /// numbers.
+    pub neg_pad: Option<Pad>,
     /// Digits between the last grouping separator and the end of the integer part
     /// (0 if the pattern has no grouping separator).
     pub grouping: u32,
@@ -51,6 +54,13 @@ pub struct NumberPattern {
     pub max_frac: u32,
     pub has_decimal_point: bool,
     pub has_exponent: bool,
+    /// The exponent always has a sign ("0.0E+0").
+    pub exponent_plus: bool,
+    /// The least number of exponent digits.
+    pub min_exp_digits: u32,
+    /// The width that the pad character fills (ICU format width): the characters of the
+    /// positive subpattern without the pad specifier. 0 without a pad specifier.
+    pub pad_width: u32,
     /// Digits after a 'V' (implied decimal point).
     pub virtual_decimals: u32,
     /// 'P' characters before the digits ("PP000": 123 means 0.00123).
@@ -75,6 +85,7 @@ pub fn parse(pattern: &str) -> Result<NumberPattern, String> {
         pos_prefix: pos.prefix,
         pos_suffix: pos.suffix,
         pad: pos.pad,
+        pad_width: if pos.pad.is_some() { pos.width } else { 0 },
         ..number
     };
     if p.peek() == Some(';') {
@@ -84,6 +95,7 @@ pub fn parse(pattern: &str) -> Result<NumberPattern, String> {
             let neg = p.subpattern(false).map_err(|m| malformed(&m))?;
             np.neg_prefix = neg.prefix;
             np.neg_suffix = neg.suffix;
+            np.neg_pad = neg.pad;
         }
     }
     if let Some(c) = p.peek() {
@@ -97,6 +109,8 @@ struct Subpattern {
     suffix: Affix,
     pad: Option<Pad>,
     number: Option<NumberPattern>,
+    /// The characters of the affixes and the number part.
+    width: u32,
 }
 
 struct Parser<'a> {
@@ -114,11 +128,14 @@ impl Parser<'_> {
         self.pad_spec(&mut pad, PadPosition::BeforePrefix)?;
         let prefix = self.affix()?;
         self.pad_spec(&mut pad, PadPosition::AfterPrefix)?;
+        let start = self.i;
         let number = self.number(positive)?;
+        let number_width = (self.i - start) as u32;
         self.pad_spec(&mut pad, PadPosition::BeforeSuffix)?;
         let suffix = self.affix()?;
         self.pad_spec(&mut pad, PadPosition::AfterSuffix)?;
-        Ok(Subpattern { prefix, suffix, pad, number })
+        let width = prefix.text.chars().count() as u32 + number_width + suffix.text.chars().count() as u32;
+        Ok(Subpattern { prefix, suffix, pad, number, width })
     }
 
     fn pad_spec(&mut self, pad: &mut Option<Pad>, position: PadPosition) -> Result<(), String> {
@@ -197,6 +214,7 @@ impl Parser<'_> {
             neg_prefix: Affix::default(),
             neg_suffix: Affix::default(),
             pad: None,
+            neg_pad: None,
             grouping: 0,
             secondary_grouping: 0,
             min_int: 0,
@@ -204,6 +222,9 @@ impl Parser<'_> {
             max_frac: 0,
             has_decimal_point: false,
             has_exponent: false,
+            exponent_plus: false,
+            min_exp_digits: 0,
+            pad_width: 0,
             virtual_decimals: 0,
             leading_p: 0,
             trailing_p: 0,
@@ -285,6 +306,7 @@ impl Parser<'_> {
             }
             self.i += 1;
             if self.peek() == Some('+') {
+                np.exponent_plus = true;
                 self.i += 1;
             }
             let mut exp_digits = 0;
@@ -296,6 +318,7 @@ impl Parser<'_> {
                 return Err("The exponent needs at least one '0'".into());
             }
             np.has_exponent = true;
+            np.min_exp_digits = exp_digits;
         }
         if (np.leading_p > 0 || np.trailing_p > 0) && (after_v || np.has_decimal_point) {
             return Err("'P' cannot be used with 'V' or a decimal point".into());
