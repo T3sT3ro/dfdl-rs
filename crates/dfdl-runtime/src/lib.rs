@@ -9,8 +9,8 @@ pub mod expr_ctx;
 pub mod features;
 pub mod state;
 
-use dfdl_core::Diagnostic;
 use dfdl_core::infoset::{Infoset, InputElement};
+use dfdl_core::{DiagKind, Diagnostic};
 use dfdl_io::BitReader;
 use dfdl_ir::{ElementId, Schema};
 use state::{PErr, PState};
@@ -100,6 +100,8 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
         .and_then(|node| unparse_passes(&mut st, root, node));
     let error = match r {
         Ok(()) => None,
+        // Processing errors while unparsing are unparse errors.
+        Err(PErr::Parse(d)) if d.kind == DiagKind::ParseError => Some(Diagnostic { kind: DiagKind::UnparseError, ..d }),
         Err(PErr::Parse(d)) | Err(PErr::Sde(d)) => Some(d),
     };
     let out = std::mem::take(&mut st.out);
