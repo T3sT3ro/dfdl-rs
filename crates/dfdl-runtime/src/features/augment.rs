@@ -180,21 +180,27 @@ fn occurrences(
 /// branch that defaults can satisfy (spec 9.7.2).
 fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement], i: &mut usize) -> PResult<()> {
     let schema = st.schema;
+    // The writer chooses the same branch, also when the branch adds no nodes.
+    let key = (parent, st.infoset.node(parent).children.len(), c as *const Choice);
     if let Some(k) = kids.get(*i) {
-        for b in &c.branches {
+        for (n, b) in c.branches.iter().enumerate() {
             let mut first = Vec::new();
             first_elements(schema, b, &mut first);
             if first.iter().any(|id| matches(schema, *id, k)) {
+                st.choice_branches.insert(key, n);
                 return term(st, b, parent, kids, i);
             }
         }
     }
     let mut failure = None;
-    for b in &c.branches {
+    for (n, b) in c.branches.iter().enumerate() {
         let m = st.infoset.mark(Some(parent));
         let start = *i;
         match term(st, b, parent, kids, i) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                st.choice_branches.insert(key, n);
+                return Ok(());
+            }
             Err(PErr::Parse(d)) => {
                 st.infoset.reset(m);
                 *i = start;

@@ -6,7 +6,7 @@ use dfdl_io::{BitOrder, BitReader, BitWriter, ByteOrder, Charset};
 use dfdl_ir::Schema;
 use dfdl_ir::literals::Literal;
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// A failure while parsing.
 #[derive(Clone, Debug)]
@@ -85,6 +85,9 @@ pub struct Mark {
     warnings: usize,
 }
 
+/// Identifies one occurrence of a choice in the augmented infoset (unparsing).
+pub type ChoiceKey = (NodeId, usize, *const dfdl_ir::Choice);
+
 pub struct PState<'a> {
     pub schema: &'a Schema,
     pub input: BitReader<'a>,
@@ -115,6 +118,9 @@ pub struct PState<'a> {
     pub provisional: HashSet<NodeId>,
     /// Unparsing: this pass may write placeholders for values that are not known yet.
     pub placeholders: bool,
+    /// Unparsing: the branch that the augmented infoset chose for a choice, by the choice's
+    /// parent node, the index of its first child node and the choice itself.
+    pub choice_branches: HashMap<ChoiceKey, usize>,
 }
 
 /// The most elements that one parse may create, including ones that were backtracked.
@@ -144,6 +150,7 @@ impl<'a> PState<'a> {
             pending: Cell::new(0),
             provisional: HashSet::new(),
             placeholders: false,
+            choice_branches: HashMap::new(),
         }
     }
 
