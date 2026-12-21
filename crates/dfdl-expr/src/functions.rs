@@ -461,7 +461,7 @@ pub(crate) fn call<C: Context>(
                 _ => Value::String(lexical_name(&q, call)),
             })
         }
-        Nilled => match a.seq(0, EmptyPaths::Allowed)?.as_slice() {
+        Nilled => match a.seq(0, EmptyPaths::Error)?.as_slice() {
             [] => none(),
             [Item::Node(n)] => match ev.ctx.nilled(*n) {
                 Some(b) => one(Value::Boolean(b)),

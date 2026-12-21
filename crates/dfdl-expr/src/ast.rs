@@ -584,6 +584,22 @@ impl fmt::Display for Path {
     }
 }
 
+impl Step {
+    /// The step as error messages print it. Like Daffodil, a child step whose name has no
+    /// prefix and can be in no namespace is printed as `{}name`.
+    pub fn message_name(&self) -> String {
+        match (&self.axis, &self.test) {
+            (Axis::Child, NodeTest::Name(n)) if n.prefix.is_none() && n.namespaces.iter().any(String::is_empty) => {
+                match &self.predicate {
+                    Some(p) => format!("{{}}{}[{p}]", n.local),
+                    None => format!("{{}}{}", n.local),
+                }
+            }
+            _ => self.to_string(),
+        }
+    }
+}
+
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (&self.axis, &self.test) {
