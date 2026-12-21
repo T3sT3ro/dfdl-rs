@@ -109,9 +109,10 @@ fn walk(st: &PState<'_>, id: NodeId, out: &mut Vec<Diagnostic>) {
                 continue;
             }
             if n < child.occurs.min || child.occurs.max.is_some_and(|m| n > m) {
+                let name = child.common.description.strip_prefix("element ").unwrap_or(&child.common.description);
                 out.push(err(format!(
-                    "Element {} occurs {n} times, outside the bounds {}..{}",
-                    child.name,
+                    "Element {name} failed check of minOccurs and maxOccurs: it occurs {n} times, outside the \
+                     bounds {}..{}",
                     child.occurs.min,
                     child.occurs.max.map(|m| m.to_string()).unwrap_or("unbounded".into())
                 )));

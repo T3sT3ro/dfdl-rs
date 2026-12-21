@@ -64,8 +64,11 @@ pub fn lower_model_group(
         {
             check_positional(l, &ps, &children)?;
         }
-        let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
         let seq_kind = ps.enum_or("sequenceKind", SequenceKind::parse, SequenceKind::Ordered)?;
+        if seq_kind == SequenceKind::Unordered {
+            check_unordered(l, &ps, &children)?;
+        }
+        let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
         let initiated_content = ps.yes_no("initiatedContent", false)?;
         Ok(Term::Sequence(Box::new(Sequence {
             common,
@@ -136,6 +139,39 @@ fn check_positional(
                 e.name.local
             )));
         }
+    }
+    Ok(())
+}
+
+/// The restrictions on the members of an unordered sequence (spec 14.3.1).
+fn check_unordered(
+    l: &Lowerer,
+    ps: &PropSet,
+    children: &[(Term, Option<(String, SchemaLoc)>)],
+) -> Result<(), Diagnostic> {
+    if children.is_empty() {
+        return Err(ps.sde("Unordered sequences must not be empty"));
+    }
+    let mut names = Vec::new();
+    for (t, _) in children {
+        let Term::Element(id) = t else {
+            return Err(ps.sde("Members of an unordered sequence must be an element declaration or element reference"));
+        };
+        let Some(Some(e)) = l.elements.get(id.0 as usize) else { continue };
+        if (e.occurs.min != 1 || e.occurs.max != Some(1)) && e.occurs.kind != OccursCountKind::Parsed {
+            return Err(ps.sde(format!(
+                "Member {} of an unordered sequence is an optional or array element, so it must have \
+                 dfdl:occursCountKind='parsed'",
+                e.name.local
+            )));
+        }
+        if names.contains(&&e.name) {
+            return Err(ps.sde(format!(
+                "Two members of an unordered sequence have the same name and the same namespace: {}",
+                e.name.local
+            )));
+        }
+        names.push(&e.name);
     }
     Ok(())
 }
