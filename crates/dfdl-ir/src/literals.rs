@@ -161,10 +161,8 @@ pub fn parse_literal(s: &str, rules: EntityRules) -> Result<Literal, String> {
                     if !rules.allow_es {
                         return Err("The entity '%ES;' is not allowed here".into());
                     }
-                    if !parts.is_empty() || !rest.is_empty() {
-                        return Err(format!("'%ES;' must appear alone, not in '{s}'"));
-                    }
-                    return Ok(Literal { parts: Vec::new() });
+                    // Next to other characters, %ES; adds nothing.
+                    continue;
                 }
                 _ => LiteralPart::Char(named_entity(name).ok_or_else(invalid)?),
             }
@@ -173,6 +171,9 @@ pub fn parse_literal(s: &str, rules: EntityRules) -> Result<Literal, String> {
     }
     parts.extend(rest.chars().map(LiteralPart::Char));
     if parts.is_empty() {
+        if s.contains("%ES;") {
+            return Ok(Literal { parts });
+        }
         return Err("A DFDL string literal must not be empty; use %ES;".into());
     }
     if parts.len() == 1 && parts[0] == LiteralPart::WspStar && !rules.allow_es {
