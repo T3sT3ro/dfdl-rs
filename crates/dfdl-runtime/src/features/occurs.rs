@@ -2,10 +2,12 @@
 
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::element::parse_element;
-use crate::features::sequence::{Optional, SepState, optional_item, required_item};
+use crate::features::sequence::{Item, Optional, SepState, optional_item, required_item};
 use crate::state::{PResult, PState};
 use dfdl_core::props::OccursCountKind;
+use dfdl_core::props::SeparatorSuppressionPolicy;
 use dfdl_ir::ElementId;
+use dfdl_ir::Term;
 
 /// Parses all occurrences of an element in a sequence (or a choice branch).
 pub fn parse(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, initiated: bool) -> PResult<()> {
@@ -15,7 +17,9 @@ pub fn parse(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, ini
         return parse_element(st, id, initiated).map(drop);
     }
     if !e.is_array_or_optional() {
-        return required_item(st, sep, |st| parse_element(st, id, initiated).map(drop));
+        return required_item(st, sep, &Item::of(schema, &Term::Element(id)), |st| {
+            parse_element(st, id, initiated).map(drop)
+        });
     }
     let what = e.common.description.as_str();
     let o = &e.occurs;
@@ -48,14 +52,20 @@ fn occurrences(
     required: u64,
     max: Option<u64>,
 ) -> PResult<()> {
+    let item = Item::of(st.schema, &Term::Element(id));
     let mut i = 0u64;
     while max.is_none_or(|m| i < m) {
         *st.occurs_index.last_mut().expect("pushed by caller") = i + 1;
         if i < required {
-            required_item(st, sep, |st| parse_element(st, id, initiated).map(drop))?;
+            required_item(st, sep, &item, |st| parse_element(st, id, initiated).map(drop))?;
         } else {
             let before = st.pos;
-            match optional_item(st, sep, |st| parse_element(st, id, initiated).map(drop))? {
+            match optional_item(st, sep, &item, |st| parse_element(st, id, initiated).map(drop))? {
+                Optional::Absent
+                    if max.is_some() && sep.as_ref().is_some_and(|s| s.policy == SeparatorSuppressionPolicy::Never) =>
+                {
+                    return Err(st.pe("All maxOccurs instances and their separators are required when separatorSuppressionPolicy='never'"));
+                }
                 Optional::Absent => break,
                 // An empty occurrence that consumed nothing (the first one of an infix
                 // sequence) ends the array unless a separator follows it.
@@ -82,7 +92,7 @@ fn stop_value(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, in
             i += 1;
             *st.occurs_index.last_mut().expect("pushed above") = i;
             let mut node = None;
-            required_item(st, sep, |st| {
+            required_item(st, sep, &Item::of(st.schema, &Term::Element(id)), |st| {
                 node = Some(parse_element(st, id, initiated)?);
                 Ok(())
             })?;
