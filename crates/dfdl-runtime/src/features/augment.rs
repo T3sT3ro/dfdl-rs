@@ -171,14 +171,18 @@ fn occurrences(
             Err(PErr::Parse(_)) => {
                 st.infoset.reset(m);
                 if matches!(e.occurs.kind, OccursCountKind::Implicit | OccursCountKind::Fixed) {
-                    return Err(st.ue_for(
-                        &e.common.description,
-                        format!(
-                            "Expected element start event for {}, but received {}",
-                            e.name.expanded(),
-                            next_event(st, parent, kids, *i)
-                        ),
-                    ));
+                    let missing = e.occurs.min - n;
+                    let next = if n > 0 {
+                        format!("array end event for {}", e.name.expanded())
+                    } else {
+                        next_event(st, parent, kids, *i)
+                    };
+                    let msg = if e.is_array_or_optional() {
+                        format!("Expected {missing} additional {} elements, but received {next}", e.name.expanded())
+                    } else {
+                        format!("Expected element start event for {}, but received {next}", e.name.expanded())
+                    };
+                    return Err(st.ue_for(&e.common.description, msg));
                 }
                 break;
             }
