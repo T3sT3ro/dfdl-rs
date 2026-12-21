@@ -107,6 +107,12 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
                     }
                     let bytes = st.input.read_bytes(pos, bits / 8, bit_order).expect("checked length");
                     let v = decode_packed(rep, &bytes, b).map_err(|m| st.pe_for(what, m))?;
+                    if v.sign() == Sign::Minus && !b.decimal_signed {
+                        return Err(st.pe_for(
+                            what,
+                            format!("Packed binary numbers cannot be negative when decimalSigned is 'no': {v}"),
+                        ));
+                    }
                     (v, b.decimal_virtual_point)
                 }
             };
@@ -208,6 +214,66 @@ pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Resul
         }
         BinaryNumberRep::Binary => unreachable!(),
     }
+}
+
+/// The integer that a binary number stores: decimals move their point by
+/// dfdl:binaryDecimalVirtualPoint (unparsing).
+fn scaled_integer(st: &PState<'_>, b: &BinaryRep, v: &Value, what: &str) -> PResult<BigInt> {
+    match v {
+        Value::Decimal(d) => {
+            let (digits, scale) = d.as_bigint_and_exponent();
+            let shift = b.decimal_virtual_point as i64 - scale;
+            if shift < 0 {
+                return Err(st.ue_for(
+                    what,
+                    format!("The value {d} has more fraction digits than binaryDecimalVirtualPoint allows"),
+                ));
+            }
+            Ok(digits * BigInt::from(10).pow(shift as u32))
+        }
+        other => other.as_bigint().ok_or_else(|| st.ue_for(what, format!("{other} is not an integer"))),
+    }
+}
+
+/// Encodes packed decimal, BCD and IBM 4690 packed digits (spec 13.7), the reverse of
+/// [`decode_packed`]. With `len`, the digits are padded to that many bytes.
+pub fn encode_packed(rep: BinaryNumberRep, v: &BigInt, b: &BinaryRep, len: Option<u64>) -> Result<Vec<u8>, String> {
+    let negative = v.sign() == Sign::Minus;
+    let mut nibbles: Vec<u8> = v.magnitude().to_str_radix(10).bytes().map(|d| d - b'0').collect();
+    let pad = match rep {
+        BinaryNumberRep::Bcd => {
+            if negative {
+                return Err(format!("BCD numbers can only be positive, not {v}"));
+            }
+            0
+        }
+        BinaryNumberRep::Packed => {
+            let c = &b.packed_sign_codes;
+            let sign = if negative { c.negative.first() } else { c.positive.first() };
+            nibbles.push(*sign.ok_or("binaryPackedSignCodes has no sign code")?);
+            0
+        }
+        BinaryNumberRep::Ibm4690Packed => {
+            if negative {
+                nibbles.insert(0, 0xD);
+            }
+            0xF
+        }
+        BinaryNumberRep::Binary => unreachable!(),
+    };
+    let want = match len {
+        Some(n) => {
+            if nibbles.len() as u64 > n * 2 {
+                return Err(format!("The value {v} does not fit in {n} bytes of {rep} digits"));
+            }
+            n as usize * 2
+        }
+        None => nibbles.len().div_ceil(2) * 2,
+    };
+    while nibbles.len() < want {
+        nibbles.insert(0, pad);
+    }
+    Ok(nibbles.chunks(2).map(|p| (p[0] << 4) | p[1]).collect())
 }
 
 /// Converts an IBM System/390 hexadecimal floating point number.
@@ -348,23 +414,39 @@ pub fn unparse(
         (PrimType::Double, Value::Double(d)) if b.float_rep == BinaryFloatRep::Ieee => {
             write_big_unsigned(st, &BigInt::from(d.to_bits()), 64, bo);
         }
+        (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep != BinaryNumberRep::Binary => {
+            let int = scaled_integer(st, b, v, what)?;
+            if int.sign() == Sign::Minus {
+                if b.number_rep == BinaryNumberRep::Bcd {
+                    let name = match node {
+                        NodeRef::Real(id) => st.infoset.node(id).name.local.clone(),
+                        _ => what.to_string(),
+                    };
+                    return Err(st.ue_for(
+                        what,
+                        format!("Signed values are not allowed for bcd (only positive values): {name} cannot be negative ({v})"),
+                    ));
+                }
+                if !b.decimal_signed {
+                    return Err(st.ue_for(
+                        what,
+                        format!("Packed binary numbers cannot be negative when decimalSigned is 'no': {v}"),
+                    ));
+                }
+            }
+            let bytes = encode_packed(b.number_rep, &int, b, bits.map(|n| n / 8)).map_err(|m| st.ue_for(what, m))?;
+            st.out.write_bytes(&bytes, st.bit_order);
+            st.pos = st.out.bit_len();
+        }
         (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep == BinaryNumberRep::Binary => {
             let n = need(st)?;
             let (signed, _) = check_number_length(st, b, p, n, what)?;
-            let int = match v {
-                Value::Decimal(d) => {
-                    let (digits, scale) = d.as_bigint_and_exponent();
-                    let shift = b.decimal_virtual_point as i64 - scale;
-                    if shift < 0 {
-                        return Err(st.ue_for(
-                            what,
-                            format!("The value {d} has more fraction digits than binaryDecimalVirtualPoint allows"),
-                        ));
-                    }
-                    digits * BigInt::from(10).pow(shift as u32)
-                }
-                other => other.as_bigint().ok_or_else(|| st.ue_for(what, format!("{other} is not an integer")))?,
-            };
+            let int = scaled_integer(st, b, v, what)?;
+            if int.sign() == Sign::Minus && p == PrimType::Decimal && !b.decimal_signed {
+                return Err(
+                    st.ue_for(what, format!("Binary numbers cannot be negative when decimalSigned is 'no': {v}"))
+                );
+            }
             let (lo, hi) = if signed {
                 (-(BigInt::from(1) << (n - 1)), (BigInt::from(1) << (n - 1)) - 1)
             } else {
