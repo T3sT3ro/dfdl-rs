@@ -218,3 +218,23 @@ impl BinaryCalendarRep {
         !matches!(self, BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds)
     }
 }
+
+dfdl_enum!(
+    /// dfdl:calendarFirstDayOfWeek (spec 13.11)
+    Weekday {
+        Sunday = "Sunday",
+        Monday = "Monday",
+        Tuesday = "Tuesday",
+        Wednesday = "Wednesday",
+        Thursday = "Thursday",
+        Friday = "Friday",
+        Saturday = "Saturday",
+    }
+);
+
+impl Weekday {
+    /// 1 for Sunday to 7 for Saturday.
+    pub fn number(self) -> u8 {
+        self as u8 + 1
+    }
+}

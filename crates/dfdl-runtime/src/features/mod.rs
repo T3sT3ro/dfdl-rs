@@ -1,6 +1,7 @@
 //! The parser, one module per feature slice.
 
 pub mod binary;
+pub mod calendar;
 pub mod choice;
 pub mod element;
 pub mod length;

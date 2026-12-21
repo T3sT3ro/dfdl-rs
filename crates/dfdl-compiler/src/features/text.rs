@@ -3,15 +3,15 @@
 use crate::lower::Lowerer;
 use crate::props::PropSet;
 use dfdl_core::props::{
-    CalendarPatternKind, CheckPolicy, EscapeKind, GenerateEscape, Justification, RoundingMode, TextNumberRep,
-    TextNumberRounding, TextPadKind, TextTrimKind, ZonedSignStyle,
+    BinaryCalendarRep, CalendarPatternKind, CheckPolicy, EscapeKind, GenerateEscape, Justification, RoundingMode,
+    TextNumberRep, TextNumberRounding, TextPadKind, TextTrimKind, Weekday, ZonedSignStyle,
 };
 use dfdl_core::qname::ns;
 use dfdl_core::{Diagnostic, PrimType};
 use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text, parse_literal_list};
-use dfdl_ir::number_pattern;
 use dfdl_ir::text::{self, EscapeScheme, Padding, TextBoolean, TextCalendar, TextNumber};
 use dfdl_ir::{Prop, TextRep};
+use dfdl_ir::{calendar_pattern, number_pattern};
 
 pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, Diagnostic> {
     let class = if prim == PrimType::String {
@@ -43,7 +43,7 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
     let truncate = prim == PrimType::String && ps.yes_no("truncateSpecifiedLengthString", false)?;
     let number = if prim.is_numeric() { Some(lower_number(ps, prim)?) } else { None };
     let boolean = if prim == PrimType::Boolean { Some(lower_boolean(ps)?) } else { None };
-    let calendar = if prim.is_calendar() { Some(lower_calendar(ps)?) } else { None };
+    let calendar = if prim.is_calendar() { Some(lower_calendar(ps, prim, None)?) } else { None };
     let escape_scheme = lower_escape_scheme(l, ps)?;
     Ok(TextRep { padding, truncate, escape_scheme, number, boolean, calendar })
 }
@@ -140,12 +140,50 @@ fn lower_boolean(ps: &PropSet) -> Result<TextBoolean, Diagnostic> {
     Ok(TextBoolean { true_reps: reps("textBooleanTrueRep")?, false_reps: reps("textBooleanFalseRep")? })
 }
 
-pub fn lower_calendar(ps: &PropSet) -> Result<TextCalendar, Diagnostic> {
+/// Calendar properties. `packed` is the binaryCalendarRep of packed and BCD calendars,
+/// whose patterns may only give digits.
+pub fn lower_calendar(
+    ps: &PropSet,
+    prim: PrimType,
+    packed: Option<BinaryCalendarRep>,
+) -> Result<TextCalendar, Diagnostic> {
+    let pattern_kind = ps.enum_or("calendarPatternKind", CalendarPatternKind::parse, CalendarPatternKind::Implicit)?;
+    let mut context = format!("for {prim}");
+    if let Some(rep) = packed {
+        if pattern_kind == CalendarPatternKind::Implicit {
+            return Err(ps.sde(format!("calendarPatternKind must be 'explicit' when binaryCalendarRep='{rep}'")));
+        }
+        context = format!("for {prim} with a binaryCalendarRep of '{rep}'");
+    }
+    let (pattern, tokens) = if pattern_kind == CalendarPatternKind::Explicit {
+        let pattern = ps.req("calendarPattern")?.value.clone();
+        let kind = match prim {
+            PrimType::Date => calendar_pattern::Kind::Date,
+            PrimType::Time => calendar_pattern::Kind::Time,
+            _ => calendar_pattern::Kind::DateTime,
+        };
+        let tokens = calendar_pattern::parse(&pattern, kind, &context, packed.is_some()).map_err(|m| ps.sde(m))?;
+        (pattern, tokens)
+    } else {
+        (String::new(), Vec::new())
+    };
+    let days_in_first_week = ps.u64_or("calendarDaysInFirstWeek", 1)?;
+    if !(1..=7).contains(&days_in_first_week) {
+        return Err(ps.sde(format!("calendarDaysInFirstWeek must be from 1 to 7, not {days_in_first_week}")));
+    }
+    let century_start = ps.u64_or("calendarCenturyStart", 53)?;
+    if century_start > 99 {
+        return Err(ps.sde(format!("calendarCenturyStart must be from 0 to 99, not {century_start}")));
+    }
     Ok(TextCalendar {
-        pattern_kind: ps.enum_or("calendarPatternKind", CalendarPatternKind::parse, CalendarPatternKind::Implicit)?,
-        pattern: ps.str_or("calendarPattern", "").to_string(),
+        pattern_kind,
+        pattern,
+        tokens,
         check: ps.enum_or("calendarCheckPolicy", CheckPolicy::parse, CheckPolicy::Strict)?,
-        time_zone: ps.str_or("calendarTimeZone", "").to_string(),
+        time_zone: calendar_pattern::parse_time_zone(ps.str_or("calendarTimeZone", "")).map_err(|m| ps.sde(m))?,
+        first_day_of_week: ps.enum_or("calendarFirstDayOfWeek", Weekday::parse, Weekday::Sunday)?.number(),
+        days_in_first_week: days_in_first_week as u8,
+        century_start: century_start as u8,
     })
 }
 

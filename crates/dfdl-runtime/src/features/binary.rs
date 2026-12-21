@@ -212,6 +212,14 @@ fn parse_calendar(
             })
         }
         BinaryCalendarRep::Bcd | BinaryCalendarRep::Packed | BinaryCalendarRep::Ibm4690Packed => {
+            if !bits.is_multiple_of(4) {
+                return Err(st.sde(
+                    what,
+                    format!(
+                        "The given length ({bits} bits) must be a multiple of 4 when using binaryCalendarRep='{rep}'"
+                    ),
+                ));
+            }
             let bytes = st.input.read_bytes(pos, bits / 8, st.bit_order).expect("checked length");
             let nrep = match rep {
                 BinaryCalendarRep::Bcd => BinaryNumberRep::Bcd,
@@ -225,7 +233,7 @@ fn parse_calendar(
             };
             let digits = tc.pattern.chars().filter(|c| c.is_ascii_alphabetic()).count();
             let text = format!("{:0>width$}", v.to_string(), width = digits);
-            crate::features::text::parse_calendar(&text, s.prim, tc).map_err(|m| st.pe_for(what, m))
+            crate::features::calendar::parse(&text, s.prim, tc).map_err(|m| st.pe_for(what, m))
         }
     }
 }

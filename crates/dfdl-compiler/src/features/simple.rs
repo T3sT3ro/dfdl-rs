@@ -34,9 +34,10 @@ pub fn lower(
     let binary = if representation == Representation::Binary { Some(binary::lower(l, ps, prim)?) } else { None };
     let text = if representation == Representation::Text {
         Some(text::lower(l, ps, prim)?)
-    } else if binary.as_ref().is_some_and(|b| b.calendar_rep.is_some_and(|r| r.is_decimal_digits())) {
+    } else if let Some(rep) = binary.as_ref().and_then(|b| b.calendar_rep).filter(|r| r.is_decimal_digits()) {
         // Packed and BCD calendars are digits laid out by dfdl:calendarPattern.
-        Some(dfdl_ir::TextRep { calendar: Some(text::lower_calendar(ps)?), ..Default::default() })
+        let calendar = text::lower_calendar(ps, prim, Some(rep))?;
+        Some(dfdl_ir::TextRep { calendar: Some(calendar), ..Default::default() })
     } else {
         None
     };
