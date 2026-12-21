@@ -8,7 +8,7 @@ use dfdl_core::props::{
 };
 use dfdl_core::qname::ns;
 use dfdl_core::{Diagnostic, PrimType};
-use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text, parse_literal_list};
+use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text};
 use dfdl_ir::text::{self, EscapeScheme, Padding, TextBoolean, TextCalendar, TextNumber};
 use dfdl_ir::{Prop, TextRep};
 use dfdl_ir::{calendar_pattern, number_pattern};
@@ -129,15 +129,12 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
 }
 
 fn lower_boolean(ps: &PropSet) -> Result<TextBoolean, Diagnostic> {
-    let reps = |name: &str| -> Result<Vec<String>, Diagnostic> {
-        let v = ps.req(name)?;
-        let l = parse_literal_list(&v.value, EntityRules::DELIMITER).map_err(|m| ps.sde(m))?;
-        if l.is_empty() {
-            return Err(ps.sde(format!("Property {name} must not be empty")));
-        }
-        Ok(l.iter().map(|x| x.unparse_text("\n")).collect())
-    };
-    Ok(TextBoolean { true_reps: reps("textBooleanTrueRep")?, false_reps: reps("textBooleanFalseRep")? })
+    let reps = |name: &str| ps.prop(ps.req(name)?, |v| text::boolean_reps(name, v));
+    Ok(TextBoolean {
+        true_reps: reps("textBooleanTrueRep")?,
+        false_reps: reps("textBooleanFalseRep")?,
+        ignore_case: ps.yes_no("ignoreCase", false)?,
+    })
 }
 
 /// Calendar properties. `packed` is the binaryCalendarRep of packed and BCD calendars,

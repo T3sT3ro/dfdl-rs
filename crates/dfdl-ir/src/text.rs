@@ -73,8 +73,10 @@ pub struct TextNumber {
 /// textBooleanTrueRep and textBooleanFalseRep.
 #[derive(Clone, Debug)]
 pub struct TextBoolean {
-    pub true_reps: Vec<String>,
-    pub false_reps: Vec<String>,
+    pub true_reps: Prop<Vec<String>>,
+    pub false_reps: Prop<Vec<String>>,
+    /// dfdl:ignoreCase: the reps match without regard to case.
+    pub ignore_case: bool,
 }
 
 /// Properties of calendars with text representation (spec 13.11, 13.12).
@@ -203,4 +205,13 @@ pub fn check_distinct(
     } else {
         Err(format!("Non-distinct property values: {} must all be different", clashing.join(", ")))
     }
+}
+
+/// The value of textBooleanTrueRep or textBooleanFalseRep: a non-empty list of literals.
+pub fn boolean_reps(prop: &str, v: &str) -> Result<Vec<String>, String> {
+    let l = parse_literal_list(v, EntityRules::DELIMITER)?;
+    if l.is_empty() {
+        return Err(format!("Property {prop} must not be empty"));
+    }
+    Ok(l.iter().map(|x| x.unparse_text("\n")).collect())
 }
