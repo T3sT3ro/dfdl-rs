@@ -60,7 +60,7 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
                     .input
                     .read_unsigned(pos + n * 8, rest as u32, dfdl_io::ByteOrder::BigEndian, bit_order)
                     .unwrap_or(0);
-                bytes.push(v as u8);
+                bytes.push(partial_byte(v as u8, rest as u32, bit_order));
             }
             Value::HexBinary(bytes)
         }
@@ -360,6 +360,17 @@ fn parse_calendar(
     }
 }
 
+/// The last byte of a hexBinary that is `rest` bits too long: with
+/// mostSignificantBitFirst its bits are the high bits of the byte, otherwise the low bits.
+fn partial_byte(v: u8, rest: u32, bit_order: BitOrder) -> u8 {
+    if bit_order == BitOrder::MostSignificantBitFirst { v << (8 - rest) } else { v }
+}
+
+/// The inverse of `partial_byte`: the `rest` data bits of the last byte.
+fn partial_bits(byte: u8, rest: u32, bit_order: BitOrder) -> u8 {
+    if bit_order == BitOrder::MostSignificantBitFirst { byte >> (8 - rest) } else { byte & ((1u16 << rest) - 1) as u8 }
+}
+
 /// Writes a non-negative number in `bits` bits (unparsing).
 fn write_big_unsigned(st: &mut PState<'_>, v: &BigInt, bits: u64, bo: ByteOrder) {
     let bit_order = st.bit_order;
@@ -375,70 +386,6 @@ fn write_big_unsigned(st: &mut PState<'_>, v: &BigInt, bits: u64, bo: ByteOrder)
         st.out.write_bytes(&le, bit_order);
     }
     st.pos = st.out.bit_len();
-}
-
-/// Writes a binary calendar: seconds or milliseconds since dfdl:binaryCalendarEpoch, or the
-/// digits of dfdl:calendarPattern as packed decimal (spec 13.15).
-fn unparse_calendar(
-    st: &mut PState<'_>,
-    s: &SimpleType,
-    v: &Value,
-    bits: Option<u64>,
-    bo: ByteOrder,
-    what: &str,
-) -> PResult<()> {
-    let b = s.binary.as_ref().expect("binary representation");
-    let (Value::Date(cal) | Value::Time(cal) | Value::DateTime(cal)) = v else {
-        return Err(st.ue_for(what, format!("Cannot write {} as {}", v.prim_type(), s.prim)));
-    };
-    let rep = b.calendar_rep.unwrap_or(BinaryCalendarRep::BinarySeconds);
-    match rep {
-        BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds => {
-            let n = bits.ok_or_else(|| st.sde(what, format!("The length of a binary {} is not known", s.prim)))?;
-            let epoch_text = b.calendar_epoch.as_deref().unwrap_or("1970-01-01T00:00:00+00:00");
-            let epoch = Calendar::parse_date_time(epoch_text)
-                .map_err(|m| st.sde(what, format!("Invalid binaryCalendarEpoch: {m}")))?;
-            // A time has no date: it is a time on the day of the epoch.
-            let cal = if s.prim == PrimType::Time {
-                Calendar { year: epoch.year, month: epoch.month, day: epoch.day, ..cal.clone() }
-            } else {
-                cal.clone()
-            };
-            let nanos = cal.unix_nanos() - epoch.unix_nanos();
-            let unit = if rep == BinaryCalendarRep::BinaryMilliseconds { 1_000_000 } else { 1_000_000_000 };
-            let x = BigInt::from(nanos.div_euclid(unit));
-            let lo = -(BigInt::from(1) << (n - 1));
-            let hi = (BigInt::from(1) << (n - 1)) - 1;
-            if x < lo || x > hi {
-                return Err(st.ue_for(what, format!("The value {v} does not fit in {n} bits of {rep}")));
-            }
-            let raw = if x.sign() == Sign::Minus { x + (BigInt::from(1) << n) } else { x };
-            write_big_unsigned(st, &raw, n, bo);
-        }
-        BinaryCalendarRep::Bcd | BinaryCalendarRep::Packed | BinaryCalendarRep::Ibm4690Packed => {
-            let Some(tc) = s.text.as_ref().and_then(|t| t.calendar.as_ref()) else {
-                return Err(st.sde(what, "A packed calendar needs dfdl:calendarPattern"));
-            };
-            let text = crate::features::calendar::format(v, s.prim, tc).map_err(|m| st.ue_for(what, m))?;
-            if !text.bytes().all(|c| c.is_ascii_digit()) {
-                return Err(st.sde(
-                    what,
-                    format!("The calendar pattern of a packed {rep} calendar must give only digits, not '{text}'"),
-                ));
-            }
-            let nrep = match rep {
-                BinaryCalendarRep::Bcd => BinaryNumberRep::Bcd,
-                BinaryCalendarRep::Packed => BinaryNumberRep::Packed,
-                _ => BinaryNumberRep::Ibm4690Packed,
-            };
-            // Like Daffodil, the digits are written as a number, without leading zeros.
-            let int: BigInt = text.parse().unwrap_or_default();
-            let out = encode_packed(nrep, &int, b, bits.map(|n| n / 8)).map_err(|m| st.ue_for(what, m))?;
-            st.out.write_bytes(&out, st.bit_order);
-            st.pos = st.out.bit_len();
-        }
-    }
-    Ok(())
 }
 
 /// Writes a simple value with binary representation (unparsing), the inverse of [`parse`].
@@ -463,6 +410,20 @@ pub fn unparse(
             let len = bytes.len() as u64 * 8;
             // Without a specified length, the data is filled up to the minLength facet.
             let bits = bits.or_else(|| s.facets.min_length.map(|m| (m * 8).max(len)));
+            // A length that is not whole bytes: only some bits of the last byte are data.
+            let bit_order = st.bit_order;
+            if let (Some(n), Some((&last, whole))) = (bits, bytes.split_last())
+                && n % 8 != 0
+                && len == n.div_ceil(8) * 8
+                && partial_byte(partial_bits(last, (n % 8) as u32, bit_order), (n % 8) as u32, bit_order) == last
+            {
+                let rest = (n % 8) as u32;
+                st.out.write_bytes(whole, bit_order);
+                let v = partial_bits(last, rest, bit_order);
+                st.out.write_unsigned(u64::from(v), rest, dfdl_io::ByteOrder::BigEndian, bit_order);
+                st.pos = st.out.bit_len();
+                return Ok(());
+            }
             if let Some(n) = bits
                 && len > n
             {
@@ -540,6 +501,70 @@ pub fn unparse(
         (p, v) if p.is_calendar() => unparse_calendar(st, s, v, bits, bo, what)?,
         (p, _) => {
             return Err(st.ue_for(what, format!("Unparsing binary {p} with this representation is not supported")));
+        }
+    }
+    Ok(())
+}
+
+/// Writes a binary calendar: seconds or milliseconds since dfdl:binaryCalendarEpoch, or the
+/// digits of dfdl:calendarPattern as packed decimal (spec 13.15).
+fn unparse_calendar(
+    st: &mut PState<'_>,
+    s: &SimpleType,
+    v: &Value,
+    bits: Option<u64>,
+    bo: ByteOrder,
+    what: &str,
+) -> PResult<()> {
+    let b = s.binary.as_ref().expect("binary representation");
+    let (Value::Date(cal) | Value::Time(cal) | Value::DateTime(cal)) = v else {
+        return Err(st.ue_for(what, format!("Cannot write {} as {}", v.prim_type(), s.prim)));
+    };
+    let rep = b.calendar_rep.unwrap_or(BinaryCalendarRep::BinarySeconds);
+    match rep {
+        BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds => {
+            let n = bits.ok_or_else(|| st.sde(what, format!("The length of a binary {} is not known", s.prim)))?;
+            let epoch_text = b.calendar_epoch.as_deref().unwrap_or("1970-01-01T00:00:00+00:00");
+            let epoch = Calendar::parse_date_time(epoch_text)
+                .map_err(|m| st.sde(what, format!("Invalid binaryCalendarEpoch: {m}")))?;
+            // A time has no date: it is a time on the day of the epoch.
+            let cal = if s.prim == PrimType::Time {
+                Calendar { year: epoch.year, month: epoch.month, day: epoch.day, ..cal.clone() }
+            } else {
+                cal.clone()
+            };
+            let nanos = cal.unix_nanos() - epoch.unix_nanos();
+            let unit = if rep == BinaryCalendarRep::BinaryMilliseconds { 1_000_000 } else { 1_000_000_000 };
+            let x = BigInt::from(nanos.div_euclid(unit));
+            let lo = -(BigInt::from(1) << (n - 1));
+            let hi = (BigInt::from(1) << (n - 1)) - 1;
+            if x < lo || x > hi {
+                return Err(st.ue_for(what, format!("The value {v} does not fit in {n} bits of {rep}")));
+            }
+            let raw = if x.sign() == Sign::Minus { x + (BigInt::from(1) << n) } else { x };
+            write_big_unsigned(st, &raw, n, bo);
+        }
+        BinaryCalendarRep::Bcd | BinaryCalendarRep::Packed | BinaryCalendarRep::Ibm4690Packed => {
+            let Some(tc) = s.text.as_ref().and_then(|t| t.calendar.as_ref()) else {
+                return Err(st.sde(what, "A packed calendar needs dfdl:calendarPattern"));
+            };
+            let text = crate::features::calendar::format(v, s.prim, tc).map_err(|m| st.ue_for(what, m))?;
+            if !text.bytes().all(|c| c.is_ascii_digit()) {
+                return Err(st.sde(
+                    what,
+                    format!("The calendar pattern of a packed {rep} calendar must give only digits, not '{text}'"),
+                ));
+            }
+            let nrep = match rep {
+                BinaryCalendarRep::Bcd => BinaryNumberRep::Bcd,
+                BinaryCalendarRep::Packed => BinaryNumberRep::Packed,
+                _ => BinaryNumberRep::Ibm4690Packed,
+            };
+            // Like Daffodil, the digits are written as a number, without leading zeros.
+            let int: BigInt = text.parse().unwrap_or_default();
+            let out = encode_packed(nrep, &int, b, bits.map(|n| n / 8)).map_err(|m| st.ue_for(what, m))?;
+            st.out.write_bytes(&out, st.bit_order);
+            st.pos = st.out.bit_len();
         }
     }
     Ok(())
