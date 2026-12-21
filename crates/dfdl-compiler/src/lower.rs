@@ -85,7 +85,13 @@ impl Lowerer {
 
     pub fn finish(self, roots: Vec<ElementId>, variables: Vec<dfdl_ir::VariableDef>) -> (Schema, Vec<Diagnostic>) {
         let elements = self.elements.into_iter().map(|e| e.expect("every reserved element is filled")).collect();
-        (Schema { elements, roots, variables, tunables: self.opts.tunables }, self.warnings)
+        let mut prefixes = std::collections::BTreeMap::new();
+        for d in &self.set.docs {
+            if let Some(p) = d.xml.root.scope.prefix_for(&d.tns) {
+                prefixes.entry(d.tns.clone()).or_insert_with(|| p.to_string());
+            }
+        }
+        (Schema { elements, roots, variables, tunables: self.opts.tunables, prefixes }, self.warnings)
     }
 
     pub fn qname_at(&self, doc: DocId, e: &XmlElement, lexical: &str) -> Result<QName, Diagnostic> {

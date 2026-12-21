@@ -83,6 +83,12 @@ impl Processor {
         dfdl_runtime::parse(&self.schema, self.root, data, bit_len, opts)
     }
 
+    /// Writes the visible part of an infoset as indented XML, with the namespace prefixes
+    /// of the schema.
+    pub fn to_xml(&self, infoset: &Infoset) -> String {
+        dfdl_xml::infoset_to_xml(infoset, &self.schema.prefixes)
+    }
+
     /// Writes an infoset as data.
     pub fn unparse(&self, input: &InputElement, opts: &UnparseOptions) -> UnparseOutcome {
         dfdl_runtime::unparse(&self.schema, self.root, input, opts)
@@ -91,5 +97,5 @@ impl Processor {
 
 /// Writes the visible part of an infoset as indented XML.
 pub fn to_xml(infoset: &Infoset) -> String {
-    dfdl_xml::infoset_to_xml(infoset, BTreeMap::new())
+    dfdl_xml::infoset_to_xml(infoset, &BTreeMap::new())
 }
