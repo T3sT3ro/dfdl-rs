@@ -136,6 +136,18 @@ impl Infoset {
     }
 
     /// The child elements of `id` that have the given name.
+    /// The visible part of the tree under `id` as input for the unparser, as an infoset
+    /// writer and reader would pass it on.
+    pub fn to_input(&self, id: NodeId) -> InputElement {
+        let n = self.node(id);
+        InputElement {
+            name: n.name.clone(),
+            nil: n.nilled.then(|| "true".to_string()),
+            text: n.value.as_ref().map(Value::to_canonical_string).unwrap_or_default(),
+            children: n.children.iter().filter(|c| !self.node(**c).hidden).map(|c| self.to_input(*c)).collect(),
+        }
+    }
+
     pub fn children_named<'a>(&'a self, id: NodeId, name: &'a QName) -> impl Iterator<Item = NodeId> + 'a {
         self.node(id).children.iter().copied().filter(move |c| &self.node(*c).name == name)
     }
