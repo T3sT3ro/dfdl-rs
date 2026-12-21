@@ -89,7 +89,13 @@ fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
         },
         (PrimType::Boolean, Representation::Text) => {
             let b = s.text.as_ref().and_then(|t| t.boolean.as_ref()).expect("text booleans have reps");
-            let n = b.true_reps.iter().chain(&b.false_reps).map(|r| r.chars().count()).max().unwrap_or(0) as u64;
+            let (Some(t), Some(f)) = (b.true_reps.as_const(), b.false_reps.as_const()) else {
+                return Err(ps.sde(
+                    "lengthKind 'implicit' for xs:boolean needs textBooleanTrueRep and textBooleanFalseRep \
+                     that are not expressions",
+                ));
+            };
+            let n = t.iter().chain(f).map(|r| r.chars().count()).max().unwrap_or(0) as u64;
             Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Characters })
         }
         (_, Representation::Text) => not_allowed(),

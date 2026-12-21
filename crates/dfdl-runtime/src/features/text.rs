@@ -71,9 +71,16 @@ pub fn convert(st: &PState<'_>, prim: PrimType, rep: &TextRep, text: &str, node:
         PrimType::HexBinary => Value::parse_lexical(PrimType::HexBinary, text).map_err(fail),
         PrimType::Boolean => {
             let b = rep.boolean.as_ref().expect("text booleans have reps");
-            if b.true_reps.iter().any(|r| r == text) {
+            let cur = Some(crate::expr_ctx::NodeRef::Real(node));
+            let reps = |p, name| {
+                crate::expr_ctx::prop(st, p, cur, what, |v| dfdl_ir::text::boolean_reps(name, &v.to_canonical_string()))
+            };
+            let matches = |reps: Vec<String>| {
+                reps.iter().any(|r| if b.ignore_case { r.to_lowercase() == text.to_lowercase() } else { r == text })
+            };
+            if matches(reps(&b.true_reps, "textBooleanTrueRep")?) {
                 Ok(Value::Boolean(true))
-            } else if b.false_reps.iter().any(|r| r == text) {
+            } else if matches(reps(&b.false_reps, "textBooleanFalseRep")?) {
                 Ok(Value::Boolean(false))
             } else {
                 Err(fail(format!("Unable to parse xs:boolean from text '{text}'")))
