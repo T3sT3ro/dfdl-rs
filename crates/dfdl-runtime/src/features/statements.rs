@@ -43,7 +43,13 @@ fn lexical_value(
 /// dfdl:setVariable of the same instance is an error.
 pub fn read_variable(st: &PState<'_>, name: &QName) -> Result<Value, ExprError> {
     let id = find_variable(st, name).ok_or_else(|| ExprError::static_err(format!("Undefined variable: {name}")))?;
+    read_variable_id(st, id)
+}
+
+/// Reads the variable `id`, like [`read_variable`].
+pub fn read_variable_id(st: &PState<'_>, id: VariableId) -> Result<Value, ExprError> {
     let i = id.0 as usize;
+    let name = &st.schema.variables[i].name;
     let dir = st.schema.variables[i].direction;
     if !dir.applies(st.unparsing) {
         let doing = if st.unparsing { "unparsing" } else { "parsing" };
@@ -131,20 +137,35 @@ pub fn set_variables(st: &mut PState<'_>, s: &Statements, current: Option<NodeRe
         let w = what(st, sv.var);
         let v = lexical_value(st, sv.var, &sv.value, current)
             .map_err(|e| expr_ctx::expr_err(e, &format!("dfdl:setVariable of {w}"), st.pos).with_loc(&sv.loc))?;
-        let mut vars = st.vars.borrow_mut();
-        let inst = vars.stacks[sv.var.0 as usize].last_mut().expect("every variable has an instance");
-        if inst.set {
-            drop(vars);
-            return Err(st.sde(&w, format!("Cannot set {w} twice. State was: VariableSet.")));
-        }
-        if inst.read {
-            drop(vars);
-            return Err(st.sde(&w, format!("Cannot set {w} after reading the default value. State was: VariableRead.")));
-        }
-        inst.value = Some(v);
-        inst.set = true;
+        assign(st, sv.var, v)?;
     }
     Ok(())
+}
+
+/// Sets the current instance of a variable to `v`, which already has the type of the
+/// variable. A variable instance is set once, and not after it was read.
+fn assign(st: &PState<'_>, var: VariableId, v: Value) -> PResult<()> {
+    let w = what(st, var);
+    let mut vars = st.vars.borrow_mut();
+    let inst = vars.stacks[var.0 as usize].last_mut().expect("every variable has an instance");
+    if inst.set {
+        drop(vars);
+        return Err(st.sde(&w, format!("Cannot set {w} twice. State was: VariableSet.")));
+    }
+    if inst.read {
+        drop(vars);
+        return Err(st.sde(&w, format!("Cannot set {w} after reading the default value. State was: VariableRead.")));
+    }
+    inst.value = Some(v);
+    inst.set = true;
+    Ok(())
+}
+
+/// Sets a variable to a value that the processor computed, such as the result of a layer.
+pub fn set_variable_value(st: &PState<'_>, var: VariableId, v: &Value) -> PResult<()> {
+    let def = &st.schema.variables[var.0 as usize];
+    let v = v.cast_to(def.prim).map_err(|m| st.sde(&what(st, var), m))?;
+    assign(st, var, v)
 }
 
 /// Checks dfdl:assert and dfdl:discriminator with testKind 'pattern' at the current position.

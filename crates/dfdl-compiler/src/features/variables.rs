@@ -88,5 +88,6 @@ pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
         });
     }
     l.variable_ids = out.iter().map(|v| v.name.clone()).collect();
+    l.variable_prims = out.iter().map(|v| v.prim).collect();
     Ok(out)
 }

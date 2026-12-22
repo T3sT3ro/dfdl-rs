@@ -112,12 +112,17 @@ pub struct Mark {
     warnings: usize,
 }
 
+/// Holds the data that layers decode while parsing, for as long as the parse.
+pub type Buffers = typed_arena::Arena<Vec<u8>>;
+
 /// Identifies one occurrence of a choice in the augmented infoset (unparsing).
 pub type ChoiceKey = (NodeId, usize, *const dfdl_ir::Choice);
 
 pub struct PState<'a> {
     pub schema: &'a Schema,
+    /// The data being parsed: the input, or the data that a layer decoded.
     pub input: BitReader<'a>,
+    pub buffers: &'a Buffers,
     /// The current position in bits.
     pub pos: u64,
     /// The end of the current enclosing length, in bits.
@@ -160,7 +165,7 @@ pub struct PState<'a> {
 pub const MAX_STEPS: u64 = 20_000_000;
 
 impl<'a> PState<'a> {
-    pub fn new(schema: &'a Schema, input: BitReader<'a>) -> Self {
+    pub fn new(schema: &'a Schema, input: BitReader<'a>, buffers: &'a Buffers) -> Self {
         let mut stacks = Vec::new();
         for _ in &schema.variables {
             stacks.push(vec![VarInstance::default()]);
@@ -168,6 +173,7 @@ impl<'a> PState<'a> {
         PState {
             schema,
             input,
+            buffers,
             pos: 0,
             limit: input.bit_len(),
             infoset: Infoset::new(),

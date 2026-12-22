@@ -5,6 +5,7 @@ pub mod binary;
 pub mod calendar;
 pub mod choice;
 pub mod element;
+pub mod layer;
 pub mod length;
 pub mod markup;
 pub mod nil;

@@ -77,7 +77,7 @@ impl PropSet {
         Diagnostic::sde(msg).with_component(self.what.clone()).with_loc(Some(self.loc.clone()))
     }
 
-    fn sde_at(&self, v: &PropVal, msg: impl Into<String>) -> Diagnostic {
+    pub(crate) fn sde_at(&self, v: &PropVal, msg: impl Into<String>) -> Diagnostic {
         Diagnostic::sde(msg).with_component(self.what.clone()).with_loc(Some(v.loc.clone()))
     }
 

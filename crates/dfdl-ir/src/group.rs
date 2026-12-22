@@ -1,9 +1,12 @@
 //! Model groups: sequences and choices (spec 14, 15).
 
 use crate::markup::Separator;
-use crate::{ElementId, Prop, TermCommon};
+use crate::{ElementId, Prop, TermCommon, VariableId};
+use dfdl_core::QName;
+use dfdl_core::ports::Layer;
 use dfdl_core::props::{LengthUnits, SequenceKind};
 use dfdl_expr::CompiledExpr;
+use std::fmt;
 use std::sync::Arc;
 
 /// A member of a model group.
@@ -24,6 +27,30 @@ pub struct Sequence {
     pub initiated_content: bool,
     /// The sequence is the target of dfdl:hiddenGroupRef.
     pub hidden: bool,
+    /// The layer that transforms the data of the sequence (dfdlx:layer, a Daffodil
+    /// extension).
+    pub layer: Option<LayerUse>,
+}
+
+/// A layer of a sequence, with the variables that it reads and sets.
+#[derive(Clone)]
+pub struct LayerUse {
+    pub name: QName,
+    pub layer: Arc<dyn Layer>,
+    /// The parameter variables, in the order of [`Layer::parameters`].
+    pub params: Vec<VariableId>,
+    /// The result variables, in the order of [`Layer::results`].
+    pub results: Vec<VariableId>,
+}
+
+impl fmt::Debug for LayerUse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LayerUse")
+            .field("name", &self.name)
+            .field("params", &self.params)
+            .field("results", &self.results)
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug)]
