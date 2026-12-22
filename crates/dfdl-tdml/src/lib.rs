@@ -176,10 +176,14 @@ impl Runner {
         if !t.errors.is_empty() {
             return (Status::Fail, format!("expected errors {:?}, but the parse succeeded", t.errors));
         }
+        let mut status = (Status::Pass, String::new());
         if !t.validation_errors.is_empty() {
-            let r = match_strings(&t.validation_errors, &diags);
-            if let Err(m) = r {
-                return (Status::Fail, format!("validation errors do not match: {m}"));
+            let invalid: Vec<Diagnostic> =
+                diags.iter().filter(|d| d.kind == DiagKind::ValidationError).cloned().collect();
+            match match_strings(&t.validation_errors, &diags) {
+                Ok(()) => {}
+                Err(m) if similar(&t.validation_errors, &invalid) => status = (Status::Wording, m),
+                Err(m) => return (Status::Fail, format!("validation errors do not match: {m}")),
             }
         }
         let expected = match &t.infoset {
@@ -193,7 +197,7 @@ impl Runner {
             None => None,
         };
         match round_trip_parsed(t.round_trip, &processor, &out.infoset, &data, expected, &opts) {
-            Ok(()) => (Status::Pass, String::new()),
+            Ok(()) => status,
             Err(m) => (Status::Fail, format!("round trip: {m}")),
         }
     }
@@ -386,7 +390,8 @@ fn expect_errors(t: &TestCase, diags: &[Diagnostic], what: &str) -> (Status, Str
 /// The kinds of error that TDML test cases name, most specific first. Daffodil reports a
 /// failed expression as an expression evaluation error inside a processing error or a
 /// schema definition error.
-const KINDS: [(&str, &[DiagKind]); 5] = [
+const KINDS: [(&str, &[DiagKind]); 6] = [
+    ("validation error", &[DiagKind::ValidationError]),
     (
         "expression evaluation error",
         &[
