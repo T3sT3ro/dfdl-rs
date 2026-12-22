@@ -845,7 +845,10 @@ impl<C: Context> Args<'_, '_, C> {
         };
         match v {
             Value::DateTime(c) | Value::Date(c) | Value::Time(c) if v.prim_type() == expected => Ok(c),
-            _ => Err(self.err(format!("the argument '{v}' must have type {expected}, but has type {}", v.prim_type()))),
+            _ => Err(self.type_err(format!(
+                "the argument '{v}' has type {}, which cannot be converted to {expected}",
+                v.prim_type()
+            ))),
         }
     }
 

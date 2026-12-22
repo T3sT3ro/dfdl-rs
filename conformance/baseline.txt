@@ -476,9 +476,7 @@ org/apache/daffodil/section23/dfdl_expressions/expressions3.tdml: test_polymorph
 org/apache/daffodil/section23/dfdl_expressions/expressions3.tdml: test_polymorphic_expr_4
 org/apache/daffodil/section23/dfdl_expressions/expressions3.tdml: test_polymorphic_expr_5
 org/apache/daffodil/section23/dfdl_expressions/expressions3.tdml: test_polymorphic_expr_6
-org/apache/daffodil/section23/dfdl_expressions/functions.tdml: functionFail01
 org/apache/daffodil/section23/dfdl_expressions/functions.tdml: functionFail02
-org/apache/daffodil/section23/dfdl_expressions/functions.tdml: functionFail03
 org/apache/daffodil/section23/dfdl_expressions/functions.tdml: timeFunctions01
 org/apache/daffodil/section23/dfdl_expressions/functions.tdml: timeFunctions02
 org/apache/daffodil/section23/dfdl_functions/CurrentPosition.tdml: testCurrentPosition1
