@@ -135,6 +135,11 @@ impl Lowerer {
         Ok(())
     }
 
+    /// Forgets the definitions that were being lowered when an error stopped the lowering.
+    pub fn clear_stack(&mut self) {
+        self.stack.clear();
+    }
+
     fn leave(&mut self) {
         self.stack.pop();
     }
