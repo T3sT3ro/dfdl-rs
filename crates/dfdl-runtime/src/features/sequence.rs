@@ -210,9 +210,6 @@ pub fn optional_item(
     let pou = st.pous.pop().expect("pushed above");
     let outcome = match r {
         Ok((start, end)) => {
-            if sep.is_none() {
-                return Ok(Optional::Present);
-            }
             // An optional occurrence with the empty representation adds nothing to the
             // infoset (spec 9.4.2), unless a discriminator said that it is there.
             if start == end && !pou.resolved {

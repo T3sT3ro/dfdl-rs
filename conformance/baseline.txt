@@ -368,7 +368,6 @@ org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: whiteSpaceDuringLen
 org/apache/daffodil/section05/simple_types/WhiteSpace.tdml: redefinedFormat
 org/apache/daffodil/section05/simple_types/WhiteSpace.tdml: whiteSpaceDuringLax
 org/apache/daffodil/section06/entities/Entities.tdml: dataDumpEncoding
-org/apache/daffodil/section06/entities/Entities.tdml: emptyStringEntityInitiator_03
 org/apache/daffodil/section06/entities/Entities.tdml: emptyStringEntityTermInExpressionDelimited_01
 org/apache/daffodil/section06/entities/Entities.tdml: whitespace_01
 org/apache/daffodil/section06/entities/Entities.tdml: whitespace_03
@@ -604,6 +603,7 @@ org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_01ic
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_03
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_04
 org/apache/daffodil/section13/nillable/literal-value-nils.tdml: binary_01
+org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
 org/apache/daffodil/section13/nillable/nillable.tdml: litNil4b
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset07
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset08
@@ -643,7 +643,6 @@ org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICTrailingOverpunchedS
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICTrailingOverpunchedSign_B2
 org/apache/daffodil/section14/occursCountKind/ockImplicit.tdml: ockImplicit12
 org/apache/daffodil/section14/sequence_groups/HiddenSequences.tdml: ComplexTypeWithHiddenGroupRefSequence1
-org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: AS000
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: SeqGrp546
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: emptySequenceSDE
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupAttributeNotation
