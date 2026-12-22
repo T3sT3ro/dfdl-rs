@@ -85,6 +85,10 @@ pub struct Schema {
 /// defaults are those of Daffodil.
 #[derive(Clone, Debug)]
 pub struct Tunables {
+    /// The result of dfdl:inputValueCalc and dfdl:outputValueCalc can be of a type that is
+    /// promoted to the type of the element, such as xs:decimal for xs:double. If not, the
+    /// types must be the same, except for integer types.
+    pub allow_expression_result_coercion: bool,
     /// A signed binary number of 1 bit is read as unsigned instead of being an error.
     pub allow_signed_integer_length_1_bit: bool,
     /// The largest length in bits of binary xs:integer and xs:decimal values.
@@ -109,6 +113,7 @@ pub struct Tunables {
 impl Default for Tunables {
     fn default() -> Self {
         Tunables {
+            allow_expression_result_coercion: true,
             allow_signed_integer_length_1_bit: true,
             max_binary_number_length_in_bits: None,
             max_occurs_bounds: i32::MAX as u64,
@@ -130,6 +135,7 @@ impl Tunables {
             value.trim().parse().map_err(|_| format!("'{value}' is not a valid value for the tunable {name}"))
         }
         match name {
+            "allowExpressionResultCoercion" => self.allow_expression_result_coercion = parse(name, value)?,
             "allowSignedIntegerLength1Bit" => self.allow_signed_integer_length_1_bit = parse(name, value)?,
             "maxBinaryNumberLengthInBits" => self.max_binary_number_length_in_bits = Some(parse(name, value)?),
             "maxOccursBounds" => self.max_occurs_bounds = parse(name, value)?,

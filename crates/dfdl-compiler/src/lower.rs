@@ -307,8 +307,9 @@ impl Lowerer {
                 // A constant number that does not fit the type is a Schema Definition Error.
                 // A string is converted from its lexical form when parsing, which can fail
                 // with a Parse Error.
+                let coercion = self.opts.tunables.allow_expression_result_coercion;
                 for e in ivc.iter().chain(&ovc) {
-                    check_result_type(&ps, e, prim)?;
+                    check_result_type(&ps, e, prim, coercion)?;
                 }
                 if let Some(Ok(v)) = ivc.as_ref().and_then(|e| e.constant_result())
                     && !matches!(v, Value::String(_))
@@ -797,11 +798,20 @@ fn check_prefix_properties(ps: &PropSet, stmts: &dfdl_ir::Statements, ty: &str) 
 /// type of the element (spec 17). Like XPath 2.0 (Appendix B.1), an integer can be used for
 /// any number, a decimal or float is promoted to a float or double, and an xs:anyURI to a
 /// string, but no number is narrowed. Integers of other integer types are checked for their
-/// range when they are used, and strings are converted from their lexical form.
-fn check_result_type(ps: &PropSet, e: &dfdl_expr::CompiledExpr, prim: PrimType) -> Result<(), Diagnostic> {
+/// range when they are used, and strings are converted from their lexical form. Without
+/// `coercion` (Daffodil's tunable allowExpressionResultCoercion), only integer types can be
+/// used for each other.
+fn check_result_type(
+    ps: &PropSet,
+    e: &dfdl_expr::CompiledExpr,
+    prim: PrimType,
+    coercion: bool,
+) -> Result<(), Diagnostic> {
     let Some(from) = e.static_type() else { return Ok(()) };
     let ok = from == prim
         || match from {
+            f if f.is_integer() && prim.is_integer() => true,
+            _ if !coercion => false,
             f if f.is_integer() => prim.is_numeric(),
             PrimType::Decimal => matches!(prim, PrimType::Float | PrimType::Double),
             PrimType::Float => prim == PrimType::Double,
