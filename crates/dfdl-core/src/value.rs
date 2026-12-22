@@ -481,31 +481,26 @@ impl Value {
             PrimType::Boolean => match t {
                 "true" | "1" => Value::Boolean(true),
                 "false" | "0" => Value::Boolean(false),
-                _ => return Err(format!("'{s}' is not a valid xs:boolean")),
+                _ => return Err(not_valid(s, ty)),
             },
             ty if ty.is_integer() => {
                 let digits = t.strip_prefix('+').unwrap_or(t);
-                let i = BigInt::from_str(digits).map_err(|_| format!("'{s}' is not a valid {ty}"))?;
+                let i = BigInt::from_str(digits).map_err(|_| not_valid(s, ty))?;
                 check_integer_range(ty, &i)?;
                 Value::Integer(i)
             }
             PrimType::Decimal => {
                 if t.contains(['e', 'E']) || t.is_empty() {
-                    return Err(format!("'{s}' is not a valid xs:decimal"));
+                    return Err(not_valid(s, ty));
                 }
-                let d = BigDecimal::from_str(t.strip_prefix('+').unwrap_or(t))
-                    .map_err(|_| format!("'{s}' is not a valid xs:decimal"))?;
+                let d = BigDecimal::from_str(t.strip_prefix('+').unwrap_or(t)).map_err(|_| not_valid(s, ty))?;
                 Value::Decimal(d)
             }
-            PrimType::Float => {
-                Value::Float(parse_xsd_double(t).ok_or_else(|| format!("'{s}' is not a valid xs:float"))? as f32)
+            PrimType::Float => Value::Float(parse_xsd_double(t).ok_or_else(|| not_valid(s, ty))? as f32),
+            PrimType::Double => Value::Double(parse_xsd_double(t).ok_or_else(|| not_valid(s, ty))?),
+            PrimType::HexBinary => {
+                Value::HexBinary(parse_hex(t).ok_or_else(|| format!("{}: {}", not_valid(s, ty), hex_problem(t)))?)
             }
-            PrimType::Double => {
-                Value::Double(parse_xsd_double(t).ok_or_else(|| format!("'{s}' is not a valid xs:double"))?)
-            }
-            PrimType::HexBinary => Value::HexBinary(
-                parse_hex(t).ok_or_else(|| format!("'{s}' is not a valid xs:hexBinary: {}", hex_problem(t)))?,
-            ),
             PrimType::Date | PrimType::Time | PrimType::DateTime => {
                 let fail = |m: String| format!("Failed to parse {ty} from string: {s} ({m})");
                 match ty {
@@ -644,9 +639,14 @@ pub fn check_integer_range(ty: PrimType, i: &BigInt) -> Result<(), String> {
     if let Some((lo, hi)) = ty.integer_range()
         && (i < &lo || hi.as_ref().is_some_and(|h| i > h))
     {
-        return Err(format!("Value {i} is not a valid {ty}: it is out of range for type {ty}"));
+        return Err(format!("{}, because it is out of range for type {ty}", not_valid(&i.to_string(), ty)));
     }
     Ok(())
+}
+
+/// The error for a lexical form that is not a value of a type.
+fn not_valid(s: &str, ty: PrimType) -> String {
+    format!("Cannot convert '{s}' to {ty}: it is not a valid {ty}")
 }
 
 /// Formats a decimal in plain notation without trailing fractional zeros.
