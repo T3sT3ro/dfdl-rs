@@ -3,6 +3,7 @@
 use crate::features::markup::literal_matches_text;
 use dfdl_core::Value;
 use dfdl_core::props::NilKind;
+use dfdl_io::charset::Charset;
 use dfdl_ir::Element;
 use dfdl_ir::literals::LiteralPart;
 use std::cmp::Ordering;
@@ -26,6 +27,32 @@ pub fn text_is_nil(e: &Element, raw: &str, trimmed: &str, ignore_case: bool) -> 
         }
         NilKind::LogicalValue => false,
     }
+}
+
+/// True if fixed-length binary data is the nil representation of nilKind 'literalCharacter':
+/// every byte is the nil byte (spec 13.16). A nil character is encoded in the element's
+/// encoding, as a single byte.
+pub fn bytes_are_nil(e: &Element, bytes: &[u8], charset: Option<Charset>) -> bool {
+    let Some(n) = &e.nil else { return false };
+    if n.kind != NilKind::LiteralCharacter || bytes.is_empty() {
+        return false;
+    }
+    let nil_byte = match n.literals.first().and_then(|l| l.parts.first()) {
+        Some(LiteralPart::Byte(b)) => Some(*b),
+        Some(LiteralPart::Char(c)) => match charset {
+            Some(cs) => {
+                let mut units = Vec::new();
+                cs.encode(*c, |u, w| units.push((u, w)));
+                match units[..] {
+                    [(u, 8)] => u8::try_from(u).ok(),
+                    _ => None,
+                }
+            }
+            None => u8::try_from(*c as u32).ok(),
+        },
+        _ => None,
+    };
+    nil_byte.is_some_and(|b| bytes.iter().all(|x| *x == b))
 }
 
 /// True if a parsed value is one of the nil logical values (nilKind 'logicalValue').

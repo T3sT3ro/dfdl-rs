@@ -597,7 +597,6 @@ org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthPro
 org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_tooLongFailure
 org/apache/daffodil/section13/boolean/boolean.tdml: booleanDefaultSDE
 org/apache/daffodil/section13/boolean/boolean.tdml: booleanInputValueCalcError
-org/apache/daffodil/section13/nillable/literal-character-nils.tdml: binary_01
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_01ic
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_03
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_04
