@@ -543,8 +543,8 @@ fn similar(expected: &[String], errors: &[Diagnostic]) -> bool {
 /// True if the errors say much the same as the expected strings: at least half of the
 /// significant words of the expected strings occur in the messages or schema components of
 /// the errors, apart from their endings, and so does every number. Words of three characters or more count, except
-/// common ones. Strings that name a kind of error or a file do not count, and neither do the
-/// file names and locations in the errors.
+/// common ones. Strings that name a kind of error, a file or a position in the data, such as
+/// "byte 14", do not count, and neither do the file names and locations in the errors.
 fn similar_text(expected: &[String], errors: &[Diagnostic], allow_no_words: bool) -> bool {
     let all = errors
         .iter()
@@ -559,6 +559,7 @@ fn similar_text(expected: &[String], errors: &[Diagnostic], allow_no_words: bool
         .map(|e| e.trim().to_lowercase())
         .filter(|e| !KINDS.iter().any(|(name, _)| e == name))
         .filter(|e| !(e.ends_with(".xsd") || e.ends_with(".tdml")))
+        .filter(|e| !is_data_position(e))
         .flat_map(|e| {
             e.split(|c: char| !(c.is_alphanumeric() || c == ':' || c == '_'))
                 .map(|w| w.trim_matches(':').to_string())
@@ -577,6 +578,15 @@ fn similar_text(expected: &[String], errors: &[Diagnostic], allow_no_words: bool
     }
     let found = significant.iter().filter(|w| all.contains(stem(w))).count();
     2 * found >= significant.len()
+}
+
+/// True for a position in the data, such as "byte 14" or "bit 112".
+fn is_data_position(s: &str) -> bool {
+    let mut words = s.split_whitespace();
+    matches!(
+        (words.next(), words.next(), words.next()),
+        (Some("byte" | "bit"), Some(n), None) if n.chars().all(|c| c.is_ascii_digit())
+    )
 }
 
 /// A word without the ending of a plural, a past tense or a gerund, so that "elements"
@@ -622,6 +632,13 @@ mod tests {
         assert!(match_strings(&expected, &errs).is_err());
         assert!(similar(&expected, &errs));
         assert!(similar(&strings(&["Binary xs:float must be 32 bits"]), &errs));
+    }
+
+    #[test]
+    fn data_positions_are_not_wording() {
+        let errs = [Diagnostic::new(DiagKind::ValidationError, "Element e is not valid: value '5' is too large")];
+        assert!(similar(&strings(&["5", "e", "not valid", "byte 14"]), &errs));
+        assert!(!similar(&strings(&["6", "e", "not valid", "byte 14"]), &errs));
     }
 
     #[test]
