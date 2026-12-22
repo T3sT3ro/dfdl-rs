@@ -167,7 +167,12 @@ impl Lowerer {
 
     pub fn lower_element(&mut self, u: ElemUse, ctx: Ctx) -> Result<ElementId, Diagnostic> {
         let name = self.element_name(&u)?;
-        let what = format!("element {}", self.display_name(&name));
+        let what = if ctx.prefix {
+            // The element of a length prefix is named after its type, as `_prefix_<type>`.
+            format!("dfdl:prefixLengthType {}", self.display_name(&name).replacen("_prefix_", "", 1))
+        } else {
+            format!("element {}", self.display_name(&name))
+        };
         let loc = u.reference.as_ref().map(|r| r.0.loc.clone()).unwrap_or(u.decl.loc.clone());
         let in_ctx = |d: Diagnostic| d.with_component(what.clone()).with_loc(Some(loc.clone()));
 

@@ -107,7 +107,6 @@ org/apache/daffodil/layers/TestTwoByteSwap.tdml: test_twobyteswap_bad_02
 org/apache/daffodil/layers/TestTwoByteSwap.tdml: test_twobyteswap_bad_03
 org/apache/daffodil/layers/TestTwoByteSwap.tdml: test_twobyteswap_unparse_odd
 org/apache/daffodil/layers/ais.tdml: ais1
-org/apache/daffodil/section00/general/dfdlFormatPrefixedAttributesSDE.tdml: dfdl_format_prefixed_attributes_sde
 org/apache/daffodil/section00/general/disallowDocTypes.tdml: configMustNotHaveDocType
 org/apache/daffodil/section00/general/disallowDocTypes.tdml: dfdlSchemaMustNotHaveDocType
 org/apache/daffodil/section00/general/disallowDocTypes.tdml: dfdlSchemaMustNotHaveDocTypeViaImport
@@ -204,7 +203,6 @@ org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeImplicitPat
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: decimal_binary_fail_01
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: decimal_binary_fail_02
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: hexBinary_Delimited_04
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: padding_empty
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: restrictionBaseEmbeddedLeadingSpace
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: restrictionBaseEmbeddedTrailingSpace
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: timeFormatting2
@@ -216,8 +214,6 @@ org/apache/daffodil/section05/simple_types/WhiteSpace.tdml: whiteSpaceDuringLax
 org/apache/daffodil/section06/entities/Entities.tdml: dataDumpEncoding
 org/apache/daffodil/section06/entities/Entities.tdml: emptyStringEntityTermInExpressionDelimited_01
 org/apache/daffodil/section06/entities/Entities.tdml: whitespace_01
-org/apache/daffodil/section06/entities/Entities.tdml: whitespace_03
-org/apache/daffodil/section06/entities/Entities.tdml: whitespace_05
 org/apache/daffodil/section06/entities/charClassEntities.tdml: doubleNL2
 org/apache/daffodil/section06/namespaces/multiFile.tdml: importWithOverlappingNSPrefixes2
 org/apache/daffodil/section06/namespaces/namespaces.tdml: combinations_02
@@ -302,7 +298,6 @@ org/apache/daffodil/section12/lengthKind/PatternTests.tdml: lengthPatternEncodin
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_facets_before_use5
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_for_annotations
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexContentLengthCharacters_utf8_1
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_expression_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_lengthunits_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
@@ -318,7 +313,6 @@ org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: infnanCase
 org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: textNumberPattern_negativeIgnored01b
 org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: textNumberRoundingIncrement3
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: long_form_pad_char
-org/apache/daffodil/section13/text_number_props/TextPad.tdml: property_form_pad_char
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: short_form_pad_char
 org/apache/daffodil/section13/text_number_props/TextStandardBase.tdml: non_base_10_unparse_out_of_range
 org/apache/daffodil/section13/zoned/pv.tdml: bad_byte_vpattern_01
@@ -389,15 +383,7 @@ org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_20
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_21
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_21b
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: date_constructor_03a
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlByte_constructor_07
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlInt_constructor_11
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlInt_constructor_13
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlLong_constructor_11
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlShort_constructor_11
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlUByte_constructor_11
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlUInt_constructor_11
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlULong_constructor_11
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlUShort_constructor_11
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: encodeDFDLEntities_1
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: encodeDFDLEntities_2
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: exactly_one_07

@@ -55,8 +55,21 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
 }
 
 /// A pad character: one character or one byte entity.
+/// The error for a string literal that holds only whitespace, which DFDL does not allow:
+/// whitespace characters are written with entities such as %SP;.
+pub fn whitespace_literal(ps: &PropSet, name: &str) -> Diagnostic {
+    ps.sde(format!(
+        "dfdl:{name} contains only whitespace, which is not a valid DFDL string literal. \
+         Use DFDL entities such as %SP; for whitespace characters"
+    ))
+}
+
 fn pad_char(ps: &PropSet, name: &str, v: &str) -> Result<char, Diagnostic> {
-    let lit = dfdl_ir::literals::parse_literal(v.trim(), EntityRules::DELIMITER).map_err(|m| ps.sde(m))?;
+    if !v.is_empty() && v.trim().is_empty() {
+        return Err(whitespace_literal(ps, name));
+    }
+    let lit = dfdl_ir::literals::parse_literal(v.trim(), EntityRules::DELIMITER)
+        .map_err(|m| ps.sde(format!("Invalid dfdl:{name}: {m}")))?;
     let classes = lit.class_names();
     if !classes.is_empty() {
         return Err(ps.sde(format!("{name} contains disallowed character class(es): {}", classes.join(", "))));
@@ -277,6 +290,7 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
         .ok_or_else(|| ps.sde(format!("dfdl:escapeScheme {q} needs a valid escapeKind")))?;
     let opt_prop = |n: &str| -> Result<Option<Prop<String>>, Diagnostic> {
         match get(n) {
+            Some(s) if !s.is_empty() && s.trim().is_empty() => Err(whitespace_literal(ps, n)),
             Some(s) if !s.trim().is_empty() => {
                 let pv =
                     crate::annotations::PropVal { value: s, loc: es.loc.clone(), scope: es.scope.clone(), doc: g.doc };

@@ -130,8 +130,11 @@ impl PropSet {
     /// Compiles a property value that must be an expression.
     pub fn expr(&self, v: &PropVal) -> Result<Arc<CompiledExpr>, Diagnostic> {
         let sctx = StaticContext { namespaces: &v.scope, unqualified_path_step_policy: self.policy };
+        // The property that holds the value, to name it in errors.
+        let name = self.explicit.iter().chain(self.defaults.iter()).find(|(_, p)| std::ptr::eq(*p, v)).map(|(n, _)| n);
+        let place = name.map(|n| format!(" in dfdl:{n}")).unwrap_or_default();
         let e = dfdl_expr::compile_property(&v.value, &sctx)
-            .map_err(|e| self.sde_at(v, format!("Invalid expression '{}': {}", v.value.trim(), e.message)))?;
+            .map_err(|e| self.sde_at(v, format!("Invalid expression '{}'{place}: {}", v.value.trim(), e.message)))?;
         // A constant expression is evaluated now; its failure is a schema definition error.
         if let Some(Err(err)) = e.constant_result() {
             return Err(self.sde_at(v, format!("Expression '{}' failed: {}", v.value.trim(), err.message)));

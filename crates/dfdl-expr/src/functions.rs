@@ -911,11 +911,13 @@ impl<C: Context> Args<'_, '_, C> {
                     Some('b' | 'B') => (&t[1..], 2, bits),
                     _ => return Value::parse_lexical(ty, s).map_err(|m| self.err(m)),
                 };
+                let base = if radix == 16 { "hex" } else { "binary" };
                 if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
-                    return Err(self.err(format!("'{t}' contains characters that are not base-{radix} digits")));
+                    return Err(self.err(format!(
+                        "Cannot convert the string '{t}' to the type {ty}: '{digits}' has characters that are not {base} digits"
+                    )));
                 }
                 if digits.len() > max_digits {
-                    let base = if radix == 16 { "hex" } else { "binary" };
                     return Err(self.err(format!(
                         "'{t}' violates the maximum of {max_digits} {base} digits for {ty}: it has {}",
                         digits.len()
