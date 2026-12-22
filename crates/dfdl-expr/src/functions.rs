@@ -67,7 +67,6 @@ impl Func {
                 "namespace-uri" => NamespaceUri,
                 "nilled" => Nilled,
                 "error" => Error,
-                "trace" => Trace,
                 _ => return None,
             },
             ns::DFDL => match local {
