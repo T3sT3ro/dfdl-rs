@@ -419,11 +419,8 @@ org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: attribute_axis_
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: comparison_operators_46a
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: div23
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: div24
-org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type_error2
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type_error3
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type_error5
-org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type_error6
-org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type_error7
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: indexLimit
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: internal_space_not_preserved1
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: multiple_axis_01

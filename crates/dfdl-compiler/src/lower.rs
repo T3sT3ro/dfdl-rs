@@ -277,6 +277,9 @@ impl Lowerer {
                 // A constant number that does not fit the type is a Schema Definition Error.
                 // A string is converted from its lexical form when parsing, which can fail
                 // with a Parse Error.
+                for e in ivc.iter().chain(&ovc) {
+                    check_result_type(&ps, e, prim)?;
+                }
                 if let Some(Ok(v)) = ivc.as_ref().and_then(|e| e.constant_result())
                     && !matches!(v, Value::String(_))
                 {
@@ -722,4 +725,31 @@ fn check_prefix_properties(ps: &PropSet, stmts: &dfdl_ir::Statements, ty: &str) 
         Some((_, what)) => Err(ps.sde(format!("dfdl:prefixLengthType {ty} must not have {what}"))),
         None => Ok(()),
     }
+}
+
+/// The result type of dfdl:inputValueCalc and dfdl:outputValueCalc must conform to the
+/// type of the element (spec 17). Like XPath 2.0 (Appendix B.1), an integer can be used for
+/// any number, a decimal or float is promoted to a float or double, and an xs:anyURI to a
+/// string, but no number is narrowed. Integers of other integer types are checked for their
+/// range when they are used, and strings are converted from their lexical form.
+fn check_result_type(ps: &PropSet, e: &dfdl_expr::CompiledExpr, prim: PrimType) -> Result<(), Diagnostic> {
+    let Some(from) = e.static_type() else { return Ok(()) };
+    let ok = from == prim
+        || match from {
+            f if f.is_integer() => prim.is_numeric(),
+            PrimType::Decimal => matches!(prim, PrimType::Float | PrimType::Double),
+            PrimType::Float => prim == PrimType::Double,
+            PrimType::String => true,
+            PrimType::AnyUri => prim == PrimType::String,
+            _ => false,
+        };
+    if ok {
+        return Ok(());
+    }
+    let (from, to) = (from.xsd_name(), prim.xsd_name());
+    Err(ps.sde(format!(
+        "The result type xs:{from} of the expression '{}' does not conform to the type xs:{to} of the element. \
+         Cast the result, for example with xs:{to}(...)",
+        e.source.trim()
+    )))
 }
