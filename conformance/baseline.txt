@@ -88,8 +88,6 @@ org/apache/daffodil/section13/packed/packed.tdml: bcdCharset07
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset08
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset09
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset10
-org/apache/daffodil/section13/packed/packed.tdml: runtimeLengthPackedExceedsTunableMax
-org/apache/daffodil/section13/packed/packed.tdml: runtimeLengthPackedExceedsTunableMaxUnparse
 org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: textNumberRoundingIncrement3
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: long_form_pad_char
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: short_form_pad_char
