@@ -61,6 +61,9 @@ fn branches(st: &mut PState<'_>, c: &Choice, cur: Option<NodeRef>) -> PResult<()
     if let Some(d) = &c.dispatch {
         let key = expr_ctx::eval(st, &d.key, cur, what)?.to_canonical_string();
         let key = key.trim();
+        if key.is_empty() {
+            return Err(st.sde(what, "dfdl:choiceDispatchKey returned an empty string. Non-empty string required."));
+        }
         let Some((_, i)) = d.branch_keys.iter().find(|(k, _)| k.split_whitespace().any(|k| k == key)) else {
             return Err(st.pe_for(
                 what,
