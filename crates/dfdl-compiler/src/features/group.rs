@@ -216,12 +216,9 @@ pub fn check_hidden(l: &Lowerer, t: &Term, in_choice: bool) -> Result<(), String
     match t {
         Term::Element(id) => {
             let Some(Some(e)) = l.elements.get(id.0 as usize) else { return Ok(()) };
-            if e.occurs.min == 0
-                || e.output_value_calc.is_some()
-                || e.input_value_calc.is_some()
-                || e.default.is_some()
-                || e.fixed.is_some()
-            {
+            // Spec 14.5 names only a default value and dfdl:outputValueCalc, so an element with
+            // dfdl:inputValueCalc is not defaultable.
+            if e.occurs.min == 0 || e.output_value_calc.is_some() || e.default.is_some() || e.fixed.is_some() {
                 return Ok(());
             }
             match &e.content {
@@ -237,7 +234,20 @@ pub fn check_hidden(l: &Lowerer, t: &Term, in_choice: bool) -> Result<(), String
             }
         }
         Term::Sequence(s) => s.children.iter().try_for_each(|c| check_hidden(l, c, in_choice)),
-        Term::Choice(c) => c.branches.first().map_or(Ok(()), |b| check_hidden(l, b, true)),
+        // Spec 15.6 unparses the first branch, but like Daffodil, any branch that defaults can
+        // fill is accepted. The unparser then uses the first such branch.
+        Term::Choice(c) => {
+            let mut first = None;
+            for b in &c.branches {
+                match check_hidden(l, b, true) {
+                    Ok(()) => return Ok(()),
+                    Err(m) => {
+                        first.get_or_insert(m);
+                    }
+                }
+            }
+            first.map_or(Ok(()), Err)
+        }
     }
 }
 
