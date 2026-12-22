@@ -13,15 +13,23 @@ use dfdl_core::{DiagKind, Diagnostic};
 use dfdl_ir::{Choice, ElementId, Term};
 
 pub fn parse(st: &mut PState<'_>, c: &Choice, initiated: bool) -> PResult<()> {
+    let owns_pous = std::mem::take(&mut st.pous_for_next_term);
     let cur = st.parent.map(NodeRef::Real);
     let tc = group_start(st, &c.common, cur).map_err(|e| e.with_loc(&c.common.loc))?;
-    let r = body(st, c, tc.as_ref(), cur, initiated);
+    let r = body(st, c, tc.as_ref(), cur, initiated, owns_pous);
     statements::after_group(st, &c.common.statements);
     r.map_err(|e| e.with_loc(&c.common.loc))
 }
 
-fn body(st: &mut PState<'_>, c: &Choice, tc: Option<&TextCtx>, cur: Option<NodeRef>, initiated: bool) -> PResult<()> {
-    let terminator = group_markup(st, &c.common, tc, cur, initiated)?;
+fn body(
+    st: &mut PState<'_>,
+    c: &Choice,
+    tc: Option<&TextCtx>,
+    cur: Option<NodeRef>,
+    initiated: bool,
+    owns_pous: usize,
+) -> PResult<()> {
+    let terminator = group_markup(st, &c.common, tc, cur, initiated, owns_pous)?;
     let r = boxed(st, c, cur);
     if terminator.is_some() {
         st.delims.pop();
@@ -76,8 +84,10 @@ fn branches(st: &mut PState<'_>, c: &Choice, cur: Option<NodeRef>) -> PResult<()
     for b in &c.branches {
         let m = st.mark();
         st.pous.push(Pou::default());
+        st.pous_for_next_term = 1;
         let r = parse_term(st, b, c.initiated_content);
         let pou = st.pous.pop().expect("pushed above");
+        st.pous_for_next_term = 0;
         match r {
             Ok(()) => return Ok(()),
             Err(PErr::Parse(d)) if !pou.resolved => {

@@ -194,6 +194,9 @@ pub fn optional_item(
 ) -> PResult<Optional> {
     let m = st.mark();
     st.pous.push(Pou { resolved: false, group: item.group });
+    if !item.group {
+        st.pous_for_next_term += 1;
+    }
     let r = (|| -> PResult<(u64, u64)> {
         if let Some(s) = sep.as_ref()
             && !s.before(st)?
@@ -211,6 +214,7 @@ pub fn optional_item(
         Ok((start, end))
     })();
     let pou = st.pous.pop().expect("pushed above");
+    st.pous_for_next_term = 0;
     let outcome = match r {
         Ok((start, end)) => {
             // An optional occurrence with the empty representation adds nothing to the
@@ -291,10 +295,12 @@ fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> P
             for (i, id) in members.iter().enumerate() {
                 let m = st.mark();
                 st.pous.push(Pou::default());
+                st.pous_for_next_term = 1;
                 st.occurs_index.push(counts[i] + 1);
                 let r = parse_element(st, *id, s.initiated_content);
                 st.occurs_index.pop();
                 let pou = st.pous.pop().expect("pushed above");
+                st.pous_for_next_term = 0;
                 match r {
                     Ok(_) => {
                         chosen = Some(i);
@@ -380,6 +386,7 @@ pub fn group_markup(
     tc: Option<&TextCtx>,
     cur: Option<NodeRef>,
     initiated: bool,
+    owns_pous: usize,
 ) -> PResult<Option<Vec<Literal>>> {
     let what = c.description.as_str();
     if let Some(p) = &c.markup.initiator {
@@ -391,8 +398,8 @@ pub fn group_markup(
         if !markup::parse_markup(st, tc, &list)? {
             return Err(st.pe_for(what, markup::not_found("Initiator", &list)));
         }
-        if initiated && let Some(p) = st.pous.last_mut() {
-            p.resolved = true;
+        if initiated {
+            Pou::initiator_found(&mut st.pous, owns_pous);
         }
     }
     match &c.markup.terminator {
@@ -426,16 +433,24 @@ pub fn group_end(
 }
 
 pub fn parse(st: &mut PState<'_>, s: &Sequence, initiated: bool) -> PResult<()> {
+    let owns_pous = std::mem::take(&mut st.pous_for_next_term);
     let cur = st.parent.map(NodeRef::Real);
     let tc = group_start(st, &s.common, cur).map_err(|e| e.with_loc(&s.common.loc))?;
-    let r = body(st, s, tc.as_ref(), cur, initiated);
+    let r = body(st, s, tc.as_ref(), cur, initiated, owns_pous);
     statements::after_group(st, &s.common.statements);
     r.map_err(|e| e.with_loc(&s.common.loc))
 }
 
-fn body(st: &mut PState<'_>, s: &Sequence, tc: Option<&TextCtx>, cur: Option<NodeRef>, initiated: bool) -> PResult<()> {
+fn body(
+    st: &mut PState<'_>,
+    s: &Sequence,
+    tc: Option<&TextCtx>,
+    cur: Option<NodeRef>,
+    initiated: bool,
+    owns_pous: usize,
+) -> PResult<()> {
     let what = s.common.description.as_str();
-    let terminator = group_markup(st, &s.common, tc, cur, initiated)?;
+    let terminator = group_markup(st, &s.common, tc, cur, initiated, owns_pous)?;
     let mut frames = terminator.is_some() as usize;
     let mut sep = None;
     let r = (|| {

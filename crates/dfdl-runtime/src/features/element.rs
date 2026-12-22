@@ -4,7 +4,7 @@ use crate::expr_ctx::{self, NodeRef};
 use crate::features::length::{self, Region};
 use crate::features::markup::{self, TextCtx, text_ctx};
 use crate::features::{binary, nil, parse_term, statements, text, unparse_term};
-use crate::state::{DelimKind, PResult, PState};
+use crate::state::{DelimKind, PResult, PState, Pou};
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::{DelimiterPolicy, LengthUnits, NilKind, Representation};
 use dfdl_core::{PrimType, Value};
@@ -26,6 +26,7 @@ fn parse_element_inner(st: &mut PState<'_>, id: ElementId, initiated: bool) -> P
     let schema = st.schema;
     let e = schema.element(id);
     let what = e.common.description.as_str();
+    let owns_pous = std::mem::take(&mut st.pous_for_next_term);
     st.steps += 1;
     if st.steps > crate::state::MAX_STEPS {
         return Err(st.sde(what, "The parse stopped after creating too many elements"));
@@ -62,8 +63,8 @@ fn parse_element_inner(st: &mut PState<'_>, id: ElementId, initiated: bool) -> P
         if !markup::parse_markup(st, tc, &list)? {
             return Err(st.pe_for(what, markup::not_found("Initiator", &list)));
         }
-        if initiated && let Some(p) = st.pous.last_mut() {
-            p.resolved = true;
+        if initiated {
+            Pou::initiator_found(&mut st.pous, owns_pous);
         }
     }
     let terminator = match &e.common.markup.terminator {
