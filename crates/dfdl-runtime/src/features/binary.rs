@@ -540,8 +540,10 @@ pub fn unparse(
                     st.ue_for(what, format!("Binary numbers cannot be negative when decimalSigned is 'no': {v}"))
                 );
             }
+            // A signed type also accepts the values of the unsigned range and writes their
+            // bit pattern, as Daffodil does. The spec does not say what happens there.
             let (lo, hi) = if signed {
-                (-(BigInt::from(1) << (n - 1)), (BigInt::from(1) << (n - 1)) - 1)
+                (-(BigInt::from(1) << (n - 1)), (BigInt::from(1) << n) - 1)
             } else if n == 1 && is_signed(p) {
                 // A 1-bit signed integer is read as unsigned (a Daffodil tunable). Both -1
                 // and 1 are written as the bit 1.
