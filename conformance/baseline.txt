@@ -18,7 +18,6 @@ org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.td
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_warning_escalated_to_error
 org/apache/daffodil/section02/validation_errors/Validation.tdml: checkMaxInclusive_Fail_DateTime_limited
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum08
-org/apache/daffodil/section05/facets/Facets.tdml: maxLength04
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx15
 org/apache/daffodil/section05/simple_types/BitOrder.tdml: bigEndianLeastFirst
 org/apache/daffodil/section05/simple_types/BitOrder.tdml: bitOrderChangeInvalid2Unparser
