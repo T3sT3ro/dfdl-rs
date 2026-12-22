@@ -2,10 +2,34 @@
 
 use crate::lower::Lowerer;
 use crate::props::PropSet;
+use dfdl_core::props::LengthUnits;
 use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder, CheckPolicy};
 use dfdl_core::{Diagnostic, PrimType};
 use dfdl_ir::binary::PackedSignCodes;
-use dfdl_ir::{BinaryRep, Prop};
+use dfdl_ir::{BinaryRep, Length, Prop, SimpleType};
+
+/// Packed decimals store digits in 4-bit nibbles, so their alignment and length must be
+/// multiples of 4 bits (spec 12.1.2, 12.3.7.2.3).
+pub fn check_packed(ps: &PropSet, s: &SimpleType, alignment_bits: u64, length: &Length) -> Result<(), Diagnostic> {
+    if !s.is_packed() {
+        return Ok(());
+    }
+    let format = match s.binary.as_ref().and_then(|b| b.calendar_rep).filter(|_| s.prim.is_calendar()) {
+        Some(rep) => format!("binaryCalendarRep='{rep}'"),
+        None => "packed binary formats".to_string(),
+    };
+    if !alignment_bits.is_multiple_of(4) {
+        return Err(
+            ps.sde(format!("The given alignment ({alignment_bits} bits) must be a multiple of 4 when using {format}"))
+        );
+    }
+    if let Length::Explicit { length: Prop::Const(n), units: LengthUnits::Bits } = length
+        && !n.is_multiple_of(4)
+    {
+        return Err(ps.sde(format!("The given length ({n} bits) must be a multiple of 4 when using {format}")));
+    }
+    Ok(())
+}
 
 pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep, Diagnostic> {
     let needs_order = prim != PrimType::HexBinary;

@@ -205,7 +205,7 @@ fn delimited_binary(
     tc: Option<&TextCtx>,
 ) -> PResult<Value> {
     let what = e.common.description.as_str();
-    if s.prim != PrimType::HexBinary && !binary::is_packed(s) {
+    if s.prim != PrimType::HexBinary && !s.is_packed() {
         return Err(st.sde(what, format!("lengthKind 'delimited' is not supported for binary {}", s.prim)));
     }
     let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
