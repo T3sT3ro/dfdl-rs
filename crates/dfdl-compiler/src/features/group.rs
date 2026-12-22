@@ -2,11 +2,10 @@
 
 use crate::annotations;
 use crate::features::{common, statements};
-use crate::lower::{Ctx, Lowerer};
+use crate::lower::{BranchKey, Ctx, Lowerer};
 use crate::props::{ChainLink, PropSet, parse_u64};
 use crate::schema_set::DocId;
 use dfdl_core::Diagnostic;
-use dfdl_core::SchemaLoc;
 use dfdl_core::props::{
     ChoiceLengthKind, OccursCountKind, SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind,
 };
@@ -103,19 +102,9 @@ pub fn lower_model_group(
         let dispatch = match ps.get("choiceDispatchKey") {
             Some(v) => {
                 let key = ps.expr(v)?;
-                let mut branch_keys = Vec::new();
-                for (i, (_, k)) in children.iter().enumerate() {
-                    let (keys, _) = k.clone().ok_or_else(|| {
-                        ps.sde("Every branch of a choice with dfdl:choiceDispatchKey needs dfdl:choiceBranchKey")
-                    })?;
-                    for key in keys.split_whitespace() {
-                        if branch_keys.iter().any(|(k, _): &(String, usize)| k == key) {
-                            return Err(ps.sde(format!("dfdl:choiceBranchKey '{key}' is used by more than one branch")));
-                        }
-                        branch_keys.push((key.to_string(), i));
-                    }
-                }
-                Some(Dispatch { key, branch_keys })
+                let keys: Vec<&BranchKey> = children.iter().map(|(_, k)| k).collect();
+                let (branch_keys, branch_ranges) = branch_keys(&ps, &keys)?;
+                Some(Dispatch { key, branch_keys, branch_ranges })
             }
             None => None,
         };
@@ -143,11 +132,7 @@ pub fn lower_model_group(
 
 /// With dfdl:initiatedContent 'yes', every child needs an initiator that cannot match
 /// zero-length data (spec 12.2, 14.2.2). The runtime checks initiators from expressions.
-fn check_initiated(
-    l: &Lowerer,
-    ps: &PropSet,
-    children: &[(Term, Option<(String, SchemaLoc)>)],
-) -> Result<(), Diagnostic> {
+fn check_initiated(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) -> Result<(), Diagnostic> {
     for (t, _) in children {
         let common = match t {
             Term::Element(id) => match l.elements.get(id.0 as usize) {
@@ -178,11 +163,7 @@ fn check_initiated(
 /// Maps the deprecated dfdl:separatorPolicy to a suppression policy.
 /// In a positional sequence an unbounded array with occursCountKind 'implicit' must be
 /// the last element: there is no way to tell where it ends otherwise.
-fn check_positional(
-    l: &Lowerer,
-    ps: &PropSet,
-    children: &[(Term, Option<(String, SchemaLoc)>)],
-) -> Result<(), Diagnostic> {
+fn check_positional(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) -> Result<(), Diagnostic> {
     for (t, _) in children.iter().rev().skip(1) {
         if let Term::Element(id) = t
             && let Some(Some(e)) = l.elements.get(id.0 as usize)
@@ -234,11 +215,7 @@ pub fn check_hidden(l: &Lowerer, t: &Term, in_choice: bool) -> Result<(), String
     }
 }
 
-fn check_unordered(
-    l: &Lowerer,
-    ps: &PropSet,
-    children: &[(Term, Option<(String, SchemaLoc)>)],
-) -> Result<(), Diagnostic> {
+fn check_unordered(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) -> Result<(), Diagnostic> {
     if children.is_empty() {
         return Err(ps.sde("Unordered sequences must not be empty"));
     }
@@ -275,4 +252,62 @@ fn legacy_separator_policy(ps: &PropSet) -> Result<SeparatorSuppressionPolicy, D
         Some(other) => return Err(ps.sde(format!("Invalid separatorPolicy '{other}'"))),
         None => ps.req_enum("separatorSuppressionPolicy", SeparatorSuppressionPolicy::parse)?,
     })
+}
+
+/// The dfdl:choiceBranchKey values and dfdlx:choiceBranchKeyRanges of the branches of a
+/// choice. A key must select only one branch (spec 15.1.2).
+#[allow(clippy::type_complexity)]
+fn branch_keys(
+    ps: &PropSet,
+    branches: &[&BranchKey],
+) -> Result<(Vec<(String, usize)>, Vec<(i128, i128, usize)>), Diagnostic> {
+    let mut keys: Vec<(String, usize)> = Vec::new();
+    let mut ranges: Vec<(i128, i128, usize)> = Vec::new();
+    for (i, b) in branches.iter().enumerate() {
+        if b.keys.is_none() && b.ranges.is_none() {
+            return Err(ps.sde(
+                "Every branch of a choice with dfdl:choiceDispatchKey needs dfdl:choiceBranchKey or dfdlx:choiceBranchKeyRanges",
+            ));
+        }
+        for key in b.keys.iter().flat_map(|k| k.split_whitespace()) {
+            if keys.iter().any(|(k, _)| k == key) {
+                return Err(ps.sde(format!("dfdl:choiceBranchKey '{key}' is used by more than one branch")));
+            }
+            keys.push((key.to_string(), i));
+        }
+        if let Some(raw) = &b.ranges {
+            let bounds = raw
+                .split_whitespace()
+                .map(|t| t.parse::<i128>())
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| ps.sde(format!("dfdlx:choiceBranchKeyRanges '{raw}' must be a list of integers")))?;
+            if bounds.len() % 2 != 0 {
+                return Err(ps.sde(format!(
+                    "dfdlx:choiceBranchKeyRanges '{raw}' is not a list of integer ranges: it must have an even number of values"
+                )));
+            }
+            for pair in bounds.chunks(2) {
+                if pair[0] > pair[1] {
+                    return Err(ps.sde(format!(
+                        "In dfdlx:choiceBranchKeyRanges, the min value ({}) is greater than the max value ({})",
+                        pair[0], pair[1]
+                    )));
+                }
+                ranges.push((pair[0], pair[1], i));
+            }
+        }
+    }
+    // A key or range must not overlap a range of another branch.
+    let range = |lo: i128, hi: i128| format!("dfdlx:choiceBranchKeyRanges '{lo} {hi}'");
+    for (n, &(lo, hi, i)) in ranges.iter().enumerate() {
+        if let Some((key, _)) =
+            keys.iter().find(|(k, j)| *j != i && k.parse::<i128>().is_ok_and(|k| (lo..=hi).contains(&k)))
+        {
+            return Err(ps.sde(format!("dfdl:choiceBranchKey '{key}' conflicts with {}", range(lo, hi))));
+        }
+        if let Some(&(lo2, hi2, _)) = ranges[n + 1..].iter().find(|(lo2, hi2, j)| *j != i && *lo2 <= hi && lo <= *hi2) {
+            return Err(ps.sde(format!("{} conflicts with {}", range(lo, hi), range(lo2, hi2))));
+        }
+    }
+    Ok((keys, ranges))
 }

@@ -43,4 +43,18 @@ pub struct Dispatch {
     pub key: Arc<CompiledExpr>,
     /// Each dfdl:choiceBranchKey value with the index of its branch.
     pub branch_keys: Vec<(String, usize)>,
+    /// Each range of dfdlx:choiceBranchKeyRanges (a Daffodil extension), with inclusive
+    /// bounds and the index of its branch.
+    pub branch_ranges: Vec<(i128, i128, usize)>,
+}
+
+impl Dispatch {
+    /// The index of the branch that the dispatch key `key` selects.
+    pub fn branch(&self, key: &str) -> Option<usize> {
+        let by_key = self.branch_keys.iter().find(|(k, _)| k == key).map(|(_, i)| *i);
+        by_key.or_else(|| {
+            let n: i128 = key.parse().ok()?;
+            self.branch_ranges.iter().find(|(lo, hi, _)| (*lo..=*hi).contains(&n)).map(|(_, _, i)| *i)
+        })
+    }
 }
