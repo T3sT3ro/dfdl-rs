@@ -20,6 +20,12 @@ pub fn decode_region(st: &PState<'_>, tc: &TextCtx, start: u64, end: u64, what: 
                 s.push(c);
                 p += n;
             }
+            // With encodingErrorPolicy 'replace', a partial character at the end is
+            // decoded as the replacement character.
+            _ if tc.replace => {
+                s.push('\u{FFFD}');
+                break;
+            }
             _ => {
                 return Err(st.pe_for(
                     what,

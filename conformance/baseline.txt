@@ -245,7 +245,6 @@ org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_fac
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_for_annotations
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
-org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06
 org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset07
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset08
