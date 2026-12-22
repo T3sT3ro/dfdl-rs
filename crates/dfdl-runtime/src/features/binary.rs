@@ -3,7 +3,7 @@
 use crate::expr_ctx::{self, NodeRef};
 use crate::state::{PResult, PState};
 use bigdecimal::BigDecimal;
-use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder};
+use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder, CheckPolicy};
 use dfdl_core::value::check_integer_range;
 use dfdl_core::{Calendar, DiagKind, Diagnostic, PrimType, Value};
 use dfdl_io::BitOrder;
@@ -189,9 +189,15 @@ pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Resul
             let (sign, digits) = nibbles.split_last().ok_or("A packed decimal needs at least one byte")?;
             let v = digits_to_int(digits, 0)?;
             let c = &b.packed_sign_codes;
-            if c.negative.contains(sign) {
+            // With binaryNumberCheckPolicy 'lax' every valid sign nibble is accepted (spec 13.7).
+            let lax = b.number_check == CheckPolicy::Lax;
+            if c.negative.contains(sign) || lax && matches!(sign, 0xB | 0xD) {
                 Ok(-v)
-            } else if c.positive.contains(sign) || c.unsigned.contains(sign) || c.zero_sign.contains(sign) {
+            } else if c.positive.contains(sign)
+                || c.unsigned.contains(sign)
+                || c.zero_sign.contains(sign)
+                || lax && matches!(sign, 0xA | 0xC | 0xE | 0xF)
+            {
                 Ok(v)
             } else {
                 Err(format!("Invalid sign nibble 0x{sign:X} in packed decimal"))

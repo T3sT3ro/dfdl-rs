@@ -349,7 +349,6 @@ org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin19
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin20
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin3
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin8
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBinPacked3
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeImplicitPatternFail5
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeImplicitPatternFail6
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: decimal_binary_fail_01
