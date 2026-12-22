@@ -51,6 +51,7 @@ static ISO_8859_13: CharTable = CharTable {
         '\u{142}', '\u{15B}', '\u{16B}', '\u{FC}', '\u{17C}', '\u{17E}', '\u{2019}',
     ],
     aliases: &[],
+    replacement: Some('?'),
 };
 
 /// X-DFDL-ISO-88591-8-BIT-PACKED-LSB-FIRST: ISO-8859-1 characters that need not start at a byte boundary.
@@ -81,6 +82,7 @@ static ISO_8859_1_PACKED_LSBF: CharTable = CharTable {
         '\u{F6}', '\u{F7}', '\u{F8}', '\u{F9}', '\u{FA}', '\u{FB}', '\u{FC}', '\u{FD}', '\u{FE}', '\u{FF}',
     ],
     aliases: &[],
+    replacement: Some('?'),
 };
 
 /// X-DFDL-ISO-88591-8-BIT-PACKED-MSB-FIRST: ISO-8859-1 characters that need not start at a byte boundary.
@@ -111,6 +113,7 @@ static ISO_8859_1_PACKED_MSBF: CharTable = CharTable {
         '\u{F6}', '\u{F7}', '\u{F8}', '\u{F9}', '\u{FA}', '\u{FB}', '\u{FC}', '\u{FD}', '\u{FE}', '\u{FF}',
     ],
     aliases: &[],
+    replacement: Some('?'),
 };
 
 /// X-DFDL-US-ASCII-6-BIT-PACKED-MSB-FIRST
@@ -125,6 +128,7 @@ static ASCII_6BIT_MSBF: CharTable = CharTable {
         ',', '-', '.', '/', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ':', ';', '<', '=', '>', '?',
     ],
     aliases: &[],
+    replacement: Some('_'),
 };
 
 /// X-DFDL-5-BIT-PACKED-LSBF: Digits and letters without I and O, which are written as 1 and 0.
@@ -138,6 +142,7 @@ static PACKED_5BIT_LSBF: CharTable = CharTable {
         'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
     ],
     aliases: &[('I', '1'), ('O', '0')],
+    replacement: Some('X'),
 };
 
 /// X-DFDL-6-BIT-DFI-264-DUI-001: MIL-STD-6016 data item.
@@ -154,6 +159,7 @@ static DFI_264_DUI_001: CharTable = CharTable {
         '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '0',
     ],
     aliases: &[],
+    replacement: None,
 };
 
 /// X-DFDL-6-BIT-DFI-311-DUI-002: MIL-STD-6016 data item.
@@ -170,6 +176,7 @@ static DFI_311_DUI_002: CharTable = CharTable {
         '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}',
     ],
     aliases: &[],
+    replacement: None,
 };
 
 /// X-DFDL-6-BIT-ICAO-Aircraft-ID
@@ -186,6 +193,7 @@ static ICAO_AIRCRAFT_ID: CharTable = CharTable {
         '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}',
     ],
     aliases: &[],
+    replacement: None,
 };
 
 /// X-DFDL-3-BIT-DFI-336-DUI-001: MIL-STD-6016 data item.
@@ -196,6 +204,7 @@ static DFI_336_DUI_001: CharTable = CharTable {
     packed: true,
     chars: &['1', '2', '3', '4', '5', '6', '7', '8'],
     aliases: &[],
+    replacement: None,
 };
 
 /// X-DFDL-4-BIT-DFI-746-DUI-002: MIL-STD-6016 data item.
@@ -206,6 +215,7 @@ static DFI_746_DUI_002_4BIT: CharTable = CharTable {
     packed: true,
     chars: &['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'P', 'Q'],
     aliases: &[],
+    replacement: None,
 };
 
 /// X-DFDL-3-BIT-DFI-746-DUI-002: MIL-STD-6016 data item.
@@ -216,6 +226,7 @@ static DFI_746_DUI_002_3BIT: CharTable = CharTable {
     packed: true,
     chars: &['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'],
     aliases: &[],
+    replacement: None,
 };
 
 /// X-DFDL-3-BIT-DFI-747-DUI-001: MIL-STD-6016 data item.
@@ -226,6 +237,7 @@ static DFI_747_DUI_001: CharTable = CharTable {
     packed: true,
     chars: &['A', 'E', 'G', 'H', 'J', 'K', 'L', 'M'],
     aliases: &[],
+    replacement: None,
 };
 
 /// X-DFDL-5-BIT-DFI-769-DUI-002: MIL-STD-6016 data item.
@@ -239,6 +251,7 @@ static DFI_769_DUI_002: CharTable = CharTable {
         'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
     ],
     aliases: &[],
+    replacement: None,
 };
 
 /// X-DFDL-5-BIT-DFI-1661-DUI-001: MIL-STD-6016 data item.
@@ -252,4 +265,5 @@ static DFI_1661_DUI_001: CharTable = CharTable {
         'U', 'V', 'W', 'X', 'Y', 'Z', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}', '\u{FFFD}',
     ],
     aliases: &[],
+    replacement: None,
 };

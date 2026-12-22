@@ -48,6 +48,9 @@ pub struct CharTable {
     pub chars: &'static [char],
     /// Characters that are written as the code unit of another character.
     pub aliases: &'static [(char, char)],
+    /// The character that replaces a character that the encoding does not have, when
+    /// dfdl:encodingErrorPolicy is 'replace'.
+    pub replacement: Option<char>,
 }
 
 /// The result of decoding one character.
@@ -350,6 +353,18 @@ impl Charset {
     }
 
     /// The number of bits needed to encode `c`, or `None` if it cannot be encoded.
+    /// The character that replaces a character that the encoding does not have, when
+    /// unparsing with dfdl:encodingErrorPolicy 'replace' (spec 11.2). `None` if the encoding
+    /// defines no such character.
+    pub fn replacement(self) -> Option<char> {
+        match self {
+            Charset::Table(t) => t.replacement,
+            Charset::Radix { .. } => Some('0'),
+            Charset::UsAscii6BitPacked => Some('_'),
+            _ => Some('?'),
+        }
+    }
+
     pub fn encoded_bits(self, c: char) -> Option<u32> {
         let mut n = 0;
         if self.encode(c, |_, w| n += w) { Some(n) } else { None }
