@@ -431,9 +431,6 @@ org/apache/daffodil/section07/assertions/assert.tdml: assertFailShowsValue2
 org/apache/daffodil/section07/assertions/assert.tdml: assertMultFormsFail
 org/apache/daffodil/section07/assertions/assert.tdml: assertMultFormsFail2
 org/apache/daffodil/section07/assertions/assert.tdml: assertOnGroupRef
-org/apache/daffodil/section07/assertions/assert.tdml: assertPatternAndExp
-org/apache/daffodil/section07/assertions/assert.tdml: assertPatternAndExp2
-org/apache/daffodil/section07/assertions/assert.tdml: assertPatternEmpty
 org/apache/daffodil/section07/assertions/assert.tdml: test_assertWithMessageExpression_02
 org/apache/daffodil/section07/defineFormat/defineFormat.tdml: circularRef
 org/apache/daffodil/section07/defineFormat/defineFormat.tdml: nameCollision
@@ -441,7 +438,6 @@ org/apache/daffodil/section07/defineFormat/defineFormat.tdml: noNameFormat
 org/apache/daffodil/section07/discriminators/discriminator.tdml: choiceBranchDiscrimFail
 org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimExpression_04
 org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimExpression_07
-org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimInvalidSchema
 org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimPEvalueLengthEnclosingParent1
 org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimPatternFail3
 org/apache/daffodil/section07/discriminators/discriminator.tdml: occursCountSDENotPE1
