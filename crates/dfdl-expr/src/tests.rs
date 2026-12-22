@@ -515,6 +515,7 @@ fn dfdl_functions() {
     assert_eq!(ok("dfdl:setBits(0, 1, 0, 0, 0, 0, 0, 0)"), Value::int(2));
     assert_eq!(ok("dfdl:setBits(1, 1, 1, 1, 1, 1, 1, fn:true())"), Value::int(255));
     assert_eq!(s("dfdl:encodeDFDLEntities('100% sure')"), "100%%%SP;sure");
+    assert_eq!(s("dfdl:encodeDFDLEntities(dfdl:decodeDFDLEntities('a%HT;b%NUL;%DEL;'))"), "a%HT;b%NUL;%DEL;");
     assert_eq!(s("dfdl:decodeDFDLEntities('a%SP;b')"), "a b");
     assert_eq!(ok("dfdl:containsDFDLEntities('TEST%NL;TEST')"), Value::Boolean(true));
     assert_eq!(ok("dfdl:containsDFDLEntities('TEST')"), Value::Boolean(false));
