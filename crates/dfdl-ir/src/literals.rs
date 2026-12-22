@@ -28,6 +28,34 @@ pub struct Literal {
 }
 
 impl Literal {
+    /// Whether `text` is exactly this literal. The whitespace classes match DFDL whitespace,
+    /// and %NL; matches a line ending. Raw bytes never match text.
+    pub fn matches_text(&self, text: &str, ignore_case: bool) -> bool {
+        fn go(parts: &[LiteralPart], t: &[char], ci: bool) -> bool {
+            let Some((first, rest)) = parts.split_first() else { return t.is_empty() };
+            let ws = |n: usize| t.iter().take(n).all(|c| is_dfdl_whitespace(*c));
+            match first {
+                LiteralPart::Char(c) => t
+                    .first()
+                    .is_some_and(|d| (d == c || ci && d.to_lowercase().eq(c.to_lowercase())) && go(rest, &t[1..], ci)),
+                LiteralPart::Byte(_) => false,
+                LiteralPart::Nl => {
+                    (t.starts_with(&['\r', '\n']) && go(rest, &t[2..], ci))
+                        || t.first().is_some_and(|d| matches!(d, '\r' | '\n' | '\u{85}' | '\u{2028}'))
+                            && go(rest, &t[1..], ci)
+                }
+                LiteralPart::Wsp => !t.is_empty() && ws(1) && go(rest, &t[1..], ci),
+                LiteralPart::WspStar | LiteralPart::WspPlus => {
+                    let min = usize::from(*first == LiteralPart::WspPlus);
+                    let max = t.iter().take_while(|c| is_dfdl_whitespace(**c)).count();
+                    (min..=max).rev().any(|n| go(rest, &t[n..], ci))
+                }
+            }
+        }
+        let t: Vec<char> = text.chars().collect();
+        go(&self.parts, &t, ignore_case)
+    }
+
     /// True for `%ES;`.
     pub fn is_es(&self) -> bool {
         self.parts.is_empty()
@@ -262,5 +290,17 @@ mod tests {
         assert!(parse_literal("%BOGUS;", EntityRules::DELIMITER).is_err());
         assert_eq!(parse_literal_list(", %HT;", EntityRules::DELIMITER).unwrap().len(), 2);
         assert_eq!(decode_text("%SP;").unwrap(), " ");
+    }
+
+    #[test]
+    fn matches_text() {
+        let l = parse_literal("Z%WSP*;Z%WSP+;z", EntityRules::DELIMITER).unwrap();
+        assert!(l.matches_text("ZZ z", false));
+        assert!(l.matches_text("Z  Z\tz", false));
+        assert!(!l.matches_text("Z Zz", false));
+        assert!(!l.matches_text("ZZ Z", false));
+        assert!(l.matches_text("zz Z", true));
+        let nl = parse_literal("a%NL;", EntityRules::DELIMITER).unwrap();
+        assert!(nl.matches_text("a\r\n", false) && nl.matches_text("a\n", false));
     }
 }
