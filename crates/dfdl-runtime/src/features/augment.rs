@@ -229,14 +229,21 @@ fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement]
     let key = (parent, st.infoset.node(parent).children.len(), c as *const Choice);
     let mut expected = Vec::new();
     if let Some(k) = kids.get(*i) {
-        for (n, b) in c.branches.iter().enumerate() {
-            let mut first = Vec::new();
-            first_elements(schema, b, &mut first);
-            if first.iter().any(|id| matches(schema, *id, k)) {
-                st.choice_branches.insert(key, n);
-                return term(st, b, parent, kids, i);
+        // A branch that starts with an element with dfdl:inputValueCalc is identified by that
+        // element, as in Daffodil. Only when no branch matches that way, such elements may
+        // be missing from the input.
+        for may_miss_calculated in [false, true] {
+            for (n, b) in c.branches.iter().enumerate() {
+                let mut first = Vec::new();
+                first_elements(schema, b, may_miss_calculated, &mut first);
+                if first.iter().any(|id| matches(schema, *id, k)) {
+                    st.choice_branches.insert(key, n);
+                    return term(st, b, parent, kids, i);
+                }
+                if may_miss_calculated {
+                    expected.extend(first);
+                }
             }
-            expected.extend(first);
         }
     }
     let mut failure = None;
@@ -294,24 +301,26 @@ fn defaultable(schema: &Schema, t: &Term) -> bool {
 }
 
 /// Collects the element declarations that can come first in a term. Returns true if the
-/// term can have no input elements at all.
-fn first_elements(schema: &Schema, t: &Term, out: &mut Vec<ElementId>) -> bool {
+/// term can have no input elements at all. An element with dfdl:inputValueCalc may be in the
+/// input, and then selects its branch; with `may_miss_calculated`, it may also be missing.
+fn first_elements(schema: &Schema, t: &Term, may_miss_calculated: bool, out: &mut Vec<ElementId>) -> bool {
     match t {
         Term::Element(id) => {
             let e = schema.element(*id);
             if e.hidden {
                 return true;
             }
-            // An element with dfdl:inputValueCalc may be in the input, and then selects its
-            // branch, but it may also be missing.
             out.push(*id);
-            e.input_value_calc.is_some() || e.occurs.min == 0 || e.output_value_calc.is_some() || e.default.is_some()
+            (may_miss_calculated && e.input_value_calc.is_some())
+                || e.occurs.min == 0
+                || e.output_value_calc.is_some()
+                || e.default.is_some()
         }
-        Term::Sequence(s) => s.children.iter().all(|c| first_elements(schema, c, out)),
+        Term::Sequence(s) => s.children.iter().all(|c| first_elements(schema, c, may_miss_calculated, out)),
         Term::Choice(c) => {
             let mut empty = false;
             for b in &c.branches {
-                empty |= first_elements(schema, b, out);
+                empty |= first_elements(schema, b, may_miss_calculated, out);
             }
             empty
         }
