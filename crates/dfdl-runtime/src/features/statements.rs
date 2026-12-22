@@ -142,6 +142,23 @@ pub fn pattern_asserts(st: &mut PState<'_>, s: &Statements, tc: Option<&TextCtx>
     Ok(())
 }
 
+/// Evaluates the expression discriminators of a component whose parse, or one of whose
+/// earlier statements, ended in a processing error: a discriminator that is true still
+/// resolves a point of uncertainty (spec 9.5). Errors in the discriminators are ignored,
+/// and `err` is returned.
+pub fn after_error(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>, what_: &str, err: PErr) -> PErr {
+    if matches!(err, PErr::Parse(_)) {
+        for a in &s.discriminators {
+            if let Test::Expr(e) = &a.test
+                && matches!(expr_ctx::eval_bool(st, e, current, what_), Ok(true))
+            {
+                Pou::discriminate(&mut st.pous);
+            }
+        }
+    }
+    err
+}
+
 /// Matches a regular expression at the current position; returns the end of the match.
 pub fn pattern_matches(st: &PState<'_>, tc: &TextCtx, pattern: &DfdlRegex, what_: &str) -> PResult<Option<u64>> {
     let (text, ends) = decode_ahead(st, tc, st.pos, 1 << 16);
@@ -167,15 +184,19 @@ pub fn decode_ahead(st: &PState<'_>, tc: &TextCtx, pos: u64, max: usize) -> (Str
 /// Runs dfdl:setVariable, then expression asserts and discriminators, after an element
 /// was parsed. `current` is the element.
 pub fn after_element(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>, what_: &str) -> PResult<()> {
-    set_variables(st, s, current)?;
+    if let Err(err) = set_variables(st, s, current) {
+        return Err(after_error(st, s, current, what_, err));
+    }
     expression_asserts(st, s, current, what_)
 }
 
 pub fn expression_asserts(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>, what_: &str) -> PResult<()> {
     for a in &s.asserts {
         if let Test::Expr(e) = &a.test {
-            let ok = expr_ctx::eval_bool(st, e, current, what_)?;
-            outcome(st, a, false, ok, current, what_)?;
+            let r = expr_ctx::eval_bool(st, e, current, what_).and_then(|ok| outcome(st, a, false, ok, current, what_));
+            if let Err(err) = r {
+                return Err(after_error(st, s, current, what_, err));
+            }
         }
     }
     for a in &s.discriminators {

@@ -413,13 +413,12 @@ pub fn group_markup(
     }
 }
 
-/// Parses the terminator of a group, the trailing skip and the expression statements.
+/// Parses the terminator of a group and the trailing skip.
 pub fn group_end(
     st: &mut PState<'_>,
     c: &TermCommon,
     tc: Option<&TextCtx>,
     terminator: Option<&[Literal]>,
-    cur: Option<NodeRef>,
 ) -> PResult<()> {
     let what = c.description.as_str();
     if let (Some(list), Some(tc)) = (terminator, tc)
@@ -428,15 +427,31 @@ pub fn group_end(
     {
         return Err(st.pe_for(what, markup::not_found("Terminator", list)));
     }
-    st.skip(c.trailing_skip_bits)?;
-    statements::expression_asserts(st, &c.statements, cur, what)
+    st.skip(c.trailing_skip_bits)
+}
+
+/// Runs the expression asserts and discriminators of a group after its content, also when
+/// the content ended in an error.
+pub fn group_statements(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>, r: PResult<()>) -> PResult<()> {
+    let what = c.description.as_str();
+    match r {
+        Ok(()) => statements::expression_asserts(st, &c.statements, cur, what),
+        Err(err) => Err(statements::after_error(st, &c.statements, cur, what, err)),
+    }
 }
 
 pub fn parse(st: &mut PState<'_>, s: &Sequence, initiated: bool) -> PResult<()> {
     let owns_pous = std::mem::take(&mut st.pous_for_next_term);
     let cur = st.parent.map(NodeRef::Real);
-    let tc = group_start(st, &s.common, cur).map_err(|e| e.with_loc(&s.common.loc))?;
+    let tc = match group_start(st, &s.common, cur) {
+        Ok(tc) => tc,
+        Err(e) => {
+            let e = statements::after_error(st, &s.common.statements, cur, &s.common.description, e);
+            return Err(e.with_loc(&s.common.loc));
+        }
+    };
     let r = body(st, s, tc.as_ref(), cur, initiated, owns_pous);
+    let r = group_statements(st, &s.common, cur, r);
     statements::after_group(st, &s.common.statements);
     r.map_err(|e| e.with_loc(&s.common.loc))
 }
@@ -476,7 +491,7 @@ fn body(
         st.delims.pop();
     }
     r?;
-    group_end(st, &s.common, tc, terminator.as_deref(), cur)
+    group_end(st, &s.common, tc, terminator.as_deref())
 }
 
 fn children(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PResult<()> {

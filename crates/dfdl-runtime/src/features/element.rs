@@ -34,14 +34,23 @@ fn parse_element_inner(st: &mut PState<'_>, id: ElementId, initiated: bool) -> P
     let node = st.infoset.add(st.parent, e.name.clone(), e.simple().map(|s| s.prim), id.0);
     st.infoset.node_mut(node).hidden = e.hidden;
     let cur = Some(NodeRef::Real(node));
+    if let Err(err) = element_body(st, e, node, initiated, owns_pous) {
+        return Err(statements::after_error(st, &e.common.statements, cur, what, err));
+    }
+    statements::after_element(st, &e.common.statements, cur, what)?;
+    Ok(node)
+}
 
+/// Parses an element without its expression statements, which run after it.
+fn element_body(st: &mut PState<'_>, e: &Element, node: NodeId, initiated: bool, owns_pous: usize) -> PResult<()> {
+    let what = e.common.description.as_str();
+    let cur = Some(NodeRef::Real(node));
     if let Some(ivc) = &e.input_value_calc {
         let prim = e.simple().map(|s| s.prim).unwrap_or(PrimType::String);
         let v = expr_ctx::eval(st, ivc, cur, what)?;
         let v = v.cast_to(prim).map_err(|m| st.pe_for(what, m))?;
         st.infoset.node_mut(node).value = Some(v);
-        statements::after_element(st, &e.common.statements, cur, what)?;
-        return Ok(node);
+        return Ok(());
     }
 
     st.use_bit_order(e.common.bit_order, what)?;
@@ -84,8 +93,7 @@ fn parse_element_inner(st: &mut PState<'_>, id: ElementId, initiated: bool) -> P
     }
     st.skip(e.common.trailing_skip_bits)?;
     st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
-    statements::after_element(st, &e.common.statements, cur, what)?;
-    Ok(node)
+    Ok(())
 }
 
 fn parse_terminator(st: &mut PState<'_>, e: &Element, list: &[Literal], tc: Option<&TextCtx>) -> PResult<()> {
