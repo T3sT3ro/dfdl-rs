@@ -437,7 +437,7 @@ fn complex(
     let saved_limit = st.limit;
     st.parent = Some(node);
     if let Some(end) = end {
-        st.limit = end;
+        st.limit = end.min(saved_limit);
         // A known length can be used by expressions in the content (dfdl:contentLength).
         // The value length is the same until the content shows unused bits at the end.
         let n = st.infoset.node_mut(node);
@@ -450,6 +450,13 @@ fn complex(
     r?;
     st.infoset.node_mut(node).value_range = Some((start, st.pos));
     if let Some(end) = end {
+        if end > saved_limit {
+            let (bits, found) = (end - start, saved_limit - start);
+            return Err(st.pe_for(
+                &e.common.description,
+                format!("Insufficient bits in data. Needed {bits} bit(s) but found only {found} available"),
+            ));
+        }
         st.pos = end;
     }
     st.infoset.node_mut(node).content_range = Some((start, st.pos));
@@ -621,7 +628,9 @@ fn unparse_region(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&Te
     let what = e.common.description.as_str();
     let Length::Explicit { length, units } = &e.length else { return Ok(None) };
     let cur = Some(NodeRef::Real(node));
-    let Ok(n) = st.pending_failure(|st| expr_ctx::prop(st, length, cur, what, expr_ctx::to_u64))? else {
+    let Ok(n) =
+        st.pending_failure(|st| expr_ctx::prop(st, length, cur, what, expr_ctx::non_negative("dfdl:length")))?
+    else {
         return Ok(None);
     };
     Ok(Some(match units {

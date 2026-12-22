@@ -49,7 +49,7 @@ fn body(
 fn boxed(st: &mut PState<'_>, c: &Choice, cur: Option<NodeRef>) -> PResult<()> {
     let what = c.common.description.as_str();
     let Some((len, units)) = &c.length else { return branches(st, c, cur) };
-    let n = expr_ctx::prop(st, len, cur, what, expr_ctx::to_u64)?;
+    let n = expr_ctx::prop(st, len, cur, what, expr_ctx::non_negative("dfdl:choiceLength"))?;
     let bits = match units {
         LengthUnits::Bits => n,
         LengthUnits::Bytes => n * 8,
@@ -152,7 +152,7 @@ fn unparse_branch(st: &mut PState<'_>, c: &Choice, cursor: &mut usize, cur: Opti
     let start = st.pos;
     unparse_term(st, branch, cursor)?;
     if let Some((len, units)) = &c.length {
-        let n = expr_ctx::prop(st, len, cur, what, expr_ctx::to_u64)?;
+        let n = expr_ctx::prop(st, len, cur, what, expr_ctx::non_negative("dfdl:choiceLength"))?;
         let bits = match units {
             LengthUnits::Bits => n,
             LengthUnits::Bytes => n * 8,

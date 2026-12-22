@@ -225,6 +225,11 @@ pub fn to_u64(v: &Value) -> Result<u64, String> {
         .ok_or_else(|| format!("Expected a non-negative integer, got '{v}'"))
 }
 
+/// Converts the value of the property `name` to a length or count.
+pub fn non_negative(name: &'static str) -> impl Fn(&Value) -> Result<u64, String> {
+    move |v| to_u64(v).map_err(|_| format!("{name} must be a non-negative integer, not '{v}'"))
+}
+
 pub fn to_string(v: &Value) -> Result<String, String> {
     Ok(v.to_canonical_string())
 }
