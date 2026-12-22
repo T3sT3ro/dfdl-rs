@@ -113,14 +113,19 @@ fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
     let undetermined =
         |rep: String| Err(ps.sde(format!("Length of binary data '{type_name}'{rep} cannot be determined implicitly.")));
     // The length is the maxLength facet, which must equal the minLength facet (spec 5.3).
+    // A missing minLength facet is 0.
     if matches!(s.prim, PrimType::String | PrimType::HexBinary)
-        && let (Some(min), Some(max)) = (s.facets.min_length, s.facets.max_length)
-        && min != max
+        && let Some(max) = s.facets.max_length
+        && s.facets.min_length != Some(max)
     {
         let ty = if s.prim == PrimType::String { "string" } else { "hexBinary" };
-        return Err(ps.sde(format!(
-            "minLength and maxLength must be equal for type {ty} with lengthKind='implicit', not {min} and {max}"
-        )));
+        let min = match s.facets.min_length {
+            Some(min) => format!("not {min} and {max}"),
+            None => format!("but minLength is missing and maxLength is {max}"),
+        };
+        return Err(
+            ps.sde(format!("minLength and maxLength must be equal for type {ty} with lengthKind='implicit', {min}"))
+        );
     }
     match (s.prim, s.representation) {
         (PrimType::String, _) => match s.facets.max_length.or(s.facets.length) {
