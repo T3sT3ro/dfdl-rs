@@ -6,7 +6,6 @@ use crate::features::markup::{self, TextCtx, text_ctx};
 use crate::features::{occurs, parse_term, statements, unparse_term};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
-use dfdl_ir::length::Length;
 use dfdl_ir::literals::Literal;
 use dfdl_ir::markup::zero_length_initiator;
 use dfdl_ir::{ElementId, Schema, Sequence, Term, TermCommon};
@@ -67,7 +66,8 @@ impl SepState {
 
 /// What the separator rules need to know about an item of a sequence.
 pub struct Item<'s> {
-    /// The item can be absent with zero-length content between its separators.
+    /// The item can be absent with zero-length content between its separators. The absent
+    /// representation is always zero-length (spec 9.2.4), even for fixed-length elements.
     pub can_be_empty: bool,
     /// The item is an occurrence of an array.
     pub array: bool,
@@ -84,7 +84,7 @@ impl<'s> Item<'s> {
             Term::Element(id) => {
                 let e = schema.element(*id);
                 Item {
-                    can_be_empty: !matches!(e.length, Length::Explicit { .. } | Length::Prefixed { .. }),
+                    can_be_empty: true,
                     array: e.occurs.max != Some(1),
                     empty_is_absent: e.empty_is_absent,
                     single_optional: (e.occurs.min == 0 && e.occurs.max == Some(1)).then_some(e.name.local.as_str()),
