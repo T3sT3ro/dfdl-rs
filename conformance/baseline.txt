@@ -219,7 +219,6 @@ org/apache/daffodil/section06/entities/Entities.tdml: whitespace_01
 org/apache/daffodil/section06/entities/Entities.tdml: whitespace_03
 org/apache/daffodil/section06/entities/Entities.tdml: whitespace_05
 org/apache/daffodil/section06/entities/charClassEntities.tdml: doubleNL2
-org/apache/daffodil/section06/entities/entities_01.tdml: entity_fail_06
 org/apache/daffodil/section06/namespaces/multiFile.tdml: importWithOverlappingNSPrefixes2
 org/apache/daffodil/section06/namespaces/namespaces.tdml: combinations_02
 org/apache/daffodil/section06/namespaces/namespaces.tdml: errorLocations_01
@@ -325,7 +324,6 @@ org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_lengthunits_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
 org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06
-org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_04
 org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset07
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset08

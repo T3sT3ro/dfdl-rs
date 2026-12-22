@@ -3,7 +3,7 @@
 use crate::lower::Lowerer;
 use crate::props::PropSet;
 use dfdl_core::Diagnostic;
-use dfdl_core::props::{DelimiterPolicy, NilKind};
+use dfdl_core::props::{DelimiterPolicy, NilKind, Representation};
 use dfdl_ir::NilSpec;
 use dfdl_ir::literals::{EntityRules, parse_literal, parse_literal_list};
 
@@ -15,15 +15,24 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, simple: Option<&dfdl_ir::SimpleType
     }
     let mut literals = Vec::new();
     let mut logical_values = Vec::new();
+    let disallowed =
+        |m: String| ps.sde(format!("dfdl:nilValue '{}' contains a disallowed entity: {m}", v.value.trim()));
     match kind {
         NilKind::LiteralValue => {
-            literals = parse_literal_list(&v.value, EntityRules::DELIMITER).map_err(|m| ps.sde(m))?;
+            // With binary representation, %ES; is the only character class (spec 13.16).
+            let binary = simple.is_some_and(|s| s.representation == Representation::Binary);
+            let rules = if binary {
+                EntityRules { allow_char_classes: false, ..EntityRules::DELIMITER }
+            } else {
+                EntityRules::DELIMITER
+            };
+            literals = parse_literal_list(&v.value, rules).map_err(disallowed)?;
             if simple.is_none() && !(literals.len() == 1 && literals[0].is_es()) {
                 return Err(ps.sde("A nillable complex element must have dfdl:nilValue '%ES;'"));
             }
         }
         NilKind::LiteralCharacter => {
-            let l = parse_literal(v.value.trim(), EntityRules::PLAIN).map_err(|m| ps.sde(m))?;
+            let l = parse_literal(v.value.trim(), EntityRules::PLAIN).map_err(disallowed)?;
             if l.parts.len() != 1 {
                 return Err(ps.sde("dfdl:nilValue for nilKind 'literalCharacter' must be a single character"));
             }
