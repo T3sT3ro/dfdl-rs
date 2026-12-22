@@ -1,0 +1,102 @@
+//! Schema rules of the spec that the Daffodil tests do not cover, checked on small schemas.
+
+use dfdl::{CompileOptions, FileResolver, ParseOptions, Processor};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// A schema with a complete default format and the given global declarations.
+fn schema(body: &str) -> String {
+    format!(
+        r#"<?xml version="1.0"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/">
+  <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+    <dfdl:format representation="text" encoding="UTF-8" lengthUnits="bytes" lengthKind="explicit"
+      textNumberPattern="0" textNumberRep="standard" textNumberCheckPolicy="strict" textStandardBase="10"
+      textNumberRounding="pattern" textStandardDecimalSeparator="." textStandardGroupingSeparator=","
+      textStandardExponentRep="E" textStandardZeroRep="" textStandardInfinityRep="Inf" textStandardNaNRep="NaN"
+      textNumberJustification="right" textPadKind="none" textTrimKind="none" leadingSkip="0" trailingSkip="0"
+      alignment="1" alignmentUnits="bytes" initiator="" terminator="" ignoreCase="no" encodingErrorPolicy="replace"
+      fillByte="%SP;" bitOrder="mostSignificantBitFirst" truncateSpecifiedLengthString="no" escapeSchemeRef=""
+      textBidi="no" floating="no" outputNewLine="%LF;" textStringJustification="left"
+      prefixIncludesPrefixLength="no" occursCountKind="implicit" sequenceKind="ordered" separator=""
+      initiatedContent="no" nilValueDelimiterPolicy="none" emptyValueDelimiterPolicy="none"
+      textOutputMinLength="0" choiceLengthKind="implicit"/>
+  </xs:appinfo></xs:annotation>
+{body}
+</xs:schema>"#
+    )
+}
+
+fn compile(body: &str) -> Result<Processor, String> {
+    let doc = dfdl_xml::read_document(&schema(body), "test.dfdl.xsd")?;
+    Processor::compile(&FileResolver::new(vec![]), Arc::new(doc), CompileOptions::default()).map_err(|d| d.to_string())
+}
+
+fn compile_error(body: &str) -> String {
+    match compile(body) {
+        Ok(_) => panic!("the schema compiled"),
+        Err(m) => m,
+    }
+}
+
+fn parse(body: &str, data: &str) -> String {
+    let p = compile(body).unwrap();
+    let out = p.parse(data.as_bytes(), &ParseOptions::default());
+    assert!(out.error.is_none(), "{:?}", out.error);
+    dfdl_xml::infoset_to_xml(&out.infoset, &BTreeMap::new())
+}
+
+#[test]
+fn path_to_another_branch_of_a_choice() {
+    let e = compile_error(
+        r#"<xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:choice>
+             <xs:element name="a" type="xs:int" dfdl:length="1"/>
+             <xs:sequence>
+               <xs:element name="b" type="xs:int" dfdl:length="1"/>
+               <xs:element name="c" type="xs:int" dfdl:inputValueCalc="{ ../a }"/>
+             </xs:sequence>
+           </xs:choice></xs:complexType></xs:element>"#,
+    );
+    assert!(e.contains("another branch of the same choice"), "{e}");
+}
+
+#[test]
+fn branches_of_a_choice_start_with_different_elements() {
+    let e = compile_error(
+        r#"<xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:choice>
+             <xs:sequence><xs:element name="a" type="xs:int" dfdl:length="1"/></xs:sequence>
+             <xs:sequence>
+               <xs:element name="x" type="xs:int" dfdl:length="1" minOccurs="0"/>
+               <xs:element name="a" type="xs:int" dfdl:length="2"/>
+             </xs:sequence>
+           </xs:choice></xs:complexType></xs:element>"#,
+    );
+    assert!(e.contains("Unique Particle Attribution"), "{e}");
+}
+
+#[test]
+fn length_prefixes_nest_one_level() {
+    let types = r#"
+        <xs:simpleType name="p2" dfdl:length="1"><xs:restriction base="xs:integer"/></xs:simpleType>
+        <xs:simpleType name="p1" dfdl:lengthKind="prefixed" dfdl:prefixLengthType="p2">
+          <xs:restriction base="xs:integer"/></xs:simpleType>
+        <xs:simpleType name="p0" dfdl:lengthKind="prefixed" dfdl:prefixLengthType="p1">
+          <xs:restriction base="xs:integer"/></xs:simpleType>"#;
+    let one = format!(
+        r#"{types}<xs:element name="s" type="xs:string" dfdl:lengthKind="prefixed" dfdl:prefixLengthType="p1"/>"#
+    );
+    assert!(parse(&one, "13abc").contains(">abc<"));
+    let two = format!(
+        r#"{types}<xs:element name="s" type="xs:string" dfdl:lengthKind="prefixed" dfdl:prefixLengthType="p0"/>"#
+    );
+    let e = compile_error(&two);
+    assert!(e.contains("nested only one level deep"), "{e}");
+}
+
+#[test]
+fn zero_rep_with_whitespace_classes() {
+    let body = r#"<xs:element name="n" type="xs:int" dfdl:lengthKind="delimited"
+                     dfdl:textStandardZeroRep="zero Z%WSP*;Z"/>"#;
+    assert!(parse(body, "Z  Z").contains(">0<"));
+    assert!(parse(body, "ZZ").contains(">0<"));
+}
