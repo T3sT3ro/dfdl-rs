@@ -715,11 +715,7 @@ org/apache/daffodil/section13/zoned/zoned.tdml: ZonedTranslatedEBCDIC03
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_double_fail01
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_float_fail01
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail01
-org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail02
-org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail03
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail04
-org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail05
-org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail06
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSign
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSignBadDigit
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSign_B5

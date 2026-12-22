@@ -68,12 +68,50 @@ fn pad_char(ps: &PropSet, name: &str, v: &str) -> Result<char, Diagnostic> {
     }
 }
 
+/// A zoned number uses a subset of the pattern language (spec 13.6.1.2).
+fn check_zoned_pattern(ps: &PropSet, pattern: &str, prim: PrimType, check: CheckPolicy) -> Result<(), Diagnostic> {
+    if pattern.contains(';') {
+        return Err(ps.sde(format!(
+            "dfdl:textNumberPattern '{pattern}' has a negative pattern, which is not allowed with \
+             dfdl:textNumberRep 'zoned'"
+        )));
+    }
+    if let Some(c) = pattern.chars().find(|c| !matches!(c, '+' | 'V' | 'P' | '#' | '0'..='9')) {
+        return Err(ps.sde(format!(
+            "dfdl:textNumberPattern '{pattern}' has '{c}', which is not allowed with dfdl:textNumberRep 'zoned'"
+        )));
+    }
+    let (starts, ends) = (pattern.starts_with('+'), pattern.len() > 1 && pattern.ends_with('+'));
+    if starts && ends {
+        return Err(ps.sde("The textNumberPattern may either begin or end with a '+', not both"));
+    }
+    let required = if !prim.is_unsigned() {
+        Some("for signed numbers")
+    } else if check == CheckPolicy::Lax {
+        Some("for unsigned numbers when dfdl:textNumberCheckPolicy is 'lax'")
+    } else {
+        None
+    };
+    if let Some(when) = required
+        && !starts
+        && !ends
+    {
+        return Err(ps.sde(format!(
+            "With dfdl:textNumberRep 'zoned', the textNumberPattern must have '+' at the beginning or the end {when}"
+        )));
+    }
+    Ok(())
+}
+
 fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> {
     let rep = ps.req_enum("textNumberRep", TextNumberRep::parse)?;
     let pattern_text = ps.req("textNumberPattern")?.value.clone();
     let pattern =
         number_pattern::parse(&pattern_text).map_err(|m| ps.sde(format!("Invalid textNumberPattern: {m}")))?;
     let check = ps.enum_or("textNumberCheckPolicy", CheckPolicy::parse, CheckPolicy::Lax)?;
+    if rep == TextNumberRep::Zoned {
+        check_zoned_pattern(ps, &pattern_text, prim, check)?;
+    }
     let base = ps.u64_or("textStandardBase", 10)? as u32;
     if ![2, 8, 10, 16].contains(&base) {
         return Err(ps.sde(format!("textStandardBase must be 2, 8, 10 or 16, not {base}")));
