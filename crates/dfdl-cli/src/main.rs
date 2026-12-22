@@ -13,8 +13,6 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::Mutex;
 
-const DEFAULT_RESOURCES_DIR: &str = "conformance/daffodil/resources";
-
 #[derive(Parser)]
 #[command(name = "dfdl", about = "Parse and unparse data with a DFDL schema, or run TDML test suites.")]
 struct Cli {
@@ -117,16 +115,6 @@ struct TestArgs {
     paths: Vec<PathBuf>,
 }
 
-fn resolve_resources(mut resources: Vec<PathBuf>) -> Vec<PathBuf> {
-    if resources.is_empty() {
-        let default_dir = PathBuf::from(DEFAULT_RESOURCES_DIR);
-        if default_dir.is_dir() {
-            resources.push(default_dir);
-        }
-    }
-    resources
-}
-
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let res = match cli.command {
@@ -145,7 +133,7 @@ fn main() -> ExitCode {
 
 /// Compiles the schema. Prints the diagnostics and returns `None` if it has errors.
 fn compile(args: SchemaArgs, root: Option<(Option<String>, String)>) -> Result<Option<Processor>, String> {
-    let mut opts = Options { resource_roots: resolve_resources(args.resources), ..Default::default() };
+    let mut opts = Options { resource_roots: args.resources, ..Default::default() };
     opts.compile.root = root;
     std::fs::metadata(&args.schema).map_err(|e| format!("{}: {e}", args.schema.display()))?;
     match Processor::compile_file(&args.schema, &opts) {
@@ -271,7 +259,7 @@ struct SuiteResult {
 }
 
 fn test(args: TestArgs) -> Result<ExitCode, String> {
-    let resources = resolve_resources(args.resources);
+    let resources = args.resources;
     let mut files = Vec::new();
     for p in &args.paths {
         find_tdml(p, &mut files);

@@ -84,7 +84,8 @@ impl SchemaResolver for MemoryResolver {
 }
 
 /// Serves schema documents that are compiled into the program, such as the schemas of
-/// extensions, by absolute location. A relative location is matched as if it were absolute.
+/// extensions, by absolute location. A relative location is resolved against the directory of
+/// the including document, and then matched as if it were absolute.
 pub struct EmbeddedResolver {
     docs: &'static [(&'static str, &'static str)],
     cache: Mutex<HashMap<&'static str, Arc<XmlDocument>>>,
@@ -98,12 +99,18 @@ impl EmbeddedResolver {
 }
 
 impl SchemaResolver for EmbeddedResolver {
-    fn resolve(&self, location: &str, _base: Option<&str>) -> Result<Arc<XmlDocument>, String> {
-        let loc = location.strip_prefix("file:").unwrap_or(location).trim_start_matches('/');
-        let (path, text) = self
-            .docs
+    fn resolve(&self, location: &str, base: Option<&str>) -> Result<Arc<XmlDocument>, String> {
+        let loc = location.strip_prefix("file:").unwrap_or(location);
+        let mut candidates = Vec::new();
+        if !loc.starts_with('/')
+            && let Some((dir, _)) = base.and_then(|b| b.rsplit_once('/'))
+        {
+            candidates.push(format!("{dir}/{loc}"));
+        }
+        candidates.push(loc.to_string());
+        let (path, text) = candidates
             .iter()
-            .find(|(p, _)| p.trim_start_matches('/') == loc)
+            .find_map(|c| self.docs.iter().find(|(p, _)| p.trim_start_matches('/') == c.trim_start_matches('/')))
             .ok_or_else(|| format!("Unable to resolve schema location '{location}'"))?;
         if let Some(d) = self.cache.lock().unwrap().get(path) {
             return Ok(d.clone());
@@ -143,6 +150,8 @@ mod tests {
         assert_eq!(r.resolve("/a/b.xsd", None).unwrap().root.name.local, "schema");
         assert!(Arc::ptr_eq(&r.resolve("a/b.xsd", Some("x.xsd")).unwrap(), &r.resolve("/a/b.xsd", None).unwrap()));
         assert!(r.resolve("/a/c.xsd", None).is_err());
+        // A relative location next to an embedded document.
+        assert!(Arc::ptr_eq(&r.resolve("b.xsd", Some("/a/x.xsd")).unwrap(), &r.resolve("/a/b.xsd", None).unwrap()));
     }
 
     #[test]
