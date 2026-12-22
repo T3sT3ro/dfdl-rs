@@ -65,6 +65,7 @@ fn walk(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
                     ));
                 }
             }
+            check_unique_particles(e)?;
         }
         "totalDigits" | "fractionDigits" | "length" | "minLength" | "maxLength" => {
             let (ty, min) = if kind == "totalDigits" { ("positiveInteger", 1) } else { ("nonNegativeInteger", 0) };
@@ -98,6 +99,58 @@ fn walk(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
     for c in e.elements() {
         if c.name.ns == ns::XSD {
             walk(c, Some(e))?;
+        }
+    }
+    Ok(())
+}
+
+/// The name of an element particle: its name or the element that it references.
+fn particle_name(e: &XmlElement) -> Option<&str> {
+    e.attr("name").or_else(|| e.attr("ref")).map(str::trim)
+}
+
+/// The Unique Particle Attribution constraint as the DFDL subset states it (spec 5.1.1): two
+/// elements with the same name cannot both be branches of a choice, and cannot be adjacent in
+/// a sequence when the first has a minOccurs less than its maxOccurs.
+fn check_unique_particles(group: &XmlElement) -> Result<(), Diagnostic> {
+    let elements: Vec<&XmlElement> = group.elements().filter(|c| c.name.ns == ns::XSD).collect();
+    let err = |e: &XmlElement, m: String| Err(Diagnostic::sde(m).with_loc(Some(e.loc.clone())));
+    if group.name.local == "choice" {
+        let branches: Vec<&XmlElement> = elements.into_iter().filter(|c| c.name.local == "element").collect();
+        for (i, a) in branches.iter().enumerate() {
+            if let Some(n) = particle_name(a)
+                && let Some(b) = branches[i + 1..].iter().find(|b| particle_name(b) == Some(n))
+            {
+                return err(
+                    b,
+                    format!(
+                        "Multiple elements with the name '{n}' appear in the choice model group, so a parser \
+                         cannot tell which branch the data is for (Unique Particle Attribution)"
+                    ),
+                );
+            }
+        }
+    } else {
+        // Only particles count, so annotations are skipped.
+        let particles: Vec<&XmlElement> = elements.into_iter().filter(|c| c.name.local != "annotation").collect();
+        for pair in particles.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if a.name.local != "element" || b.name.local != "element" {
+                continue;
+            }
+            let (Some(n), true) = (particle_name(a), particle_name(a) == particle_name(b)) else { continue };
+            let min = a.attr("minOccurs").unwrap_or("1").trim();
+            let max = a.attr("maxOccurs").unwrap_or("1").trim();
+            if min != max {
+                return err(
+                    b,
+                    format!(
+                        "Multiple adjacent elements with the name '{n}' appear in the sequence model group, and the \
+                         first has minOccurs {min} and maxOccurs {max}, so a parser cannot tell which element the \
+                         data is for (Unique Particle Attribution)"
+                    ),
+                );
+            }
         }
     }
     Ok(())
