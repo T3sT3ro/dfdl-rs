@@ -737,7 +737,6 @@ org/apache/daffodil/section15/choice_groups/choice.tdml: choice_noBranch
 org/apache/daffodil/section15/choice_groups/choice.tdml: choice_with_inputvaluecalc
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_03
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_04
-org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_05
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_07
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_08
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_09
