@@ -95,6 +95,9 @@ impl<'t, 's> Parser<'t, 's> {
     }
 
     fn unexpected(&self, t: &Token) -> ExprError {
+        if t.kind == TokenKind::At {
+            return unsupported_axis("attribute ('@')");
+        }
         ExprError::static_err(format!("Syntax error: unexpected '{}' at offset {}", t.kind.describe(), t.pos))
     }
 
@@ -349,7 +352,8 @@ impl<'t, 's> Parser<'t, 's> {
                 }
                 if let Some(t) = self.peek().filter(|t| matches!(t.kind, TokenKind::Slash | TokenKind::DoubleSlash)) {
                     return Err(ExprError::static_err(format!(
-                        "Path steps after '{e}' (offset {}) are not supported; a path must start with '/', '.', '..' or an element name",
+                        "Unable to parse the expression: path steps after '{e}' (offset {}) are not supported. \
+                         A path must start with '/', '.', '..' or an element name",
                         t.pos
                     )));
                 }
@@ -390,6 +394,12 @@ impl<'t, 's> Parser<'t, 's> {
             TokenKind::Dot => (Axis::SelfAxis, NodeTest::AnyNode),
             TokenKind::DotDot => (Axis::Parent, NodeTest::AnyNode),
             TokenKind::At => return Err(unsupported_axis("attribute ('@')")),
+            TokenKind::Dollar => {
+                return Err(ExprError::static_err(format!(
+                    "Variables cannot be used as steps of path expressions (offset {})",
+                    tok.pos
+                )));
+            }
             TokenKind::Star => return Err(wildcard_error()),
             TokenKind::Name(None, axis_name) if self.peek_kind() == Some(&TokenKind::ColonColon) => {
                 self.advance();

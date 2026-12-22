@@ -257,8 +257,6 @@ org/apache/daffodil/section07/variables/variables.tdml: varDirection_err2
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_nvi1
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_setVar1
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_08
-org/apache/daffodil/section07/variables/variables.tdml: var_end_path
-org/apache/daffodil/section07/variables/variables.tdml: var_in_path
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: refElementFormFail
 org/apache/daffodil/section10/representation_properties/encodings.tdml: unalignedCharsetWithMandatory8BitAlignment
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: alignmentPacked7BitASCII_02
@@ -349,7 +347,6 @@ org/apache/daffodil/section17/calc_value_properties/outputValueCalc2.tdml: ovcIg
 org/apache/daffodil/section17/calc_value_properties/outputValueCalc2.tdml: ovc_w_runtime_cal_lang
 org/apache/daffodil/section17/calc_value_properties/outputValueCalc2.tdml: ovc_w_runtime_exp_rep
 org/apache/daffodil/section23/dfdl_expressions/expression_fail.tdml: no_closing_brace
-org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: attribute_axis_01
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: comparison_operators_46a
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: div23
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: div24
