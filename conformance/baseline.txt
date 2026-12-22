@@ -309,12 +309,7 @@ org/apache/daffodil/section12/lengthKind/PatternTests.tdml: LengthPatternIllegal
 org/apache/daffodil/section12/lengthKind/PatternTests.tdml: lengthPatternEncodingErrorReplace
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_facets_before_use5
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_for_annotations
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexContentLengthBits_1
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexContentLengthBytes_1
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexContentLengthCharacters_1
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexContentLengthCharacters_utf8_1
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexValueLengthBits_1
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexValueLengthBytes_1
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_expression_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_lengthunits_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes
