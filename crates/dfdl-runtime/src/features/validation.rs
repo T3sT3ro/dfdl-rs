@@ -64,21 +64,7 @@ fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
             return Err(failed("enumeration", f.enumerations.join(", "), format!("value '{text}'")));
         }
     }
-    let cmp = |b: &Option<Value>, ok: fn(Ordering) -> bool, name: &str| -> Result<(), String> {
-        if let Some(b) = b {
-            match v.compare(b) {
-                Some(o) if ok(o) => {}
-                _ => return Err(failed(name, b.to_canonical_string(), format!("value '{text}'"))),
-            }
-        }
-        Ok(())
-    };
-    // The upper bounds come first, so that NaN, which fails all bounds, is reported as
-    // above the range, as by other XSD validators.
-    cmp(&f.max_inclusive, |o| o != Ordering::Greater, "maxInclusive")?;
-    cmp(&f.max_exclusive, |o| o == Ordering::Less, "maxExclusive")?;
-    cmp(&f.min_inclusive, |o| o != Ordering::Less, "minInclusive")?;
-    cmp(&f.min_exclusive, |o| o == Ordering::Greater, "minExclusive")?;
+    check_range(f, v)?;
     if f.total_digits.is_some() || f.fraction_digits.is_some() {
         let digits = text.trim_start_matches('-');
         let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
@@ -100,6 +86,26 @@ fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Checks the facets minInclusive, maxInclusive, minExclusive and maxExclusive.
+pub fn check_range(f: &Facets, v: &Value) -> Result<(), String> {
+    let text = v.to_canonical_string();
+    let cmp = |b: &Option<Value>, ok: fn(Ordering) -> bool, name: &str| -> Result<(), String> {
+        if let Some(b) = b {
+            match v.compare(b) {
+                Some(o) if ok(o) => {}
+                _ => return Err(failed(name, b.to_canonical_string(), format!("value '{text}'"))),
+            }
+        }
+        Ok(())
+    };
+    // The upper bounds come first, so that NaN, which fails all bounds, is reported as
+    // above the range, as by other XSD validators.
+    cmp(&f.max_inclusive, |o| o != Ordering::Greater, "maxInclusive")?;
+    cmp(&f.max_exclusive, |o| o == Ordering::Less, "maxExclusive")?;
+    cmp(&f.min_inclusive, |o| o != Ordering::Less, "minInclusive")?;
+    cmp(&f.min_exclusive, |o| o == Ordering::Greater, "minExclusive")
 }
 
 /// Validates the whole infoset: facets of simple elements and the number of

@@ -3,7 +3,7 @@
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::element;
 use crate::features::markup::TextCtx;
-use crate::features::statements;
+use crate::features::{statements, validation};
 use crate::state::{PResult, PState};
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::LengthUnits;
@@ -111,6 +111,11 @@ fn prefix_length(
     };
     st.infoset.remove_last(pn);
     let value = value.ok_or_else(|| st.pe_for(what, "The length prefix has no value"))?;
+    // The range facets of the prefix type are always checked (spec 12.3.4).
+    if let Some(s) = st.schema.element(prefix).simple() {
+        validation::check_range(&s.facets, &value)
+            .map_err(|m| st.pe_for(what, format!("The length prefix is not valid: {m}")))?;
+    }
     let mut n = expr_ctx::to_u64(&value).map_err(|m| st.pe_for(what, m))?;
     if includes {
         let (s, e) = range.unwrap_or((0, 0));
