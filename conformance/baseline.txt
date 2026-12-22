@@ -197,9 +197,7 @@ org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin12
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin13
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin14
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin15
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin18
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin19
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin20
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin8
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeImplicitPatternFail5
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeImplicitPatternFail6
