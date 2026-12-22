@@ -537,6 +537,10 @@ pub fn unparse(
             }
             let (lo, hi) = if signed {
                 (-(BigInt::from(1) << (n - 1)), (BigInt::from(1) << (n - 1)) - 1)
+            } else if n == 1 && is_signed(p) {
+                // A 1-bit signed integer is read as unsigned (a Daffodil tunable). Both -1
+                // and 1 are written as the bit 1.
+                (BigInt::from(-1), BigInt::from(1))
             } else {
                 (BigInt::from(0), (BigInt::from(1) << n) - 1)
             };
