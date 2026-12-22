@@ -340,8 +340,6 @@ org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: fillByte_04
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: leadingSkip2
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: leftAndRightFramingArray01
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_0
-org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_3
-org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_4
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: trailingSkipDelimited02
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: trailingSkipDelimited04
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: DelimProp_06
@@ -381,8 +379,6 @@ org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexContentLe
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexContentLengthCharacters_utf8_1
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexValueLengthBits_1
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexValueLengthBytes_1
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complex_err
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_decimal_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_expression_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_lengthunits_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes

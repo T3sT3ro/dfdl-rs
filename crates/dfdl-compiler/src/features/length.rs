@@ -42,15 +42,16 @@ pub fn lower(
             check_units(ps, simple, units)?;
             let v = ps.req("prefixLengthType")?.clone();
             let q = ps.qname(&l.set, &v)?;
-            let g = l
-                .set
-                .simple_types
-                .get(&q)
-                .cloned()
-                .ok_or_else(|| ps.sde(format!("dfdl:prefixLengthType {q} is not a global simple type")))?;
+            let g = l.set.simple_types.get(&q).cloned().ok_or_else(|| {
+                ps.sde(format!("dfdl:prefixLengthType {} is not a global simple type", v.value.trim()))
+            })?;
             let TypeInfo::Simple { prim, .. } = l.simple_type_chain(g.xml.clone(), g.doc)? else { unreachable!() };
             if !prim.is_integer() {
-                return Err(ps.sde(format!("dfdl:prefixLengthType {q} must be derived from xs:integer")));
+                return Err(ps.sde(format!(
+                    "dfdl:prefixLengthType {} must be derived from xs:integer, not xs:{}",
+                    v.value.trim(),
+                    prim.xsd_name()
+                )));
             }
             let prefix = crate::features::simple::lower_prefix_element(l, &q, g)?;
             Length::Prefixed { prefix, includes_prefix_length: ps.yes_no("prefixIncludesPrefixLength", false)?, units }
