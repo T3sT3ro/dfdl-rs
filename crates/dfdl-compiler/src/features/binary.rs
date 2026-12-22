@@ -98,10 +98,11 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep
         )));
     }
     let (boolean_true, boolean_false) = if prim == PrimType::Boolean {
+        // dfdl:binaryBooleanTrueRep is required, but may be empty (spec 13.10).
+        let t = ps.req("binaryBooleanTrueRep")?.value.trim().to_string();
         let f = ps.req("binaryBooleanFalseRep")?;
         let fv = parse_rep(&f.value).map_err(|m| ps.sde(m))?;
-        let t = ps.get("binaryBooleanTrueRep").map(|v| v.value.trim()).unwrap_or("");
-        let tv = if t.is_empty() { None } else { Some(parse_rep(t).map_err(|m| ps.sde(m))?) };
+        let tv = if t.is_empty() { None } else { Some(parse_rep(&t).map_err(|m| ps.sde(m))?) };
         (tv, fv)
     } else {
         (None, 0)

@@ -77,6 +77,8 @@ pub struct TextBoolean {
     pub false_reps: Prop<Vec<String>>,
     /// dfdl:ignoreCase: the reps match without regard to case.
     pub ignore_case: bool,
+    /// All representations must have the same length (spec 13.9).
+    pub same_length: bool,
 }
 
 /// Properties of calendars with text representation (spec 13.11, 13.12).
@@ -202,8 +204,26 @@ pub fn check_distinct(
 }
 
 /// The value of textBooleanTrueRep or textBooleanFalseRep: a non-empty list of literals.
+/// An error unless all representations of true and false have the same length.
+pub fn check_boolean_lengths(true_reps: &[String], false_reps: &[String]) -> Result<(), String> {
+    let mut all = true_reps.iter().chain(false_reps);
+    let Some(first) = all.next() else { return Ok(()) };
+    let len = |r: &String| r.chars().count();
+    if let Some(other) = all.find(|r| len(r) != len(first)) {
+        return Err(format!(
+            "dfdl:textBooleanTrueRep and dfdl:textBooleanFalseRep must have the same length when dfdl:lengthKind \
+             is 'explicit' or 'implicit' and dfdl:textPadKind or dfdl:textTrimKind is 'none', but '{first}' has {} \
+             characters and '{other}' has {}",
+            len(first),
+            len(other)
+        ));
+    }
+    Ok(())
+}
+
 pub fn boolean_reps(prop: &str, v: &str) -> Result<Vec<String>, String> {
-    let l = parse_literal_list(v, EntityRules::DELIMITER)?;
+    // Only characters and character entities (spec 13.9).
+    let l = parse_literal_list(v, EntityRules::ESCAPE).map_err(|m| format!("Property {prop}: {m}"))?;
     if l.is_empty() {
         return Err(format!("Property {prop} must not be empty"));
     }
