@@ -25,13 +25,7 @@ pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
     ];
     for (name, g) in l.set.variables.clone() {
         let x = &g.xml;
-        let ps = PropSet::combine(
-            &mut l.set,
-            Vec::new(),
-            format!("variable {name}"),
-            x.loc.clone(),
-            l.opts.unqualified_path_step_policy,
-        )?;
+        let ps = PropSet::combine(&mut l.set, Vec::new(), format!("variable {name}"), x.loc.clone(), &l.opts)?;
         let prim = match x.attr("type") {
             Some(t) => {
                 let q = l.qname_at(g.doc, x, t)?;

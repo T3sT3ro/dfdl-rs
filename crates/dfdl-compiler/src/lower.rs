@@ -224,8 +224,7 @@ impl Lowerer {
                 what: format!("{what} (reference)"),
             });
         }
-        let ps =
-            PropSet::combine(&mut self.set, chain, what.clone(), loc.clone(), self.opts.unqualified_path_step_policy)?;
+        let ps = PropSet::combine(&mut self.set, chain, what.clone(), loc.clone(), &self.opts)?;
 
         let id = ElementId(self.elements.len() as u32);
         self.elements.push(None);

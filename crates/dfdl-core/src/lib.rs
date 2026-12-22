@@ -8,7 +8,7 @@
 //! * [`props`]: enumerations of DFDL representation properties.
 //! * [`xml`]: a minimal XML element tree, the format-neutral input of the schema compiler.
 //! * [`infoset`]: the DFDL information set (spec section 4).
-//! * [`ports`]: traits that adapters implement (schema resolution, infoset output, layers).
+//! * [`ports`]: traits that adapters implement (schema resolution, infoset output, layers, functions).
 
 pub mod diag;
 pub mod infoset;

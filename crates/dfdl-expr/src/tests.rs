@@ -142,7 +142,14 @@ fn scope() -> NamespaceScope {
 
 fn compile_text(text: &str) -> Result<CompiledExpr, ExprError> {
     let s = scope();
-    compile(text, &StaticContext { namespaces: &s, unqualified_path_step_policy: Default::default() })
+    compile(
+        text,
+        &StaticContext {
+            namespaces: &s,
+            unqualified_path_step_policy: Default::default(),
+            functions: &dfdl_core::ports::Functions::new(),
+        },
+    )
 }
 
 fn eval(text: &str) -> Result<Value, ExprError> {
@@ -284,11 +291,15 @@ fn unqualified_steps() {
     let sctx = StaticContext {
         namespaces: &s,
         unqualified_path_step_policy: UnqualifiedPathStepPolicy::PreferDefaultNamespace,
+        functions: &dfdl_core::ports::Functions::new(),
     };
     let c = compile("../../plain", &sctx).unwrap();
     assert_eq!(c.evaluate(&Mock::new()).unwrap(), Value::String("no namespace".into()));
-    let sctx =
-        StaticContext { namespaces: &s, unqualified_path_step_policy: UnqualifiedPathStepPolicy::DefaultNamespace };
+    let sctx = StaticContext {
+        namespaces: &s,
+        unqualified_path_step_policy: UnqualifiedPathStepPolicy::DefaultNamespace,
+        functions: &dfdl_core::ports::Functions::new(),
+    };
     let c = compile("../../plain", &sctx).unwrap();
     assert!(c.evaluate(&Mock::new()).is_err());
     // Unprefixed steps do not match elements in a namespace without a default namespace.
@@ -595,7 +606,11 @@ fn constant_folding() {
 #[test]
 fn properties_with_braces() {
     let s = scope();
-    let sctx = StaticContext { namespaces: &s, unqualified_path_step_policy: Default::default() };
+    let sctx = StaticContext {
+        namespaces: &s,
+        unqualified_path_step_policy: Default::default(),
+        functions: &dfdl_core::ports::Functions::new(),
+    };
     assert!(is_expression("{ ../ex:len }"));
     assert!(is_expression("  {6}"));
     assert!(!is_expression("{{literal"));
@@ -636,4 +651,54 @@ fn look_ahead_arguments() {
     assert!(err("dfdlx:lookAhead(500, 13)").message.contains("513 bits"));
     assert_eq!(err("dfdlx:lookAhead(-1, 8)").kind, ExprErrorKind::RuntimeSde);
     assert_eq!(err("dfdlx:lookAhead(0, 8)").kind, ExprErrorKind::Dynamic);
+}
+
+/// A function of the static context: the sum of two xs:int values, or an error for zero.
+struct Add;
+
+impl dfdl_core::ports::Function for Add {
+    fn name(&self) -> QName {
+        QName::new(EX, "add")
+    }
+
+    fn parameters(&self) -> &[PrimType] {
+        &[PrimType::Int, PrimType::Int]
+    }
+
+    fn result(&self) -> PrimType {
+        PrimType::Int
+    }
+
+    fn call(&self, args: &[Value]) -> Result<Value, String> {
+        let (a, b) = (args[0].as_i64().unwrap(), args[1].as_i64().unwrap());
+        if a == 0 { Err("zero".into()) } else { Ok(Value::int(a + b)) }
+    }
+}
+
+fn compile_with_add(text: &str, scope: &NamespaceScope) -> Result<CompiledExpr, ExprError> {
+    let mut functions = dfdl_core::ports::Functions::new();
+    functions.add(std::sync::Arc::new(Add));
+    let sctx =
+        StaticContext { namespaces: scope, unqualified_path_step_policy: Default::default(), functions: &functions };
+    compile(text, &sctx)
+}
+
+#[test]
+fn functions_of_the_static_context() {
+    let e = compile_with_add("ex:add('40', 2)", &scope()).unwrap();
+    assert_eq!(e.static_type(), Some(PrimType::Int));
+    assert_eq!(e.constant_value(), Some(Value::int(42)));
+    // Without a prefix, the function is in the default namespace.
+    let mut s = scope();
+    s.bind("", EX);
+    assert_eq!(compile_with_add("add(1, 2)", &s).unwrap().constant_value(), Some(Value::int(3)));
+
+    let m = compile_with_add("ex:add(1)", &scope()).unwrap_err().message;
+    assert_eq!(m, "The function ex:add requires 2 argument(s), but 1 was given");
+    let m = compile_with_add("ex:nope(1)", &scope()).unwrap_err().message;
+    assert_eq!(m, "Unsupported function: ex:nope");
+    let e = compile_with_add("ex:add(0, 1)", &scope()).unwrap().evaluate(&Mock::new()).unwrap_err();
+    assert_eq!((e.kind, e.message.as_str()), (ExprErrorKind::Dynamic, "ex:add: zero"));
+    let e = compile_with_add("ex:add('a', 1)", &scope()).unwrap().evaluate(&Mock::new()).unwrap_err();
+    assert!(e.message.contains("Cannot convert 'a' to xs:int"), "{}", e.message);
 }

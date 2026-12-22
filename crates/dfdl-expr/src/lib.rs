@@ -17,6 +17,7 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
+use dfdl_core::ports::Functions;
 use dfdl_core::props::LengthUnits;
 use dfdl_core::{NamespaceScope, PrimType, QName, Value};
 use num_bigint::BigInt;
@@ -43,6 +44,8 @@ pub struct StaticContext<'a> {
     /// The namespace bindings in scope where the expression is written.
     pub namespaces: &'a NamespaceScope,
     pub unqualified_path_step_policy: UnqualifiedPathStepPolicy,
+    /// The functions that calls can name in addition to the functions of DFDL.
+    pub functions: &'a Functions,
 }
 
 /// The class of an expression failure, mapped onto DFDL failure types by the caller.

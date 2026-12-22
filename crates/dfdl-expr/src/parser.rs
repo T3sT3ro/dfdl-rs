@@ -561,9 +561,22 @@ impl<'t, 's> Parser<'t, 's> {
                 ))
             })?,
         };
-        let name = QName::new(uri, local);
-        let func = Func::lookup(uri, local)
-            .ok_or_else(|| ExprError::static_err(format!("Unsupported function: {lexical}")))?;
+        let mut name = QName::new(uri, local);
+        // A name that is not a function of DFDL may name a function of the static context.
+        // Without a prefix, it is in the default namespace.
+        let mut user = None;
+        let func = match Func::lookup(uri, local) {
+            Some(f) => f,
+            None => {
+                if prefix.is_none() {
+                    name = QName::new(self.sctx.namespaces.default_ns().unwrap_or(""), local);
+                }
+                let f = self.sctx.functions.get(&name);
+                let f = f.ok_or_else(|| ExprError::static_err(format!("Unsupported function: {lexical}")))?;
+                user = Some(UserFunction(f.clone()));
+                Func::User
+            }
+        };
 
         self.expect(&TokenKind::LParen, "'('")?;
         let mut args = Vec::new();
@@ -586,10 +599,27 @@ impl<'t, 's> Parser<'t, 's> {
                 }
             }
         }
-        func.check_call(&lexical, &args)?;
+        match &user {
+            Some(u) => check_user_call(&lexical, u, &args)?,
+            None => func.check_call(&lexical, &args)?,
+        }
         let namespaces = (func == Func::Name).then(|| self.sctx.namespaces.clone());
-        Ok(Expr::FunctionCall(FunctionCall { name, lexical, func, args, namespaces }))
+        Ok(Expr::FunctionCall(FunctionCall { name, lexical, func, args, namespaces, user }))
     }
+}
+
+/// Static checks of a call of a function of the static context: the number of arguments.
+/// Constant arguments are converted to the types of the parameters when the expression is
+/// computed at compile time.
+fn check_user_call(lexical: &str, f: &UserFunction, args: &[Expr]) -> Result<(), ExprError> {
+    let n = f.0.parameters().len();
+    if args.len() != n {
+        return Err(ExprError::static_err(format!(
+            "The function {lexical} requires {n} argument(s), but {}",
+            crate::functions::given(args.len())
+        )));
+    }
+    Ok(())
 }
 
 /// The standard namespaces of the prefixes that DFDL expressions use without declaring them.
@@ -670,7 +700,8 @@ mod tests {
     }
 
     fn parse_with(text: &str, scope: &NamespaceScope, policy: UnqualifiedPathStepPolicy) -> Result<Expr, ExprError> {
-        let sctx = StaticContext { namespaces: scope, unqualified_path_step_policy: policy };
+        let functions = Functions::new();
+        let sctx = StaticContext { namespaces: scope, unqualified_path_step_policy: policy, functions: &functions };
         super::parse(&tokenize(text)?, &sctx)
     }
 

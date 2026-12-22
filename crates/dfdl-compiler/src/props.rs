@@ -1,7 +1,9 @@
 //! The combined properties of one schema component (spec 8.1.4) and typed access to them.
 
+use crate::CompileOptions;
 use crate::annotations::{self, PropMap, PropVal};
 use crate::schema_set::{DocId, SchemaSet};
+use dfdl_core::ports::Functions;
 use dfdl_core::props::LengthUnits;
 use dfdl_core::{Diagnostic, QName, SchemaLoc};
 use dfdl_expr::{CompiledExpr, StaticContext, UnqualifiedPathStepPolicy};
@@ -18,6 +20,7 @@ pub struct PropSet {
     pub what: String,
     pub loc: SchemaLoc,
     pub policy: UnqualifiedPathStepPolicy,
+    pub functions: Functions,
     /// The expressions compiled so far, with the location of their property. The lowerer
     /// collects them to check their paths once the element tree is complete.
     pub compiled: RefCell<Vec<(Arc<CompiledExpr>, SchemaLoc)>>,
@@ -38,7 +41,7 @@ impl PropSet {
         chain: Vec<ChainLink>,
         what: String,
         loc: SchemaLoc,
-        policy: UnqualifiedPathStepPolicy,
+        opts: &CompileOptions,
     ) -> Result<PropSet, Diagnostic> {
         let mut explicit = PropMap::new();
         let mut owner: std::collections::BTreeMap<String, String> = Default::default();
@@ -61,7 +64,15 @@ impl PropSet {
                 defaults.entry(k.clone()).or_insert_with(|| v.clone());
             }
         }
-        Ok(PropSet { explicit, defaults, what, loc, policy, compiled: RefCell::new(Vec::new()) })
+        Ok(PropSet {
+            explicit,
+            defaults,
+            what,
+            loc,
+            policy: opts.unqualified_path_step_policy,
+            functions: opts.functions.clone(),
+            compiled: RefCell::new(Vec::new()),
+        })
     }
 
     pub fn get(&self, name: &str) -> Option<&PropVal> {
@@ -129,7 +140,11 @@ impl PropSet {
 
     /// Compiles a property value that must be an expression.
     pub fn expr(&self, v: &PropVal) -> Result<Arc<CompiledExpr>, Diagnostic> {
-        let sctx = StaticContext { namespaces: &v.scope, unqualified_path_step_policy: self.policy };
+        let sctx = StaticContext {
+            namespaces: &v.scope,
+            unqualified_path_step_policy: self.policy,
+            functions: &self.functions,
+        };
         // The property that holds the value, to name it in errors.
         let name = self.explicit.iter().chain(self.defaults.iter()).find(|(_, p)| std::ptr::eq(*p, v)).map(|(n, _)| n);
         let place = name.map(|n| format!(" in dfdl:{n}")).unwrap_or_default();

@@ -18,7 +18,7 @@ pub mod props;
 pub mod schema_set;
 pub mod xsd_rules;
 
-use dfdl_core::ports::{Layers, SchemaResolver};
+use dfdl_core::ports::{Functions, Layers, SchemaResolver};
 use dfdl_core::xml::XmlDocument;
 use dfdl_core::{Diagnostic, Diagnostics, QName};
 use dfdl_expr::UnqualifiedPathStepPolicy;
@@ -35,6 +35,8 @@ pub struct CompileOptions {
     pub tunables: dfdl_ir::Tunables,
     /// The layers that dfdlx:layer can name.
     pub layers: Layers,
+    /// The functions that expressions can call in addition to the functions of DFDL.
+    pub functions: Functions,
 }
 
 /// A successful compilation.

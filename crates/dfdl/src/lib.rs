@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 pub use dfdl_compiler::CompileOptions;
 pub use dfdl_core::infoset::{Infoset, InputElement};
-pub use dfdl_core::ports::{Layer, Layers, SchemaResolver};
+pub use dfdl_core::ports::{Function, Functions, Layer, Layers, SchemaResolver};
 pub use dfdl_core::{DiagKind, Diagnostic};
 pub use dfdl_expr::UnqualifiedPathStepPolicy;
 pub use dfdl_ir::Tunables;

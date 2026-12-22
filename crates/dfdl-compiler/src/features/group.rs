@@ -33,7 +33,7 @@ pub fn lower_model_group(
     let what = format!("{kind} in {}", l.set.docs[doc].uri.rsplit('/').next().unwrap_or(""));
     let mut chain = vec![ChainLink { doc, props: annotations::component_props(x, &kind, doc)?, what: kind.clone() }];
     chain.extend(outer);
-    let ps = PropSet::combine(&mut l.set, chain, what.clone(), x.loc.clone(), l.opts.unqualified_path_step_policy)?;
+    let ps = PropSet::combine(&mut l.set, chain, what.clone(), x.loc.clone(), &l.opts)?;
     let mut sources = vec![(Arc::new(x.clone()), doc)];
     sources.extend(reference);
     let stmts = statements::lower(l, &ps, &sources, statements::Owner::Group)?;

@@ -136,6 +136,8 @@ impl Func {
             CheckRangeInclusive | CheckRangeExclusive => (3, Some(3)),
             SetBits => (8, Some(8)),
             Error => (0, Some(3)),
+            // The parser checks calls against the parameters of the function.
+            User => (0, None),
             Not | Boolean | Abs | Ceiling | Floor | Round | UpperCase | LowerCase | Data | YearFromDateTime
             | MonthFromDateTime | DayFromDateTime | HoursFromDateTime | MinutesFromDateTime | SecondsFromDateTime
             | YearFromDate | MonthFromDate | DayFromDate | HoursFromTime | MinutesFromTime | SecondsFromTime
@@ -192,6 +194,8 @@ impl Func {
                 if is_bit_type(a) && is_bit_type(b) { wider(a, b) } else { return None }
             }
             Error => return None,
+            // The function gives its type; see Expr::static_type.
+            User => return None,
         })
     }
 
@@ -207,8 +211,8 @@ impl Func {
                 None => format!("at least {min}"),
             };
             return Err(ExprError::static_err(format!(
-                "The function {lexical} requires {expected} argument(s), but {} were given",
-                args.len()
+                "The function {lexical} requires {expected} argument(s), but {}",
+                given(args.len())
             )));
         }
         let types: Vec<Option<PrimType>> = args.iter().map(Expr::static_type).collect();
@@ -368,6 +372,11 @@ fn explicit_type(e: &Expr) -> Option<PrimType> {
         Expr::Binary { .. } | Expr::Unary { .. } => e.static_type().filter(|t| !t.is_integer()),
         _ => e.static_type(),
     }
+}
+
+/// The end of a message about the number of arguments of a call.
+pub(crate) fn given(n: usize) -> String {
+    if n == 1 { "1 was given".to_string() } else { format!("{n} were given") }
 }
 
 /// Evaluates a function call.
@@ -662,6 +671,7 @@ pub(crate) fn call<C: Context>(
         DoubleToRawLong => one(Value::Integer(BigInt::from(a.double(0)?.to_bits() as i64))),
         Pow => one(Value::Double(a.double(0)?.powf(a.double(1)?))),
         Pi => one(Value::Double(std::f64::consts::PI)),
+        User => one(a.user()?),
     }
 }
 
@@ -712,6 +722,19 @@ impl<C: Context> Args<'_, '_, C> {
     /// The argument as at most one atomic value.
     fn opt(&self, i: usize) -> Result<Option<Value>, ExprError> {
         self.ev.optional_atomic(&self.call.args[i])
+    }
+
+    /// Calls a function of the static context with the arguments converted to the types of its
+    /// parameters, and converts the result to its declared type.
+    fn user(&self) -> Result<Value, ExprError> {
+        let f = &self.call.user.as_ref().expect("a call of Func::User names its function").0;
+        let mut args = Vec::with_capacity(self.call.args.len());
+        for (i, t) in f.parameters().iter().enumerate() {
+            let v = self.value(i)?;
+            args.push(v.cast_to(*t).map_err(|m| self.err(m))?);
+        }
+        let result = f.call(&args).map_err(|m| self.err(m))?;
+        result.cast_to(f.result()).map_err(|m| self.err(m))
     }
 
     /// The argument as exactly one atomic value.
