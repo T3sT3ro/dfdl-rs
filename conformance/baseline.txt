@@ -253,7 +253,6 @@ org/apache/daffodil/section12/lengthKind/PatternTests.tdml: LengthPatternIllegal
 org/apache/daffodil/section12/lengthKind/PatternTests.tdml: lengthPatternEncodingErrorReplace
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_facets_before_use5
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_for_annotations
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_nest_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
 org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06
