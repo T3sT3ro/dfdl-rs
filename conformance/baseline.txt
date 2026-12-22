@@ -291,7 +291,6 @@ org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: refEleme
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: unparse_property_scoping_11
 org/apache/daffodil/section10/representation_properties/encodings.tdml: unalignedCharsetWithMandatory8BitAlignment
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: alignmentPacked7BitASCII_02
-org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: alignmentPacked7BitASCII_05
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: encodingErrorReplace_unparse
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: encoding_property_expression2
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: encoding_property_expression2_unparse

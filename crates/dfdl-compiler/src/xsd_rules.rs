@@ -79,7 +79,8 @@ fn walk(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
         "appinfo" => {
             if is_dfdl_source(e.attr("source")) {
                 for c in e.elements() {
-                    if c.name.ns != ns::DFDL {
+                    // Daffodil extensions are reported later, where they are used.
+                    if ![ns::DFDL, ns::DFDLX, ns::DAF].contains(&c.name.ns.as_str()) {
                         return Err(Diagnostic::sde(format!(
                             "Invalid DFDL annotation {}: an xs:appinfo with the DFDL source can only contain DFDL \
                              annotation elements",

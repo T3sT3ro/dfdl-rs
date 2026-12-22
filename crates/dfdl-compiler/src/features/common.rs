@@ -29,8 +29,9 @@ pub fn lower_term_common(
             let n: u64 = a.parse().map_err(|_| {
                 ps.sde(format!("Property alignment must be 'implicit' or a positive integer, not '{a}'"))
             })?;
-            if n == 0 || !n.is_power_of_two() {
-                return Err(ps.sde(format!("Property alignment must be a power of 2, not {n}")));
+            // The spec allows any alignment, not only powers of 2 (12.1).
+            if n == 0 {
+                return Err(ps.sde("Property alignment must be 'implicit' or a positive integer, not 0"));
             }
             n * unit_bits
         }
