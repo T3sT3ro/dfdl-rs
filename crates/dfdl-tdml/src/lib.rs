@@ -215,6 +215,14 @@ impl Runner {
             diags.push(e.clone());
             return expect_errors(t, &diags, "parse failed");
         }
+        // The XML infoset cannot be written if a string that it holds as XML is not XML.
+        let xml = match processor.to_xml(&out.infoset) {
+            Ok(x) => x,
+            Err(m) => {
+                diags.push(Diagnostic::parse_error(m));
+                return expect_errors(t, &diags, "the XML infoset cannot be written");
+            }
+        };
         if out.bits_consumed < data.bit_len {
             let left = data.bit_len - out.bits_consumed;
             diags.push(Diagnostic::parse_error(format!(
@@ -246,7 +254,7 @@ impl Runner {
             Some(Err(m)) => return (Status::Fail, format!("bad expected infoset: {m}")),
             None => None,
         };
-        if let Err(m) = check_json(&processor, &out.infoset) {
+        if let Err(m) = check_json(&processor, &out.infoset, &xml) {
             return (Status::Fail, format!("JSON infoset: {m}"));
         }
         match round_trip_parsed(t.round_trip, &processor, &out.infoset, &data, expected, &opts) {
@@ -259,9 +267,9 @@ impl Runner {
 /// Checks that the JSON infoset holds what the XML infoset holds, as Daffodil's runner checks
 /// all of its infoset outputters: read back, both give the same elements, apart from their
 /// namespaces.
-fn check_json(processor: &Processor, infoset: &Infoset) -> Result<(), String> {
+fn check_json(processor: &Processor, infoset: &Infoset, xml: &str) -> Result<(), String> {
     let json = dfdl::from_json(&processor.to_json(infoset))?;
-    let xml = dfdl::from_xml(&processor.to_xml(infoset)).map_err(|m| format!("the XML infoset: {m}"))?;
+    let xml = dfdl::from_xml(xml).map_err(|m| format!("the XML infoset: {m}"))?;
     same_elements(&json, &xml, "")
 }
 

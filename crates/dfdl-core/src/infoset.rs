@@ -46,6 +46,10 @@ pub struct InputElement {
     /// The text of a simple element.
     pub text: String,
     pub children: Vec<InputElement>,
+    /// The string that the element holds as XML, if its only child is a `stringAsXml`
+    /// element. It is the value of a string with Daffodil's
+    /// `dfdlx:runtimeProperties="stringAsXml=true"`.
+    pub xml: Option<String>,
 }
 
 /// A saved state of an [`Infoset`], see [`Infoset::mark`].
@@ -154,6 +158,7 @@ impl Infoset {
             nil: n.nilled.then(|| "true".to_string()),
             text: n.value.as_ref().map(Value::to_canonical_string).unwrap_or_default(),
             children: n.children.iter().filter(|c| !self.node(**c).hidden).map(|c| self.to_input(*c)).collect(),
+            xml: None,
         }
     }
 

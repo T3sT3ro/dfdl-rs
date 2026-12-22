@@ -1,4 +1,5 @@
-use dfdl_core::infoset::Infoset;
+use crate::string_as_xml;
+use dfdl_core::infoset::{Infoset, NodeId};
 use dfdl_core::ports::InfosetOutputter;
 use dfdl_core::{QName, Value};
 use std::collections::BTreeMap;
@@ -107,6 +108,25 @@ impl XmlInfosetWriter {
         format!("{p}:{}", n.local)
     }
 
+    /// Writes the value of a string as XML, in a `stringAsXml` element, as Daffodil does (see
+    /// [`string_as_xml`](crate::string_as_xml)). Fails if the value is not a well-formed XML
+    /// document, or if it has a DTD.
+    pub fn xml_value(&mut self, xml: &str) -> Result<(), String> {
+        let content = string_as_xml::content(xml)?;
+        if let Some(h) = self.has_children.last_mut() {
+            *h = true;
+        }
+        self.indent();
+        self.out.push_str(&format!("<{} xmlns=\"\">", string_as_xml::WRAPPER));
+        if self.pretty {
+            self.out.push('\n');
+        }
+        self.out.push_str(content);
+        self.indent();
+        self.out.push_str(&format!("</{}>", string_as_xml::WRAPPER));
+        Ok(())
+    }
+
     fn indent(&mut self) {
         if self.pretty {
             self.out.push('\n');
@@ -162,11 +182,58 @@ impl InfosetOutputter for XmlInfosetWriter {
 /// Writes an infoset as XML. Namespace prefixes are declared on the root element.
 /// `preferred` gives prefixes to use by namespace; other namespaces get `ns1`, `ns2`, ...
 pub fn infoset_to_xml(infoset: &Infoset, preferred: &BTreeMap<String, String>) -> String {
-    // Collect namespaces first, so that all declarations go on the root.
+    let mut w = XmlInfosetWriter::new(prefixes(infoset, preferred), true);
+    infoset.walk(&mut w);
+    w.finish()
+}
+
+/// Writes an infoset as XML, like [`infoset_to_xml`], but writes the strings of the element
+/// declarations for which `as_xml` is true as XML (see [`string_as_xml`](crate::string_as_xml)).
+/// Fails if such a string is not a well-formed XML document.
+pub fn infoset_to_xml_with(
+    infoset: &Infoset,
+    preferred: &BTreeMap<String, String>,
+    as_xml: &dyn Fn(u32) -> bool,
+) -> Result<String, String> {
+    let mut w = XmlInfosetWriter::new(prefixes(infoset, preferred), true);
+    if let Some(root) = infoset.root() {
+        write_node(infoset, root, &mut w, as_xml)?;
+    }
+    Ok(w.finish())
+}
+
+fn write_node(
+    infoset: &Infoset,
+    id: NodeId,
+    w: &mut XmlInfosetWriter,
+    as_xml: &dyn Fn(u32) -> bool,
+) -> Result<(), String> {
+    let n = infoset.node(id);
+    if n.hidden {
+        return Ok(());
+    }
+    w.start_element(&n.name, n.nilled);
+    match &n.value {
+        Some(Value::String(s)) if as_xml(n.decl) => {
+            w.xml_value(s).map_err(|m| format!("Element {} has stringAsXml=true, but {m}", n.name))?
+        }
+        Some(v) => w.simple_value(v),
+        None => {}
+    }
+    for c in &n.children {
+        write_node(infoset, *c, w, as_xml)?;
+    }
+    w.end_element(&n.name);
+    Ok(())
+}
+
+/// Prefixes for the namespaces of the infoset, collected first so that all declarations go on
+/// the root element.
+fn prefixes(infoset: &Infoset, preferred: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut prefixes = BTreeMap::new();
     let mut n = 0;
     for i in 0..infoset.len() {
-        let ns = &infoset.node(dfdl_core::infoset::NodeId(i as u32)).name.ns;
+        let ns = &infoset.node(NodeId(i as u32)).name.ns;
         if ns.is_empty() || prefixes.contains_key(ns) {
             continue;
         }
@@ -182,9 +249,7 @@ pub fn infoset_to_xml(infoset: &Infoset, preferred: &BTreeMap<String, String>) -
         };
         prefixes.insert(ns.clone(), p);
     }
-    let mut w = XmlInfosetWriter::new(prefixes, true);
-    infoset.walk(&mut w);
-    w.finish()
+    prefixes
 }
 
 #[cfg(test)]

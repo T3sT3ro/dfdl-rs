@@ -1,3 +1,4 @@
+use crate::string_as_xml::wrapped_xml;
 use crate::writer::from_xml_char;
 use dfdl_core::QName;
 use dfdl_core::infoset::InputElement;
@@ -6,7 +7,8 @@ const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
 /// Reads an XML infoset, such as the output of [`infoset_to_xml`](crate::infoset_to_xml),
 /// as input for the unparser. Characters that the writer moved into the Unicode private use
-/// area are moved back (see [`from_xml_char`]).
+/// area are moved back (see [`from_xml_char`]). Elements that hold a string as XML get it in
+/// [`InputElement::xml`] (see [`string_as_xml`](crate::string_as_xml)).
 pub fn read_infoset(text: &str) -> Result<InputElement, String> {
     let doc = roxmltree::Document::parse(text).map_err(|e| e.to_string())?;
     Ok(element(doc.root_element()))
@@ -21,7 +23,7 @@ fn element(n: roxmltree::Node<'_, '_>) -> InputElement {
         String::new()
     };
     let name = QName::new(n.tag_name().namespace().unwrap_or(""), n.tag_name().name());
-    InputElement { name, nil, text, children }
+    InputElement { name, nil, text, children, xml: wrapped_xml(n) }
 }
 
 #[cfg(test)]

@@ -52,5 +52,5 @@ fn parse_from_a_start_position() {
     let second = p.parse(&twice, &ParseOptions { start_bit: first.bits_consumed, ..Default::default() });
     assert!(second.error.is_none(), "{:?}", second.error);
     assert_eq!(second.bits_consumed, twice.len() as u64 * 8);
-    assert_eq!(p.to_xml(&second.infoset), p.to_xml(&first.infoset));
+    assert_eq!(p.to_xml(&second.infoset).unwrap(), p.to_xml(&first.infoset).unwrap());
 }

@@ -122,8 +122,16 @@ impl Processor {
 
     /// Writes the visible part of an infoset as indented XML, with the namespace prefixes
     /// of the schema.
-    pub fn to_xml(&self, infoset: &Infoset) -> String {
-        dfdl_xml::infoset_to_xml(infoset, &self.schema.prefixes)
+    ///
+    /// Strings with Daffodil's `dfdlx:runtimeProperties="stringAsXml=true"` are written as XML,
+    /// so this fails if one of them is not a well-formed XML document.
+    pub fn to_xml(&self, infoset: &Infoset) -> Result<String, String> {
+        dfdl_xml::infoset_to_xml_with(infoset, &self.schema.prefixes, &|decl| self.is_string_as_xml(decl))
+    }
+
+    /// Whether an XML infoset holds the value of the element declaration `decl` as XML.
+    pub fn is_string_as_xml(&self, decl: u32) -> bool {
+        self.schema.element(ElementId(decl)).simple().is_some_and(|s| s.string_as_xml())
     }
 
     /// Writes the visible part of an infoset as indented JSON, in the format of Daffodil.
