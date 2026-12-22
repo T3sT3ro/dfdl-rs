@@ -76,16 +76,28 @@ struct Tree {
     roots: Vec<ElementId>,
     parent: HashMap<ElementId, ElementId>,
     children: HashMap<ElementId, Vec<ElementId>>,
+    /// The choice branches that contain an element, from the root down: the address of each
+    /// choice and the index of the branch.
+    branches: HashMap<ElementId, Vec<(usize, usize)>>,
 }
 
 impl Tree {
     fn new(schema: &Schema) -> Tree {
-        let mut t = Tree { roots: schema.roots.clone(), parent: HashMap::new(), children: HashMap::new() };
+        let mut t = Tree {
+            roots: schema.roots.clone(),
+            parent: HashMap::new(),
+            children: HashMap::new(),
+            branches: HashMap::new(),
+        };
         let mut todo = schema.roots.clone();
         while let Some(id) = todo.pop() {
             let mut kids = Vec::new();
             if let Content::Complex(term) = &schema.element(id).content {
-                collect(term, &mut kids);
+                let outer = t.branches.get(&id).cloned().unwrap_or_default();
+                collect(term, &mut outer.clone(), &mut |k, path| {
+                    kids.push(k);
+                    t.branches.insert(k, path.to_vec());
+                });
             }
             for k in &kids {
                 t.parent.insert(*k, id);
@@ -97,12 +109,20 @@ impl Tree {
     }
 }
 
-/// The element declarations of a term, without going into elements.
-fn collect(t: &Term, out: &mut Vec<ElementId>) {
+/// The element declarations of a term, without going into elements, with the choice branches
+/// that contain each of them.
+fn collect(t: &Term, path: &mut Vec<(usize, usize)>, out: &mut impl FnMut(ElementId, &[(usize, usize)])) {
     match t {
-        Term::Element(id) => out.push(*id),
-        Term::Sequence(s) => s.children.iter().for_each(|c| collect(c, out)),
-        Term::Choice(c) => c.branches.iter().for_each(|b| collect(b, out)),
+        Term::Element(id) => out(*id, path),
+        Term::Sequence(s) => s.children.iter().for_each(|c| collect(c, path, out)),
+        Term::Choice(c) => {
+            let key = &**c as *const _ as usize;
+            for (i, b) in c.branches.iter().enumerate() {
+                path.push((key, i));
+                collect(b, path, out);
+                path.pop();
+            }
+        }
     }
 }
 
@@ -140,6 +160,7 @@ impl Checker<'_> {
             Expr::Literal(_) | Expr::Variable(_) => Ok(()),
             Expr::Path(p) => {
                 let (ids, array) = self.walk(p)?;
+                self.check_branches(p, &ids)?;
                 match array {
                     // Spec 18.3: one value is expected, not a sequence of several.
                     Some(step) if want != Want::Nodes => {
@@ -206,6 +227,23 @@ impl Checker<'_> {
                 self.expr_in(else_branch, want)
             }
         }
+    }
+
+    /// Spec 15: a path in a branch of a choice cannot refer to another branch of the choice.
+    fn check_branches(&self, p: &Path, ids: &[ElementId]) -> Result<(), String> {
+        let Some(from) = self.tree.branches.get(&self.u.context) else { return Ok(()) };
+        for id in ids {
+            let Some(to) = self.tree.branches.get(id) else { continue };
+            let other = from.iter().any(|(choice, b)| to.iter().any(|(c, b2)| c == choice && b2 != b));
+            if other {
+                return Err(format!(
+                    "The path '{p}' leads from a branch of a choice to the element {}, which is in another branch \
+                     of the same choice",
+                    self.schema.element(*id).name.expanded()
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Records whether the argument of fn:count is a path to an array or an optional
