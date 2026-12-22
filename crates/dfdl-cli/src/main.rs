@@ -102,7 +102,7 @@ struct TestArgs {
     #[arg(long = "write-baseline", value_name = "FILE")]
     write_baseline: Option<PathBuf>,
 
-    /// List each failing test case with the reason
+    /// List the passing test cases too
     #[arg(short = 'v', long = "verbose")]
     verbose: bool,
 
@@ -110,9 +110,11 @@ struct TestArgs {
     #[arg(long = "wording")]
     wording: bool,
 
-    /// TDML files or directories to run
-    #[arg(required = true)]
-    paths: Vec<PathBuf>,
+    /// A TDML file, or a directory to search for *.tdml and *.tdml.xml files
+    path: PathBuf,
+
+    /// Run only the test cases with these names
+    names: Vec<String>,
 }
 
 fn main() -> ExitCode {
@@ -240,17 +242,32 @@ fn left_over(data: &[u8], consumed: u64) -> String {
     format!("Left over data: {} byte(s) after byte {} were not parsed: {shown}", rest.len(), consumed / 8)
 }
 
-fn find_tdml(p: &Path, out: &mut Vec<PathBuf>) {
-    if p.is_dir() {
+/// Finds the TDML files to run: the file itself, or the *.tdml and *.tdml.xml files in a
+/// directory and its subdirectories.
+fn find_tdml(p: &Path) -> Result<Vec<PathBuf>, String> {
+    if !p.is_dir() {
+        std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        return Ok(vec![p.to_path_buf()]);
+    }
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         let mut entries: Vec<PathBuf> =
-            std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
         entries.sort();
         for e in entries {
-            find_tdml(&e, out);
+            let name = e.file_name().unwrap_or_default().to_string_lossy();
+            if e.is_dir() {
+                walk(&e, out);
+            } else if name.ends_with(".tdml") || name.ends_with(".tdml.xml") {
+                out.push(e);
+            }
         }
-    } else if p.extension().is_some_and(|e| e == "tdml" || e == "xml") && p.to_string_lossy().contains(".tdml") {
-        out.push(p.to_path_buf());
     }
+    let mut out = Vec::new();
+    walk(p, &mut out);
+    if out.is_empty() {
+        return Err(format!("{}: the directory has no *.tdml or *.tdml.xml files", p.display()));
+    }
+    Ok(out)
 }
 
 struct SuiteResult {
@@ -260,14 +277,13 @@ struct SuiteResult {
 
 fn test(args: TestArgs) -> Result<ExitCode, String> {
     let resources = args.resources;
-    let mut files = Vec::new();
-    for p in &args.paths {
-        find_tdml(p, &mut files);
-    }
+    let files = find_tdml(&args.path)?;
     std::panic::set_hook(Box::new(|_| {}));
     let runner = Runner::new(resources.clone());
-    let name = args.name;
-    let filter = move |n: &str| name.as_ref().is_none_or(|f| n.contains(f.as_str()));
+    let (name, names) = (args.name.clone(), args.names.clone());
+    let filter = move |n: &str| {
+        name.as_ref().is_none_or(|f| n.contains(f.as_str())) && (names.is_empty() || names.iter().any(|m| m == n))
+    };
     let queue = Mutex::new(files.iter());
     let done = Mutex::new(Vec::new());
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
@@ -306,17 +322,32 @@ fn test(args: TestArgs) -> Result<ExitCode, String> {
                 let _ = writeln!(o, "{}: {p} passed, {f} failed, {k} skipped", s.path.display());
                 for r in rs {
                     let label = match r.status {
-                        Status::Fail if args.verbose => "FAIL",
+                        Status::Fail => "FAIL",
                         Status::Wording if args.wording => "WORDING",
+                        Status::Pass | Status::Wording if args.verbose => "PASS",
+                        Status::Skip if args.verbose => "SKIP",
                         _ => continue,
                     };
-                    let msg = r.message.replace('\n', " ");
-                    let _ = writeln!(o, "  {label} {}: {msg}", r.name);
+                    let _ = match r.message.as_str() {
+                        "" => writeln!(o, "  {label} {}", r.name),
+                        m => writeln!(o, "  {label} {}: {}", r.name, m.replace('\n', " ")),
+                    };
                 }
             }
         }
     }
     let _ = writeln!(o, "\nTotal: {pass} passed, {fail} failed, {skip} skipped");
+    // Test cases that the command line asks for, but that no suite has.
+    let ran: BTreeSet<&str> = done.iter().flat_map(|d| d.results.iter().flatten()).map(|r| r.name.as_str()).collect();
+    let mut missing: Vec<String> =
+        args.names.iter().filter(|n| !ran.contains(n.as_str())).map(|n| format!("No test case named '{n}'")).collect();
+    if let Some(f) = args.name.as_ref().filter(|_| ran.is_empty() && args.names.is_empty()) {
+        missing.push(format!("No test case name contains '{f}'"));
+    }
+    for m in &missing {
+        let _ = writeln!(o, "{m}");
+    }
+    let unloaded = done.iter().filter(|d| d.results.is_err()).count();
     if wording > 0 {
         let _ = writeln!(
             o,
@@ -354,10 +385,11 @@ fn test(args: TestArgs) -> Result<ExitCode, String> {
         std::fs::write(r, report(&done, &resources, comparison.as_ref()))
             .map_err(|e| format!("{}: {e}", r.display()))?;
     }
-    let ok = match &comparison {
-        Some(c) => c.new.is_empty(),
-        None => fail == 0,
-    };
+    let ok = missing.is_empty()
+        && match &comparison {
+            Some(c) => c.new.is_empty(),
+            None => fail == 0 && unloaded == 0,
+        };
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 

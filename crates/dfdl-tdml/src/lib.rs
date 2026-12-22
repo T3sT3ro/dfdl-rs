@@ -355,7 +355,13 @@ fn data_mismatch(data: &[u8], bit_len: u64, expected: &[u8], expected_bits: u64)
     if bits == expected_bits && data == expected {
         return None;
     }
-    let text = |d: &[u8]| String::from_utf8_lossy(d).into_owned();
+    // Control characters are escaped, so that the message does not change the terminal.
+    let text = |d: &[u8]| {
+        String::from_utf8_lossy(d)
+            .chars()
+            .map(|c| if c.is_control() { c.escape_debug().to_string() } else { c.to_string() })
+            .collect::<String>()
+    };
     if data.len() != expected.len() {
         return Some(format!(
             "TDML Error: output data length {} for '{}' doesn't match expected length {} for '{}' \
@@ -393,20 +399,19 @@ fn hex(data: &[u8]) -> String {
 
 /// Checks that each expected string occurs in some diagnostic, ignoring case.
 fn match_strings(expected: &[String], diags: &[Diagnostic]) -> Result<(), String> {
-    let all: Vec<String> = diags.iter().map(|d| d.to_string().to_lowercase()).collect();
-    for e in expected {
-        let e = e.trim().to_lowercase();
-        if !all.iter().any(|d| d.contains(&e)) {
-            return Err(format!("'{e}' not found in: {}", all.join(" | ")));
-        }
+    let all: Vec<String> = diags.iter().map(|d| d.to_string()).collect();
+    let lower: Vec<String> = all.iter().map(|d| d.to_lowercase()).collect();
+    match expected.iter().map(|e| e.trim()).find(|e| !lower.iter().any(|d| d.contains(&e.to_lowercase()))) {
+        Some(e) => Err(format!("'{e}' not found in: {}", all.join(" | "))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Checks that no expected string occurs in any diagnostic, ignoring case.
 fn no_strings(expected: &[String], diags: &[Diagnostic]) -> Result<(), String> {
-    let all: Vec<String> = diags.iter().map(|d| d.to_string().to_lowercase()).collect();
-    match expected.iter().map(|e| e.trim().to_lowercase()).find(|e| all.iter().any(|d| d.contains(e))) {
+    let all: Vec<String> = diags.iter().map(|d| d.to_string()).collect();
+    let lower: Vec<String> = all.iter().map(|d| d.to_lowercase()).collect();
+    match expected.iter().map(|e| e.trim()).find(|e| lower.iter().any(|d| d.contains(&e.to_lowercase()))) {
         Some(e) => Err(format!("'{e}' must not occur in: {}", all.join(" | "))),
         None => Ok(()),
     }
