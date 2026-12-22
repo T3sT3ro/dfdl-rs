@@ -64,7 +64,7 @@ fn pad_char(ps: &PropSet, name: &str, v: &str) -> Result<char, Diagnostic> {
     match lit.parts.as_slice() {
         [LiteralPart::Char(c)] => Ok(*c),
         [LiteralPart::Byte(b)] => Ok(*b as char),
-        _ => Err(ps.sde(format!("A pad character must be a single character, not '{v}'"))),
+        _ => Err(ps.sde(format!("A pad character must be a string of exactly 1 character, not '{v}'"))),
     }
 }
 

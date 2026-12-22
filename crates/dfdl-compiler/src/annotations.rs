@@ -167,7 +167,8 @@ pub fn resolve_refs(set: &SchemaSet, mut local: PropMap, stack: &mut Vec<String>
         set.resolve_qname(r.doc, &r.scope, &r.value).map_err(|e| Diagnostic::sde(e).with_loc(Some(r.loc.clone())))?;
     let key = q.to_string();
     if stack.contains(&key) {
-        return Err(Diagnostic::sde(format!("Circular dfdl:ref through format {q}")).with_loc(Some(r.loc.clone())));
+        return Err(Diagnostic::sde(format!("The dfdl:ref references form a cycle through the format {q}"))
+            .with_loc(Some(r.loc.clone())));
     }
     let g = set.formats.get(&q).ok_or_else(|| {
         Diagnostic::sde(format!("dfdl:defineFormat {q} referenced by dfdl:ref was not found"))

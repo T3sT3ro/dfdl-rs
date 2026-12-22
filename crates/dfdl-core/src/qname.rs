@@ -99,6 +99,13 @@ impl NamespaceScope {
     /// Unprefixed names take the default namespace when `use_default` is true.
     pub fn resolve(&self, lexical: &str, use_default: bool) -> Result<QName, String> {
         let lexical = lexical.trim();
+        let valid = match lexical.split_once(':') {
+            Some((prefix, local)) => is_ncname(prefix) && is_ncname(local),
+            None => is_ncname(lexical),
+        };
+        if !valid {
+            return Err(format!("The value '{lexical}' is not a valid QName"));
+        }
         match lexical.split_once(':') {
             Some((prefix, local)) => match self.lookup(prefix) {
                 Some(uri) => Ok(QName::new(uri, local)),
@@ -110,4 +117,12 @@ impl NamespaceScope {
             }
         }
     }
+}
+
+/// Whether a name is an NCName of Namespaces in XML 1.0: an XML name without colons.
+/// Characters outside ASCII are accepted without checking their class.
+pub fn is_ncname(s: &str) -> bool {
+    let mut chars = s.chars();
+    let first_ok = chars.next().is_some_and(|c| c == '_' || c.is_alphabetic() || !c.is_ascii());
+    first_ok && chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.') || !c.is_ascii())
 }
