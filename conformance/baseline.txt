@@ -242,6 +242,8 @@ org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdm
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: fillByte_04
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: leadingSkip2
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_0
+org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_3
+org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_4
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: delims_ignorecase_02
 org/apache/daffodil/section12/lengthKind/DelimitedTests.tdml: NumSeq_10
 org/apache/daffodil/section12/lengthKind/DelimitedTests.tdml: NumSeq_13a
@@ -256,6 +258,7 @@ org/apache/daffodil/section12/lengthKind/PatternTests.tdml: LengthPatternIllegal
 org/apache/daffodil/section12/lengthKind/PatternTests.tdml: lengthPatternEncodingErrorReplace
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_facets_before_use5
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_for_annotations
+org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_nest_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
 org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06

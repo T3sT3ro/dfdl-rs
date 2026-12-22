@@ -197,13 +197,11 @@ pub fn lower_prefix_element(l: &mut Lowerer, q: &QName, g: Global) -> Result<Ele
     let id = lower_type_element(l, &format!("_prefix_{}", q.local), g, Ctx { hidden: true, prefix: true })?;
     let q = l.display_name(q);
     let e = l.elements[id.0 as usize].as_ref().unwrap();
-    if matches!(e.length, dfdl_ir::Length::Prefixed { .. }) {
-        return Err(Diagnostic::sde(format!(
-            "dfdl:prefixLengthType {q} has dfdl:lengthKind 'prefixed', but nested length prefixes are not supported"
-        ))
-        .with_loc(Some(e.common.loc.clone())));
-    }
-    if !matches!(e.length, dfdl_ir::Length::Explicit { length: dfdl_ir::Prop::Const(_), .. }) {
+    // A prefix can have its own prefix (spec 12.3.5).
+    if !matches!(
+        e.length,
+        dfdl_ir::Length::Explicit { length: dfdl_ir::Prop::Const(_), .. } | dfdl_ir::Length::Prefixed { .. }
+    ) {
         return Err(Diagnostic::sde(format!("dfdl:prefixLengthType {q} must have a fixed length"))
             .with_loc(Some(e.common.loc.clone())));
     }
