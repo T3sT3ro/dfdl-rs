@@ -239,7 +239,6 @@ org/apache/daffodil/section06/namespaces/namespaces.tdml: schemaNoGlobalElems_01
 org/apache/daffodil/section06/namespaces/namespaces.tdml: schemaNoGlobalElems_02
 org/apache/daffodil/section07/assertions/assert.tdml: assertFailShowsValue
 org/apache/daffodil/section07/assertions/assert.tdml: assertOnGroupRef
-org/apache/daffodil/section07/assertions/assert.tdml: test_assertWithMessageExpression_02
 org/apache/daffodil/section07/defineFormat/defineFormat.tdml: nameCollision
 org/apache/daffodil/section07/discriminators/discriminator.tdml: choiceBranchDiscrimFail
 org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimPEvalueLengthEnclosingParent1
@@ -326,7 +325,6 @@ org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_lengthunits_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
 org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06
-org/apache/daffodil/section13/boolean/boolean.tdml: booleanInputValueCalcError
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_04
 org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset07

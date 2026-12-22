@@ -230,7 +230,13 @@ fn outcome(
         return Ok(());
     }
     let msg = match &a.message {
-        Some(p) => expr_ctx::prop(st, p, current, what_, |v| Ok(v.to_canonical_string()))?,
+        // The test failed in any case, so a message that cannot be evaluated is reported
+        // with the failure.
+        Some(p) => match expr_ctx::prop(st, p, current, what_, |v| Ok(v.to_canonical_string())) {
+            Ok(m) => m,
+            Err(PErr::Parse(d)) => format!("Assertion message expression evaluation failed: {}", d.message),
+            Err(e) => return Err(e),
+        },
         None => match &a.test {
             Test::Expr(e) => format!("{} failed", e.source.trim()),
             Test::Pattern(p) => format!("pattern '{p}' did not match"),
