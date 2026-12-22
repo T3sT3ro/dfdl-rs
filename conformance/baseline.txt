@@ -811,12 +811,9 @@ org/apache/daffodil/section23/dfdl_functions/Functions.tdml: more_count_1
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: more_count_1b_2
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: more_count_2
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: namespace_uri_07
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_04
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_05
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_07
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_08
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_09
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_10
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nonNeg_constructor_02a
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: round_07
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: round_hte_12

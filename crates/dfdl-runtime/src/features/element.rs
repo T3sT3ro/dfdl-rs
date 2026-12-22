@@ -4,7 +4,7 @@ use crate::expr_ctx::{self, NodeRef};
 use crate::features::length::{self, Region};
 use crate::features::markup::{self, TextCtx, text_ctx};
 use crate::features::{binary, nil, parse_term, statements, text, unparse_term};
-use crate::state::{DelimKind, PResult, PState, Pou};
+use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::{DelimiterPolicy, LengthUnits, NilKind, Representation};
 use dfdl_core::{PrimType, Value};
@@ -62,9 +62,88 @@ fn element_body(st: &mut PState<'_>, e: &Element, node: NodeId, initiated: bool,
     };
     statements::pattern_asserts(st, &e.common.statements, tc.as_ref(), what)?;
     let data_start = st.pos;
+    let tc = tc.as_ref();
+    let nil = nil_framing(e);
+    let mut mode = NilMode::Either;
+    if let Some((initiator, terminator)) = nil {
+        // The nil representation has other delimiters than a value: try it first.
+        let m = st.mark();
+        let only_nil = Framing { initiator, terminator, nil: NilMode::Only };
+        match framed(st, e, node, tc, initiated, owns_pous, only_nil) {
+            Ok(()) => {
+                st.skip(e.common.trailing_skip_bits)?;
+                st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
+                return Ok(());
+            }
+            Err(PErr::Parse(_)) => {
+                st.reset(&m);
+                let n = st.infoset.node_mut(node);
+                n.nilled = false;
+                n.value = None;
+                n.content_range = None;
+                n.value_range = None;
+            }
+            Err(err) => return Err(err),
+        }
+        mode = NilMode::Never;
+    }
+    framed(st, e, node, tc, initiated, owns_pous, Framing { initiator: true, terminator: true, nil: mode })?;
+    st.skip(e.common.trailing_skip_bits)?;
+    st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
+    Ok(())
+}
 
-    if let Some(p) = &e.common.markup.initiator {
-        let tc = tc.as_ref().ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
+/// Whether a literal nil representation may be recognized in the content of an element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NilMode {
+    /// Nil or a value.
+    Either,
+    /// Only nil: other content is a parse error.
+    Only,
+    /// Only a value, because the delimiters that were found are not those of the nil
+    /// representation.
+    Never,
+}
+
+/// Which delimiters of an element to parse, and whether its content may be nil.
+#[derive(Clone, Copy, Debug)]
+struct Framing {
+    initiator: bool,
+    terminator: bool,
+    nil: NilMode,
+}
+
+/// The initiator and terminator of a literal nil representation, if they differ from those
+/// of a value (dfdl:nilValueDelimiterPolicy, spec 13.16).
+fn nil_framing(e: &Element) -> Option<(bool, bool)> {
+    let n = e.nil.as_ref().filter(|n| n.kind != NilKind::LogicalValue)?;
+    let (i, t) = match n.delimiter_policy {
+        DelimiterPolicy::None => (false, false),
+        DelimiterPolicy::Initiator => (true, false),
+        DelimiterPolicy::Terminator => (false, true),
+        DelimiterPolicy::Both => (true, true),
+    };
+    let has_i = e.common.markup.initiator.is_some();
+    let has_t = e.common.markup.terminator.is_some();
+    ((has_i && !i) || (has_t && !t)).then_some((i, t))
+}
+
+/// Parses the initiator, the content and the terminator of an element.
+fn framed(
+    st: &mut PState<'_>,
+    e: &Element,
+    node: NodeId,
+    tc: Option<&TextCtx>,
+    initiated: bool,
+    owns_pous: usize,
+    f: Framing,
+) -> PResult<()> {
+    let what = e.common.description.as_str();
+    let cur = Some(NodeRef::Real(node));
+    if f.initiator
+        && let Some(p) = &e.common.markup.initiator
+    {
+        let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         let list = markup::delims(st, p, cur, what)?;
         if initiated && let Some(m) = zero_length_initiator(&list) {
             return Err(st.sde(what, m));
@@ -77,22 +156,20 @@ fn element_body(st: &mut PState<'_>, e: &Element, node: NodeId, initiated: bool,
         }
     }
     let terminator = match &e.common.markup.terminator {
-        Some(p) => Some(markup::delims(st, p, cur, what)?),
-        None => None,
+        Some(p) if f.terminator => Some(markup::delims(st, p, cur, what)?),
+        _ => None,
     };
-    if let (Some(l), Some(tc)) = (&terminator, &tc) {
+    if let (Some(l), Some(tc)) = (&terminator, tc) {
         markup::push_frame(st, DelimKind::Terminator, l.clone(), tc);
     }
-    let r = content(st, e, node, tc.as_ref());
+    let r = content(st, e, node, tc, f.nil);
     if terminator.is_some() && tc.is_some() {
         st.delims.pop();
     }
     r?;
     if let Some(l) = &terminator {
-        parse_terminator(st, e, l, tc.as_ref())?;
+        parse_terminator(st, e, l, tc)?;
     }
-    st.skip(e.common.trailing_skip_bits)?;
-    st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
     Ok(())
 }
 
@@ -108,11 +185,15 @@ fn parse_terminator(st: &mut PState<'_>, e: &Element, list: &[Literal], tc: Opti
     Err(st.pe_for(what, markup::not_found("Terminator", list)))
 }
 
-fn content(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
+fn content(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>, nil: NilMode) -> PResult<()> {
     match &e.content {
-        Content::Simple(s) => simple(st, e, s, node, tc),
-        Content::Complex(t) => complex(st, e, t, node, tc),
+        Content::Simple(s) => simple(st, e, s, node, tc, nil),
+        Content::Complex(t) => complex(st, e, t, node, tc, nil),
     }
+}
+
+fn not_nil(st: &PState<'_>, what: &str) -> PErr {
+    st.pe_for(what, "The data is not the nil representation")
 }
 
 fn escape_chars(st: &PState<'_>, e: &Element, s: &SimpleType, node: NodeId) -> PResult<(Option<char>, Option<char>)> {
@@ -158,7 +239,14 @@ fn escape_chars(st: &PState<'_>, e: &Element, s: &SimpleType, node: NodeId) -> P
     Ok(chars)
 }
 
-fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
+fn simple(
+    st: &mut PState<'_>,
+    e: &Element,
+    s: &SimpleType,
+    node: NodeId,
+    tc: Option<&TextCtx>,
+    nil: NilMode,
+) -> PResult<()> {
     let what = e.common.description.as_str();
     if s.representation == Representation::Text {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
@@ -200,9 +288,12 @@ fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Op
             let value_start = start + bits(&raw[..lead]);
             let value_end = st.pos - bits(&raw[raw.len() - trail..]);
             st.infoset.node_mut(node).value_range = Some((value_start, value_end.max(value_start)));
-            if nil::text_is_nil(e, &raw, trimmed, tc.ignore_case) {
+            if nil != NilMode::Never && nil::text_is_nil(e, &raw, trimmed, tc.ignore_case) {
                 st.infoset.node_mut(node).nilled = true;
                 return Ok(());
+            }
+            if nil == NilMode::Only {
+                return Err(not_nil(st, what));
             }
             if trimmed.is_empty() && s.prim != PrimType::String {
                 if let Some(d) = &e.default {
@@ -216,7 +307,8 @@ fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Op
         }
         Representation::Binary => match region {
             Region::Bits(n) => {
-                if n.is_multiple_of(8)
+                if nil != NilMode::Never
+                    && n.is_multiple_of(8)
                     && let Some(bytes) = st.input.read_bytes(start, n / 8, st.bit_order)
                     && nil::bytes_are_nil(e, &bytes, tc.map(|t| t.charset))
                 {
@@ -225,8 +317,12 @@ fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Op
                     st.infoset.node_mut(node).nilled = true;
                     return Ok(());
                 }
+                if nil == NilMode::Only {
+                    return Err(not_nil(st, what));
+                }
                 binary::parse(st, s, n, NodeRef::Real(node), what)?
             }
+            _ if nil == NilMode::Only => return Err(not_nil(st, what)),
             Region::Chars(_) => return Err(st.sde(what, "lengthUnits 'characters' is not allowed for binary data")),
             Region::Delimited => delimited_binary(st, e, s, node, tc)?,
         },
@@ -272,10 +368,17 @@ fn insufficient(st: &PState<'_>, what: &str, needed: u64) -> crate::state::PErr 
     )
 }
 
-fn complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
+fn complex(
+    st: &mut PState<'_>,
+    e: &Element,
+    term: &Term,
+    node: NodeId,
+    tc: Option<&TextCtx>,
+    nil: NilMode,
+) -> PResult<()> {
     let start = st.pos;
     let end = length::complex_end(st, e, node, tc)?;
-    if nil::complex_can_be_nil(e) {
+    if nil != NilMode::Never && nil::complex_can_be_nil(e) {
         let empty = match end {
             Some(end) => end == start,
             None => st.pos >= st.limit || tc.is_some_and(|tc| markup::delimiter_at(st, tc, st.pos)),
@@ -285,6 +388,9 @@ fn complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId, tc: Opti
             st.infoset.node_mut(node).content_range = Some((start, start));
             return Ok(());
         }
+    }
+    if nil == NilMode::Only {
+        return Err(not_nil(st, &e.common.description));
     }
     let saved_parent = st.parent;
     let saved_limit = st.limit;
