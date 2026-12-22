@@ -187,6 +187,13 @@ impl SchemaSet {
                                     _ => continue,
                                 };
                                 let q = named(a)?;
+                                if kind == "escape scheme" && a.elements_named(ns::DFDL, "escapeScheme").count() != 1 {
+                                    return Err(Diagnostic::sde(format!(
+                                        "The content of dfdl:defineEscapeScheme {q} is not complete: it must \
+                                         contain exactly one dfdl:escapeScheme"
+                                    ))
+                                    .with_loc(Some(a.loc.clone())));
+                                }
                                 // A document that is loaded twice defines the same names again.
                                 if let Some(prev) = table.get(&q)
                                     && (prev.doc == id || !Arc::ptr_eq(&self.docs[prev.doc].xml, &self.docs[id].xml))
