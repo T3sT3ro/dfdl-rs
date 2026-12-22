@@ -107,8 +107,12 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, sources: &[(Arc<XmlElement>, DocId)]
             }
         }
     }
+    // One discriminator or any number of asserts, but not both (spec 7.6).
     if st.discriminators.len() > 1 {
         return Err(ps.sde("Only one dfdl:discriminator is allowed on a component"));
+    }
+    if !st.discriminators.is_empty() && !st.asserts.is_empty() {
+        return Err(ps.sde("A component cannot have both a dfdl:discriminator and a dfdl:assert"));
     }
     Ok(st)
 }
