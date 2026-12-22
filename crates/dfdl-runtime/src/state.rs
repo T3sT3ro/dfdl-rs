@@ -49,6 +49,8 @@ pub struct VarInstance {
 #[derive(Clone, Debug, Default)]
 pub struct Vars {
     pub stacks: Vec<Vec<VarInstance>>,
+    /// The values that were provided externally, by variable.
+    pub external: Vec<Option<Value>>,
     /// Variables whose default value is being computed, to detect circular definitions.
     pub evaluating: Vec<usize>,
 }
@@ -168,7 +170,7 @@ impl<'a> PState<'a> {
             limit: input.bit_len(),
             infoset: Infoset::new(),
             parent: None,
-            vars: RefCell::new(Vars { stacks, evaluating: Vec::new() }),
+            vars: RefCell::new(Vars { stacks, ..Default::default() }),
             delims: Vec::new(),
             pous: Vec::new(),
             pous_for_next_term: 0,
