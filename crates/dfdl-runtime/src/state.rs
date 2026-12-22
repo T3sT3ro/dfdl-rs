@@ -200,6 +200,11 @@ impl<'a> PState<'a> {
         self.warnings.truncate(m.warnings);
     }
 
+    /// True if the first infoset node added since `m` is nil.
+    pub fn nil_since(&self, m: &Mark) -> bool {
+        self.infoset.first_since(m.infoset).is_some_and(|n| self.infoset.node(n).nilled)
+    }
+
     /// Removes the infoset nodes added since `m`, but keeps the position and variables.
     pub fn drop_nodes(&mut self, m: &Mark) {
         self.infoset.reset(m.infoset);

@@ -218,8 +218,9 @@ pub fn optional_item(
     let outcome = match r {
         Ok((start, end)) => {
             // An optional occurrence with the empty representation adds nothing to the
-            // infoset (spec 9.4.2), unless a discriminator said that it is there.
-            if start == end && !pou.resolved {
+            // infoset (spec 9.4.2), unless a discriminator said that it is there. A
+            // zero-length nil representation is not empty (spec 9.2.5).
+            if start == end && !pou.resolved && !st.nil_since(&m) {
                 st.drop_nodes(&m);
                 Optional::Empty
             } else {
