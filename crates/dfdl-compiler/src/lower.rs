@@ -333,14 +333,11 @@ impl Lowerer {
             features::binary::check_packed(&ps, s, common.alignment_bits, &length)?;
             features::binary::check_calendar_length(&ps, s, &length)?;
         }
-        // A delimited element must not have a terminator that matches nothing (spec 12.3.2).
+        // A delimited element must not have a terminator that matches nothing (spec 12.2).
         if matches!(length, dfdl_ir::Length::Delimited)
             && let Some(dfdl_ir::Prop::Const(t)) = &common.markup.terminator
-            && t.iter().any(|l| l.is_es())
         {
-            return Err(
-                ps.sde("In dfdl:terminator, the ES entity cannot appear on its own when dfdl:lengthKind=\"delimited\"")
-            );
+            dfdl_ir::literals::check_delimited_terminator(t).map_err(|m| ps.sde(m))?;
         }
         let nil = if nillable && has_rep { Some(nil::lower(self, &ps, simple_info.as_ref())?) } else { None };
         let empty_value_delimiter_policy =
