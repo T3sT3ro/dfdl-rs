@@ -197,6 +197,27 @@ pub struct SimpleType {
     pub facets: Facets,
 }
 
+impl SimpleType {
+    /// True for numbers and calendars with a packed decimal representation: packed, BCD or
+    /// IBM 4690 packed.
+    pub fn is_packed(&self) -> bool {
+        use dfdl_core::props::{BinaryCalendarRep, BinaryNumberRep};
+        let Some(b) = self.binary.as_ref() else { return false };
+        if self.prim.is_calendar() {
+            matches!(
+                b.calendar_rep,
+                Some(BinaryCalendarRep::Bcd | BinaryCalendarRep::Packed | BinaryCalendarRep::Ibm4690Packed)
+            )
+        } else {
+            self.prim.is_numeric()
+                && matches!(
+                    b.number_rep,
+                    BinaryNumberRep::Bcd | BinaryNumberRep::Packed | BinaryNumberRep::Ibm4690Packed
+                )
+        }
+    }
+}
+
 /// XSD facets of a simple type (spec 5.3).
 #[derive(Clone, Debug, Default)]
 pub struct Facets {

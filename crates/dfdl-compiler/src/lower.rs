@@ -276,6 +276,9 @@ impl Lowerer {
         let is_simple = simple_info.is_some();
         let common = common::lower(self, &ps, what.clone(), stmts, has_rep, simple_info.as_ref())?;
         let length = length::lower(self, &ps, simple_info.as_ref(), has_rep, &common)?;
+        if let Some(s) = &simple_info {
+            features::binary::check_packed(&ps, s, common.alignment_bits, &length)?;
+        }
         // A delimited element must not have a terminator that matches nothing (spec 12.3.2).
         if matches!(length, dfdl_ir::Length::Delimited)
             && let Some(dfdl_ir::Prop::Const(t)) = &common.markup.terminator
