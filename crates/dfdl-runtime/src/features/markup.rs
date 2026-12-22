@@ -135,7 +135,19 @@ pub fn delims(st: &PState<'_>, p: &Prop<DelimList>, current: Option<NodeRef>, wh
         Prop::Const(l) => Ok(l.clone()),
         Prop::Expr(e) => {
             let v = expr_ctx::eval(st, e, current, what)?;
-            parse_literal_list(&v.to_canonical_string(), EntityRules::DELIMITER).map_err(|m| st.sde(what, m))
+            let list =
+                parse_literal_list(&v.to_canonical_string(), EntityRules::DELIMITER).map_err(|m| st.sde(what, m))?;
+            // Only the literal "" turns delimiters off (spec 12.2, 14.2).
+            if list.is_empty() {
+                return Err(st.sde(
+                    what,
+                    format!(
+                        "The delimiter expression '{}' returned an empty string, but a non-empty string is required",
+                        e.source
+                    ),
+                ));
+            }
+            Ok(list)
         }
     }
 }
