@@ -317,9 +317,6 @@ org/apache/daffodil/section06/namespaces/namespaces.tdml: junkAnnotation01
 org/apache/daffodil/section06/namespaces/namespaces.tdml: lion_eater_ambiguity_01b
 org/apache/daffodil/section06/namespaces/namespaces.tdml: lion_eater_ambiguity_04
 org/apache/daffodil/section06/namespaces/namespaces.tdml: long_chain_05
-org/apache/daffodil/section06/namespaces/namespaces.tdml: multi_encoding_01
-org/apache/daffodil/section06/namespaces/namespaces.tdml: multi_encoding_02
-org/apache/daffodil/section06/namespaces/namespaces.tdml: multi_encoding_03
 org/apache/daffodil/section06/namespaces/namespaces.tdml: multi_encoding_04
 org/apache/daffodil/section06/namespaces/namespaces.tdml: multi_encoding_05
 org/apache/daffodil/section06/namespaces/namespaces.tdml: multifile_choice_02b

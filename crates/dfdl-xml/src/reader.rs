@@ -16,8 +16,37 @@ pub fn read_document(text: &str, uri: &str) -> Result<XmlDocument, String> {
 /// Reads and parses an XML file.
 pub fn read_document_from(path: &Path) -> Result<XmlDocument, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let text = String::from_utf8(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     read_document(&text, &path.to_string_lossy())
+}
+
+/// Decodes the bytes of an XML document. The encoding comes from the byte order mark or
+/// the first characters, as in Appendix F of the XML 1.0 spec, and otherwise from the
+/// encoding declaration. UTF-8, UTF-16 and ISO-8859-1 are supported.
+pub fn decode(bytes: &[u8]) -> Result<String, String> {
+    let utf16 = |data: &[u8], be: bool| -> Result<String, String> {
+        let units = data.chunks(2).map(|c| {
+            let pair = [c[0], *c.get(1).unwrap_or(&0)];
+            if be { u16::from_be_bytes(pair) } else { u16::from_le_bytes(pair) }
+        });
+        char::decode_utf16(units).collect::<Result<String, _>>().map_err(|e| format!("invalid UTF-16: {e}"))
+    };
+    match bytes {
+        [0xEF, 0xBB, 0xBF, rest @ ..] => return String::from_utf8(rest.to_vec()).map_err(|e| e.to_string()),
+        [0xFE, 0xFF, rest @ ..] => return utf16(rest, true),
+        [0xFF, 0xFE, rest @ ..] => return utf16(rest, false),
+        [0x00, b'<', 0x00, b'?', ..] => return utf16(bytes, true),
+        [b'<', 0x00, b'?', 0x00, ..] => return utf16(bytes, false),
+        _ => {}
+    }
+    let head = &bytes[..bytes.len().min(200)];
+    let decl = head.split(|b| *b == b'>').next().map(String::from_utf8_lossy).unwrap_or_default();
+    let latin1 = decl.starts_with("<?xml")
+        && ["iso-8859-1", "latin1", "iso8859-1"].iter().any(|e| decl.to_ascii_lowercase().contains(e));
+    if latin1 {
+        return Ok(bytes.iter().map(|b| *b as char).collect());
+    }
+    String::from_utf8(bytes.to_vec()).map_err(|e| e.to_string())
 }
 
 fn convert(
@@ -51,4 +80,23 @@ fn convert(
         }
     }
     XmlElement { name, attrs, children, scope, loc }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_utf16_and_latin1() {
+        let text = "<?xml version='1.0' encoding='UTF-16BE'?><a>é</a>";
+        let be: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        let le: Vec<u8> = [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        assert_eq!(decode(&be).unwrap(), text);
+        assert_eq!(decode(&le).unwrap(), text);
+        assert_eq!(
+            decode(b"<?xml version='1.0' encoding='ISO-8859-1'?><a>\xE9</a>").unwrap(),
+            "<?xml version='1.0' encoding='ISO-8859-1'?><a>é</a>"
+        );
+        assert!(read_document(&decode(&be).unwrap(), "t").is_ok());
+    }
 }
