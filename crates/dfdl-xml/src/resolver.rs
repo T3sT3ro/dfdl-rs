@@ -83,18 +83,74 @@ impl SchemaResolver for MemoryResolver {
     }
 }
 
-/// Tries several resolvers in order.
+/// Serves schema documents that are compiled into the program, such as the schemas of
+/// extensions, by absolute location. A relative location is matched as if it were absolute.
+pub struct EmbeddedResolver {
+    docs: &'static [(&'static str, &'static str)],
+    cache: Mutex<HashMap<&'static str, Arc<XmlDocument>>>,
+}
+
+impl EmbeddedResolver {
+    /// `docs` holds pairs of an absolute location and the text of the document.
+    pub fn new(docs: &'static [(&'static str, &'static str)]) -> Self {
+        EmbeddedResolver { docs, cache: Mutex::default() }
+    }
+}
+
+impl SchemaResolver for EmbeddedResolver {
+    fn resolve(&self, location: &str, _base: Option<&str>) -> Result<Arc<XmlDocument>, String> {
+        let loc = location.strip_prefix("file:").unwrap_or(location).trim_start_matches('/');
+        let (path, text) = self
+            .docs
+            .iter()
+            .find(|(p, _)| p.trim_start_matches('/') == loc)
+            .ok_or_else(|| format!("Unable to resolve schema location '{location}'"))?;
+        if let Some(d) = self.cache.lock().unwrap().get(path) {
+            return Ok(d.clone());
+        }
+        let doc = Arc::new(crate::reader::read_document(text, path)?);
+        self.cache.lock().unwrap().insert(path, doc.clone());
+        Ok(doc)
+    }
+}
+
+/// Tries several resolvers in order. When all of them fail, it reports the error of the first
+/// one, so that an error in a document that the first resolver found is not hidden.
 pub struct ChainResolver<'a>(pub Vec<&'a dyn SchemaResolver>);
 
 impl SchemaResolver for ChainResolver<'_> {
     fn resolve(&self, location: &str, base: Option<&str>) -> Result<Arc<XmlDocument>, String> {
-        let mut last = String::new();
+        let mut first = None;
         for r in &self.0 {
             match r.resolve(location, base) {
                 Ok(d) => return Ok(d),
-                Err(e) => last = e,
+                Err(e) => _ = first.get_or_insert(e),
             }
         }
-        Err(last)
+        Err(first.unwrap_or_else(|| format!("Unable to resolve schema location '{location}'")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DOCS: &[(&str, &str)] = &[("/a/b.xsd", "<schema/>")];
+
+    #[test]
+    fn embedded_documents_by_absolute_location() {
+        let r = EmbeddedResolver::new(DOCS);
+        assert_eq!(r.resolve("/a/b.xsd", None).unwrap().root.name.local, "schema");
+        assert!(Arc::ptr_eq(&r.resolve("a/b.xsd", Some("x.xsd")).unwrap(), &r.resolve("/a/b.xsd", None).unwrap()));
+        assert!(r.resolve("/a/c.xsd", None).is_err());
+    }
+
+    #[test]
+    fn chain_reports_the_first_error() {
+        let files = MemoryResolver::new();
+        let embedded = EmbeddedResolver::new(DOCS);
+        let chain = ChainResolver(vec![&files, &embedded]);
+        assert!(chain.resolve("/a/b.xsd", None).is_ok());
+        assert_eq!(chain.resolve("c.xsd", None).unwrap_err(), files.resolve("c.xsd", None).unwrap_err());
     }
 }
