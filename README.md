@@ -120,6 +120,12 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 
 # The test cases in one directory whose name contains "csv", with the reason for each failure
 ./target/release/dfdl test -v -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
+
+# Fail only on test cases that conformance/baseline.txt does not list, as CI does
+./target/release/dfdl test conformance/daffodil/resources --baseline conformance/baseline.txt
+
+# Update the baseline after fixing test cases
+./target/release/dfdl test conformance/daffodil/resources --write-baseline conformance/baseline.txt
 ```
 
 ## Crates
