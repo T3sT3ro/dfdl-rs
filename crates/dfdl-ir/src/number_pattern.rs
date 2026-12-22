@@ -234,8 +234,13 @@ impl Parser<'_> {
         let mut since_group: Option<u32> = None;
         let mut groups: Vec<u32> = Vec::new();
         let mut after_v = false;
+        // The digits and the 'V', to check the form of a pattern with 'V'.
+        let mut v_digits = String::new();
         // Integer part (with 'P', 'V' and grouping).
         while let Some(c) = self.peek() {
+            if matches!(c, '#' | '0'..='9' | '@' | 'V') {
+                v_digits.push(c);
+            }
             match c {
                 '#' | '0'..='9' | '@' => {
                     if np.trailing_p > 0 {
@@ -320,11 +325,24 @@ impl Parser<'_> {
             np.has_exponent = true;
             np.min_exp_digits = exp_digits;
         }
+        if after_v && !is_v_integer(&v_digits) {
+            return Err("With 'V', the digits must be '#', then digits 0-9 then 'V' then digits 0-9; \
+                        the digits after 'V' must contain only digits 0-9"
+                .into());
+        }
         if (np.leading_p > 0 || np.trailing_p > 0) && (after_v || np.has_decimal_point) {
             return Err("'P' cannot be used with 'V' or a decimal point".into());
         }
         Ok(Some(np))
     }
+}
+
+/// True for digits of the form '#'* '0'* 'V' '0'* (spec 13.6.1.1, vinteger), where '0'
+/// stands for any digit 0-9.
+fn is_v_integer(s: &str) -> bool {
+    let rest = s.trim_start_matches('#');
+    let Some((before, after)) = rest.split_once('V') else { return false };
+    before.chars().all(|c| c.is_ascii_digit()) && after.chars().all(|c| c.is_ascii_digit()) && !after.is_empty()
 }
 
 #[cfg(test)]
@@ -364,6 +382,9 @@ mod tests {
     #[test]
     fn number_part() {
         assert_eq!(parse("000V00").unwrap().virtual_decimals, 2);
+        assert_eq!(parse("##0V00").unwrap().virtual_decimals, 2);
+        assert!(parse("######0V0#").is_err());
+        assert!(parse("##0###0V0#").is_err());
         assert_eq!(parse("PP000").unwrap().leading_p, 2);
         assert_eq!(parse("000PP").unwrap().trailing_p, 2);
         assert!(parse("##0.0#E0").unwrap().has_exponent);
