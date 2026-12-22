@@ -293,7 +293,6 @@ org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: lengthUnitsBitsForD
 org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: lengthUnitsBitsForFloat_explicit3
 org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: outOfRangeLengthBinaryInteger5
 org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: outOfRangeLengthBinaryInteger6
-org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: outOfRangeLengthBinaryInteger7
 org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: test_ExplicitLengthBytesNotGiven
 org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: test_lengthRuntimeDoubleNegative_SDE
 org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: test_lengthRuntimeIntNegative_SDE
