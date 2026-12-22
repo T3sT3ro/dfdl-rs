@@ -180,7 +180,23 @@ pub fn resolve_refs(set: &SchemaSet, mut local: PropMap, stack: &mut Vec<String>
     let mut inner = PropMap::new();
     let formats: Vec<&XmlElement> = g.xml.elements_named(ns::DFDL, "format").collect();
     if formats.len() != 1 {
-        return Err(Diagnostic::sde(format!("dfdl:defineFormat {q} must contain exactly one dfdl:format"))
+        // A common mistake is to put the properties on dfdl:defineFormat itself.
+        let misplaced: Vec<&str> = g
+            .xml
+            .attrs
+            .iter()
+            .filter(|a| a.name.ns.is_empty() && a.name.local != "name")
+            .map(|a| a.name.local.as_str())
+            .collect();
+        let hint = if misplaced.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ". The properties {} must be on the dfdl:format inside it, not on dfdl:defineFormat",
+                misplaced.join(", ")
+            )
+        };
+        return Err(Diagnostic::sde(format!("dfdl:defineFormat {q} must contain exactly one dfdl:format{hint}"))
             .with_loc(Some(g.xml.loc.clone())));
     }
     read_format_element(formats[0], g.doc, &mut inner)?;

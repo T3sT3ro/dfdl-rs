@@ -213,7 +213,6 @@ org/apache/daffodil/section06/namespaces/namespaces.tdml: multifile_facets_04
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceLimitParse
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceLimitUnparse
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceSpecialChars2
-org/apache/daffodil/section06/namespaces/namespaces.tdml: no_namespace_temp
 org/apache/daffodil/section06/namespaces/namespaces.tdml: nonsense_namespace_03
 org/apache/daffodil/section06/namespaces/namespaces.tdml: nonsense_namespace_04
 org/apache/daffodil/section06/namespaces/namespaces.tdml: schemaNoGlobalElems_01
