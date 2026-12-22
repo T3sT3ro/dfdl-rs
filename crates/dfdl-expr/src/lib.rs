@@ -38,6 +38,19 @@ pub enum UnqualifiedPathStepPolicy {
     PreferDefaultNamespace,
 }
 
+impl std::str::FromStr for UnqualifiedPathStepPolicy {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.trim() {
+            "noNamespace" => Ok(Self::NoNamespace),
+            "defaultNamespace" => Ok(Self::DefaultNamespace),
+            "preferDefaultNamespace" => Ok(Self::PreferDefaultNamespace),
+            _ => Err(format!("'{s}' is not a valid value for the tunable unqualifiedPathStepPolicy")),
+        }
+    }
+}
+
 /// What the compiler knows when it compiles an expression.
 #[derive(Clone, Debug)]
 pub struct StaticContext<'a> {
