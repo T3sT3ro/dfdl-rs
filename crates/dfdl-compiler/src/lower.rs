@@ -596,6 +596,7 @@ impl Lowerer {
                         inner,
                         g.doc,
                         vec![outer],
+                        None,
                         Ctx { hidden: true, prefix: false },
                         true,
                     )?;
@@ -604,11 +605,11 @@ impl Lowerer {
                     self.leave();
                     return Ok((t, branch_key(&[Some(x)])));
                 }
-                let t = group::lower_model_group(self, x, doc, Vec::new(), ctx, false)?;
+                let t = group::lower_model_group(self, x, doc, Vec::new(), None, ctx, false)?;
                 Ok((t, branch_key(&[Some(x)])))
             }
             (ns::XSD, "choice") => {
-                let t = group::lower_model_group(self, x, doc, Vec::new(), ctx, false)?;
+                let t = group::lower_model_group(self, x, doc, Vec::new(), None, ctx, false)?;
                 Ok((t, branch_key(&[Some(x)])))
             }
             (ns::XSD, "group") => {
@@ -625,7 +626,8 @@ impl Lowerer {
                     props: annotations::component_props(x, "group", doc)?,
                     what: format!("group reference {r}"),
                 };
-                let t = group::lower_model_group(self, inner, g.doc, vec![outer], ctx, false)?;
+                let reference = Some((Arc::new(x.clone()), doc));
+                let t = group::lower_model_group(self, inner, g.doc, vec![outer], reference, ctx, false)?;
                 self.leave();
                 Ok((t, branch_key(&[Some(x)])))
             }

@@ -18,12 +18,14 @@ use dfdl_ir::{Content, Term};
 use std::sync::Arc;
 
 /// Lowers an xs:sequence or xs:choice. `outer` holds the property links of a group
-/// reference that points at it.
+/// reference that points at it, and `reference` the group reference, whose statement
+/// annotations apply to the group too.
 pub fn lower_model_group(
     l: &mut Lowerer,
     x: &XmlElement,
     doc: DocId,
     outer: Vec<ChainLink>,
+    reference: Option<(Arc<XmlElement>, DocId)>,
     ctx: Ctx,
     hidden: bool,
 ) -> Result<Term, Diagnostic> {
@@ -32,7 +34,9 @@ pub fn lower_model_group(
     let mut chain = vec![ChainLink { doc, props: annotations::component_props(x, &kind, doc)?, what: kind.clone() }];
     chain.extend(outer);
     let ps = PropSet::combine(&mut l.set, chain, what.clone(), x.loc.clone(), l.opts.unqualified_path_step_policy)?;
-    let stmts = statements::lower(l, &ps, &[(Arc::new(x.clone()), doc)], statements::Owner::Group)?;
+    let mut sources = vec![(Arc::new(x.clone()), doc)];
+    sources.extend(reference);
+    let stmts = statements::lower(l, &ps, &sources, statements::Owner::Group)?;
 
     let mut children = Vec::new();
     for c in x.elements() {
