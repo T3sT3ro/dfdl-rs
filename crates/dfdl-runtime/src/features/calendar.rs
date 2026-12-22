@@ -19,6 +19,26 @@ pub fn language(st: &PState<'_>, c: &TextCalendar, cur: Option<NodeRef>, what: &
     expr_ctx::prop(st, &c.language, cur, what, |v| dfdl_ir::text::calendar_language(&v.to_canonical_string()))
 }
 
+/// Checks that the year of a parsed date or date and time is in the range of the tunables
+/// minValidYear and maxValidYear. As in Daffodil, the range is for the year of the era, so
+/// that it also applies to years before the common era.
+pub fn check_year(st: &PState<'_>, v: &Value, what: &str) -> PResult<()> {
+    let (Value::Date(c) | Value::DateTime(c)) = v else { return Ok(()) };
+    let t = &st.schema.tunables;
+    let year_of_era = if c.year < 1 { 1 - c.year } else { c.year };
+    if (t.min_valid_year..=t.max_valid_year).contains(&year_of_era) {
+        return Ok(());
+    }
+    Err(st.limit(
+        what,
+        format!(
+            "Tunable Limit Exceeded: the year {} is not within the limits of the tunables minValidYear ({}) and \
+             maxValidYear ({})",
+            c.year, t.min_valid_year, t.max_valid_year
+        ),
+    ))
+}
+
 /// Parses the text of a calendar. `language` is the dfdl:calendarLanguage.
 pub fn parse(text: &str, prim: PrimType, c: &TextCalendar, language: &str) -> Result<Value, String> {
     let implicit =

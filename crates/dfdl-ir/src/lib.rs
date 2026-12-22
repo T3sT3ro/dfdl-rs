@@ -95,6 +95,9 @@ pub struct Tunables {
     pub max_binary_number_length_in_bits: Option<u64>,
     /// The largest number of occurrences of an array.
     pub max_occurs_bounds: u64,
+    /// The range of the years of the era of parsed xs:date and xs:dateTime values.
+    pub min_valid_year: i64,
+    pub max_valid_year: i64,
     /// The largest length of an xs:hexBinary value in bytes.
     pub max_hex_binary_length_in_bytes: u64,
     /// The range of dfdl:binaryDecimalVirtualPoint.
@@ -117,6 +120,8 @@ impl Default for Tunables {
             allow_signed_integer_length_1_bit: true,
             max_binary_number_length_in_bits: None,
             max_occurs_bounds: i32::MAX as u64,
+            min_valid_year: 0,
+            max_valid_year: 9999,
             max_hex_binary_length_in_bytes: (1 << 30) - 1,
             min_binary_decimal_virtual_point: -200,
             max_binary_decimal_virtual_point: 200,
@@ -139,6 +144,8 @@ impl Tunables {
             "allowSignedIntegerLength1Bit" => self.allow_signed_integer_length_1_bit = parse(name, value)?,
             "maxBinaryNumberLengthInBits" => self.max_binary_number_length_in_bits = Some(parse(name, value)?),
             "maxOccursBounds" => self.max_occurs_bounds = parse(name, value)?,
+            "minValidYear" => self.min_valid_year = parse(name, value)?,
+            "maxValidYear" => self.max_valid_year = parse(name, value)?,
             "maxHexBinaryLengthInBytes" => self.max_hex_binary_length_in_bytes = parse(name, value)?,
             "minBinaryDecimalVirtualPoint" => self.min_binary_decimal_virtual_point = parse(name, value)?,
             "maxBinaryDecimalVirtualPoint" => self.max_binary_decimal_virtual_point = parse(name, value)?,
