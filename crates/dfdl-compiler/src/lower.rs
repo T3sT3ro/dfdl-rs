@@ -113,6 +113,7 @@ impl Lowerer {
                 roots,
                 variables,
                 tunables: self.opts.tunables,
+                charsets: self.set.charsets.clone(),
                 prefixes,
                 parse_unparse_policy: Default::default(),
             },

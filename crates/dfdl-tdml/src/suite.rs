@@ -289,7 +289,11 @@ fn embedded_schema(text: &str, n: Node<'_, '_>, tdml_path: &Path, name: &str) ->
     let mut rest = String::new();
     for c in n.children().filter(|c| c.is_element()) {
         let src = &text[c.range()];
-        let is_dfdl = c.tag_name().namespace() == Some("http://www.ogf.org/dfdl/dfdl-1.0/");
+        // Daffodil also wraps its extensions, such as dfdlx:defineCharacterSet.
+        let is_dfdl = matches!(
+            c.tag_name().namespace(),
+            Some("http://www.ogf.org/dfdl/dfdl-1.0/" | "http://www.ogf.org/dfdl/dfdl-1.0/extensions")
+        );
         let buf = match (c.tag_name().namespace(), c.tag_name().name()) {
             (Some(XSD_NS), "include" | "import") => &mut includes,
             _ if is_dfdl => &mut dfdl_tops,

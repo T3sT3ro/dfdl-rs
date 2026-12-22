@@ -5,6 +5,8 @@
 //! positions and takes the bit order into account.
 
 use crate::{BitOrder, BitReader};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 mod tables;
 
@@ -51,6 +53,71 @@ pub struct CharTable {
     /// The character that replaces a character that the encoding does not have, when
     /// dfdl:encodingErrorPolicy is 'replace'.
     pub replacement: Option<char>,
+}
+
+impl CharTable {
+    /// A character set that a schema defines (Daffodil's dfdlx:defineCharacterSet), with
+    /// `1 << bits` characters. `Charset` is `Copy`, so tables live for the rest of the
+    /// process; equal definitions share one table.
+    pub fn define(
+        name: &str,
+        bits: u8,
+        chars: Vec<char>,
+        bit_order: BitOrder,
+        packed: bool,
+        replacement: Option<char>,
+    ) -> &'static CharTable {
+        static DEFINED: Mutex<Vec<&'static CharTable>> = Mutex::new(Vec::new());
+        let mut defined = DEFINED.lock().unwrap_or_else(|e| e.into_inner());
+        let same = |t: &&&CharTable| {
+            t.name == name
+                && t.bits == bits
+                && t.chars == chars.as_slice()
+                && t.bit_order == Some(bit_order)
+                && t.packed == packed
+                && t.replacement == replacement
+        };
+        if let Some(t) = defined.iter().find(same) {
+            return t;
+        }
+        let t: &'static CharTable = Box::leak(Box::new(CharTable {
+            name: Box::leak(name.into()),
+            bits,
+            bit_order: Some(bit_order),
+            packed,
+            chars: Box::leak(chars.into_boxed_slice()),
+            aliases: &[],
+            replacement,
+        }));
+        defined.push(t);
+        t
+    }
+}
+
+/// The character sets that a schema defines, by name. Names are case-insensitive, and
+/// predefined character sets cannot be defined again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Charsets(Arc<BTreeMap<String, Charset>>);
+
+impl Charsets {
+    /// Adds a character set. Fails if the name is already taken.
+    pub fn add(&mut self, charset: Charset) -> Result<(), String> {
+        let name = charset.name();
+        if self.lookup(name).is_some() {
+            return Err(format!("The character set {name} is already defined"));
+        }
+        Arc::make_mut(&mut self.0).insert(name.to_ascii_uppercase(), charset);
+        Ok(())
+    }
+
+    /// Looks up a predefined or defined character set by name.
+    pub fn lookup(&self, name: &str) -> Option<Charset> {
+        Charset::from_name(name).or_else(|| self.0.get(&name.trim().to_ascii_uppercase()).copied())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 /// The result of decoding one character.
@@ -439,6 +506,24 @@ const IBM037_TO_UNICODE: [char; 256] = {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn defined_charsets() {
+        let msbf = BitOrder::MostSignificantBitFirst;
+        let define = || CharTable::define("X-TEST-2BIT", 2, vec!['a', 'b', 'c', '\u{FFFD}'], msbf, true, Some('a'));
+        let t = define();
+        assert!(std::ptr::eq(t, define()), "equal definitions share one table");
+        let mut c = Charsets::default();
+        c.add(Charset::Table(t)).unwrap();
+        assert_eq!(c.lookup("x-test-2bit"), Some(Charset::Table(t)));
+        assert_eq!(c.lookup("utf-8"), Some(Charset::Utf8));
+        assert!(c.add(Charset::Table(t)).is_err());
+        assert!(c.add(Charset::Utf8).is_err());
+        let r = BitReader::new(&[0b0110_1100]);
+        assert_eq!(Charset::Table(t).decode(&r, 2, msbf), Decoded::Char('c', 2));
+        assert_eq!(Charset::Table(t).decode(&r, 4, msbf), Decoded::Malformed(2));
+        assert!(!Charset::Table(t).encode('d', |_, _| {}));
+    }
 
     fn decode_all(cs: Charset, data: &[u8], bo: BitOrder) -> String {
         let r = BitReader::new(data);

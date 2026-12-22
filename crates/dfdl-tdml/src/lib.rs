@@ -5,6 +5,7 @@
 //! only the kind of error matches, the result is [`Status::Wording`].
 
 pub mod blobs;
+pub mod charsets;
 pub mod compare;
 pub mod document;
 pub mod functions;
@@ -54,6 +55,7 @@ pub struct Runner {
     extensions: EmbeddedResolver,
     layers: Layers,
     functions: Functions,
+    charsets: dfdl::Charsets,
     blobs: Arc<blobs::TestBlobs>,
 }
 
@@ -66,7 +68,7 @@ impl Runner {
     /// `resource_roots` are the directories that absolute and classpath-like schema
     /// locations resolve against.
     pub fn new(resource_roots: Vec<PathBuf>) -> Self {
-        // The tests of Daffodil also use the layers and functions that they define.
+        // The tests of Daffodil also use the layers, functions and character sets that they define.
         let mut layers = dfdl::extension_layers();
         layers.extend(layers::layers());
         Runner {
@@ -75,6 +77,7 @@ impl Runner {
             extensions: dfdl::extension_schemas(),
             layers,
             functions: functions::functions(),
+            charsets: charsets::charsets(),
         }
     }
 
@@ -126,6 +129,7 @@ impl Runner {
             root: t.root.clone().map(|r| (t.root_ns.clone(), r)),
             layers: self.layers.clone(),
             functions: self.functions.clone(),
+            charsets: self.charsets.clone(),
             ..Default::default()
         };
         opts.tunables = config.tunables.clone();

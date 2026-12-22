@@ -10,7 +10,7 @@
 pub mod charset;
 pub mod writer;
 
-pub use charset::{Charset, Decoded};
+pub use charset::{CharTable, Charset, Charsets, Decoded};
 pub use writer::BitWriter;
 
 /// The order of bytes in a multi-byte binary number.

@@ -183,7 +183,7 @@ fn implicit_binary_alignment(prim: PrimType, b: &dfdl_ir::BinaryRep) -> u64 {
 
 pub fn lower_encoding(ps: &PropSet) -> Result<Prop<Charset>, Diagnostic> {
     let v = ps.req("encoding")?;
-    ps.prop(v, |s| Charset::from_name(s).ok_or_else(|| format!("Unsupported encoding '{}'", s.trim())))
+    ps.prop(v, |s| ps.charsets.lookup(s).ok_or_else(|| format!("Unsupported encoding '{}'", s.trim())))
 }
 
 /// Parses a delimiter property: empty means none.
