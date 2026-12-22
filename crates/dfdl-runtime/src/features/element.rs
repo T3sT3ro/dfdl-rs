@@ -80,20 +80,57 @@ fn element_body(st: &mut PState<'_>, e: &Element, node: NodeId, initiated: bool,
             }
             Err(PErr::Parse(_)) => {
                 st.reset(&m);
-                let n = st.infoset.node_mut(node);
-                n.nilled = false;
-                n.value = None;
-                n.content_range = None;
-                n.value_range = None;
+                clear_parsed(st, node);
             }
             Err(err) => return Err(err),
         }
         mode = NilMode::Never;
     }
-    framed(st, e, node, tc, initiated, owns_pous, Framing { initiator: true, terminator: true, nil: mode })?;
+    let m = st.mark();
+    match framed(st, e, node, tc, initiated, owns_pous, Framing { initiator: true, terminator: true, nil: mode }) {
+        Err(PErr::Parse(first)) if let Some((initiator, terminator)) = empty_framing(e) => {
+            // The empty representation has other delimiters than a value: try it.
+            st.reset(&m);
+            clear_parsed(st, node);
+            let empty = Framing { initiator, terminator, nil: mode };
+            match framed(st, e, node, tc, initiated, owns_pous, empty) {
+                Ok(()) if st.infoset.node(node).content_range.is_some_and(|(s, e)| s == e) => {}
+                Ok(()) | Err(PErr::Parse(_)) => {
+                    st.reset(&m);
+                    clear_parsed(st, node);
+                    return Err(PErr::Parse(first));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        r => r?,
+    }
     st.skip(e.common.trailing_skip_bits)?;
     st.infoset.node_mut(node).data_range = Some((data_start, st.pos));
     Ok(())
+}
+
+/// Forgets what a failed attempt to parse an element set on its node.
+fn clear_parsed(st: &mut PState<'_>, node: NodeId) {
+    let n = st.infoset.node_mut(node);
+    n.nilled = false;
+    n.value = None;
+    n.content_range = None;
+    n.value_range = None;
+}
+
+/// The initiator and terminator of the empty representation, if they differ from those of
+/// a value (dfdl:emptyValueDelimiterPolicy, spec 9.2.2).
+fn empty_framing(e: &Element) -> Option<(bool, bool)> {
+    let (i, t) = match e.empty_value_delimiter_policy {
+        DelimiterPolicy::None => (false, false),
+        DelimiterPolicy::Initiator => (true, false),
+        DelimiterPolicy::Terminator => (false, true),
+        DelimiterPolicy::Both => return None,
+    };
+    let has_i = e.common.markup.initiator.is_some();
+    let has_t = e.common.markup.terminator.is_some();
+    ((has_i && !i) || (has_t && !t)).then_some((i, t))
 }
 
 /// Whether a literal nil representation may be recognized in the content of an element.
