@@ -23,7 +23,9 @@ pub fn text_is_nil(e: &Element, raw: &str, trimmed: &str, ignore_case: bool) -> 
                 Some(LiteralPart::Byte(b)) => Some(*b as char),
                 _ => None,
             });
-            c.is_some_and(|c| !raw.is_empty() && raw.chars().all(|x| x == c))
+            // dfdl:ignoreCase applies to dfdl:nilValue too (spec 11).
+            let same = |x: char, c: char| x == c || ignore_case && x.to_lowercase().eq(c.to_lowercase());
+            c.is_some_and(|c| !raw.is_empty() && raw.chars().all(|x| same(x, c)))
         }
         NilKind::LogicalValue => false,
     }
