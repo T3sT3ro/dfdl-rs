@@ -2,7 +2,7 @@
 
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::markup::{TextCtx, char_at};
-use crate::state::{PErr, PResult, PState, VarInstance};
+use crate::state::{PErr, PResult, PState, Pou, VarInstance};
 use dfdl_core::props::FailureType;
 use dfdl_core::{DiagKind, Diagnostic, QName, Value};
 use dfdl_expr::ExprError;
@@ -203,8 +203,8 @@ fn outcome(
     what_: &str,
 ) -> PResult<()> {
     if ok {
-        if is_disc && let Some(p) = st.pous.last_mut() {
-            p.resolved = true;
+        if is_disc {
+            Pou::discriminate(&mut st.pous);
         }
         return Ok(());
     }

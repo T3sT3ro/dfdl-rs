@@ -74,6 +74,23 @@ pub struct DelimFrame {
 pub struct Pou {
     /// A discriminator (or an initiator with initiatedContent) resolved it.
     pub resolved: bool,
+    /// A group that may be empty in a sequence with separators. The parser backtracks it
+    /// like a point of uncertainty, but the spec does not count it as one, so a
+    /// discriminator inside it resolves an enclosing point of uncertainty.
+    pub group: bool,
+}
+
+impl Pou {
+    /// Resolves the nearest enclosing point of uncertainty that is unresolved (spec
+    /// 9.3.3.1). Groups on the way are resolved too, so they are not backtracked.
+    pub fn discriminate(pous: &mut [Pou]) {
+        for p in pous.iter_mut().rev().filter(|p| !p.resolved) {
+            p.resolved = true;
+            if !p.group {
+                break;
+            }
+        }
+    }
 }
 
 /// A saved state for backtracking.
