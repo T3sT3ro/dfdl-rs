@@ -74,10 +74,14 @@ fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
     let bits = |n: u64| Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Bits });
     let not_allowed = || {
         Err(ps.sde(format!(
-            "lengthKind 'implicit' is not allowed for {} with {} representation",
+            "lengthKind='implicit' is not allowed for type {} with representation='{}'",
             s.prim, s.representation
         )))
     };
+    let type_name = s.prim.to_string();
+    let type_name = type_name.trim_start_matches("xs:");
+    let undetermined =
+        |rep: String| Err(ps.sde(format!("Length of binary data '{type_name}'{rep} cannot be determined implicitly.")));
     // The length is the maxLength facet, which must equal the minLength facet (spec 5.3).
     if matches!(s.prim, PrimType::String | PrimType::HexBinary)
         && let (Some(min), Some(max)) = (s.facets.min_length, s.facets.max_length)
@@ -116,14 +120,18 @@ fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
             let rep = s.binary.as_ref().map(|b| b.number_rep).unwrap_or(BinaryNumberRep::Binary);
             match (rep, p.fixed_bits()) {
                 (BinaryNumberRep::Binary, Some(n)) => bits(n as u64),
-                _ => not_allowed(),
+                (BinaryNumberRep::Binary, None) => undetermined(String::new()),
+                _ => Err(ps.sde("lengthKind='implicit' is not allowed with packed binary formats")),
             }
         }
-        (PrimType::DateTime, Representation::Binary) => match s.binary.as_ref().and_then(|b| b.calendar_rep) {
-            Some(BinaryCalendarRep::BinarySeconds) => bits(32),
-            Some(BinaryCalendarRep::BinaryMilliseconds) => bits(64),
-            _ => not_allowed(),
-        },
+        (PrimType::DateTime | PrimType::Date | PrimType::Time, Representation::Binary) => {
+            match s.binary.as_ref().and_then(|b| b.calendar_rep) {
+                Some(BinaryCalendarRep::BinarySeconds) if s.prim == PrimType::DateTime => bits(32),
+                Some(BinaryCalendarRep::BinaryMilliseconds) if s.prim == PrimType::DateTime => bits(64),
+                Some(rep) => undetermined(format!(" with binaryCalendarRep='{rep}'")),
+                None => not_allowed(),
+            }
+        }
         _ => not_allowed(),
     }
 }
