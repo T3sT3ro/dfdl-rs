@@ -1,9 +1,12 @@
 //! The `dfdl` command: parse and unparse data with a DFDL schema, or run TDML test suites.
 
+mod baseline;
+
 use clap::{Args, Parser, Subcommand};
 use dfdl::{Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
 use dfdl_tdml::suite::Suite;
 use dfdl_tdml::{Runner, Status, TestResult};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -86,6 +89,14 @@ struct TestArgs {
     /// Write a Markdown summary of the results
     #[arg(long = "report", value_name = "FILE")]
     report: Option<PathBuf>,
+
+    /// Fail only on failing test cases that this file does not list
+    #[arg(long = "baseline", value_name = "FILE")]
+    baseline: Option<PathBuf>,
+
+    /// Write the failing test cases to this file, for --baseline
+    #[arg(long = "write-baseline", value_name = "FILE")]
+    write_baseline: Option<PathBuf>,
 
     /// List each failing test case with the reason
     #[arg(short = 'v', long = "verbose")]
@@ -299,18 +310,83 @@ fn test(args: TestArgs) -> Result<ExitCode, String> {
         }
     }
     let _ = writeln!(o, "\nTotal: {pass} passed, {fail} failed, {skip} skipped");
-    if let Some(r) = &args.report {
-        std::fs::write(r, report(&done, &resources)).map_err(|e| format!("{}: {e}", r.display()))?;
+    let (failures, passing) = case_names(&done, &resources);
+    let failing: BTreeSet<String> = failures.keys().cloned().collect();
+    if let Some(f) = &args.write_baseline {
+        std::fs::write(f, baseline::write(&failing)).map_err(|e| format!("{}: {e}", f.display()))?;
     }
-    Ok(if fail == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    let comparison = match &args.baseline {
+        Some(f) => {
+            let text = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
+            let c = baseline::compare(&baseline::read(&text), &failing, &passing);
+            let list = |o: &mut std::io::StdoutLock<'_>, title: &str, cases: &[String]| {
+                if !cases.is_empty() {
+                    let _ = writeln!(o, "\n{title} ({}):", cases.len());
+                    for case in cases {
+                        let _ = writeln!(o, "  {case}");
+                        if let Some(m) = failures.get(case) {
+                            let _ = writeln!(o, "    {m}");
+                        }
+                    }
+                }
+            };
+            list(&mut o, "New failures that the baseline does not list", &c.new);
+            list(&mut o, "Fixed test cases that the baseline still lists", &c.fixed);
+            Some(c)
+        }
+        None => None,
+    };
+    if let Some(r) = &args.report {
+        std::fs::write(r, report(&done, &resources, comparison.as_ref()))
+            .map_err(|e| format!("{}: {e}", r.display()))?;
+    }
+    let ok = match &comparison {
+        Some(c) => c.new.is_empty(),
+        None => fail == 0,
+    };
+    Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
-fn report(done: &[SuiteResult], roots: &[PathBuf]) -> String {
-    let mut s = String::from("# Conformance report\n\nResults of the Apache Daffodil TDML suites.\n\n");
-    s.push_str("| Suite | Passed | Failed | Skipped |\n|---|---:|---:|---:|\n");
+/// The name of a suite in reports: its path in a resource directory, or the path as given.
+fn suite_name(path: &Path, roots: &[PathBuf]) -> String {
+    roots.iter().find_map(|r| path.strip_prefix(r).ok()).unwrap_or(path).display().to_string()
+}
+
+/// The failing test cases with their messages, and the passing test cases. Cases are
+/// "suite: name" lines. A suite that cannot be loaded fails as a whole.
+fn case_names(done: &[SuiteResult], roots: &[PathBuf]) -> (BTreeMap<String, String>, BTreeSet<String>) {
+    let (mut failing, mut passing) = (BTreeMap::new(), BTreeSet::new());
+    for d in done {
+        let suite = suite_name(&d.path, roots);
+        match &d.results {
+            Ok(rs) => {
+                for r in rs {
+                    let case = format!("{suite}: {}", r.name);
+                    match r.status {
+                        Status::Fail => {
+                            failing.insert(case, r.message.replace('\n', " "));
+                        }
+                        Status::Pass => {
+                            passing.insert(case);
+                        }
+                        Status::Skip => {}
+                    }
+                }
+            }
+            Err(m) => {
+                failing.insert(format!("{suite}: cannot load"), m.clone());
+            }
+        }
+    }
+    (failing, passing)
+}
+
+fn report(done: &[SuiteResult], roots: &[PathBuf], comparison: Option<&baseline::Comparison>) -> String {
+    let mut table = String::from("| Suite | Passed | Failed | Skipped |\n|---|---:|---:|---:|\n");
+    let s = &mut table;
     let (mut tp, mut tf, mut tk) = (0, 0, 0);
     for d in done {
-        let name = roots.iter().find_map(|r| d.path.strip_prefix(r).ok()).unwrap_or(&d.path).display().to_string();
+        let name = suite_name(&d.path, roots);
         match &d.results {
             Ok(rs) if !rs.is_empty() => {
                 let c = |st| rs.iter().filter(|r| r.status == st).count();
@@ -325,5 +401,26 @@ fn report(done: &[SuiteResult], roots: &[PathBuf]) -> String {
         }
     }
     s.push_str(&format!("| **Total** | **{tp}** | **{tf}** | **{tk}** |\n"));
-    s
+    let mut out = format!(
+        "# Conformance report\n\nResults of the Apache Daffodil TDML suites: \
+         **{tp} passed, {tf} failed, {tk} skipped**.\n\n"
+    );
+    if let Some(c) = comparison {
+        let mut list = |title: &str, cases: &[String], none: &str| {
+            out.push_str(&format!("### {title} ({})\n\n", cases.len()));
+            if cases.is_empty() {
+                out.push_str(none);
+            }
+            for case in cases {
+                out.push_str(&format!("- `{case}`\n"));
+            }
+            out.push('\n');
+        };
+        list("New failures that the baseline does not list", &c.new, "None.\n");
+        list("Fixed test cases that the baseline still lists", &c.fixed, "None.\n");
+    }
+    out.push_str("<details><summary>Results by suite</summary>\n\n");
+    out.push_str(&table);
+    out.push_str("\n</details>\n");
+    out
 }
