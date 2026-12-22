@@ -385,7 +385,11 @@ pub(crate) fn call<C: Context>(
             _ => none(),
         },
         XsConstructor(t) => match a.opt(0)? {
-            Some(v) => one(v.cast_to(t).map_err(|m| a.err(m))?),
+            Some(v) => one(v.cast_to(t).map_err(|m| match &v {
+                // Says that the argument is a string, which is not obvious from its value.
+                Value::String(s) => a.err(m.replacen(&format!("'{s}'"), &format!("the string '{s}'"), 1)),
+                _ => a.err(m),
+            })?),
             None => none(),
         },
         DfdlConstructor(PrimType::HexBinary) => one(a.dfdl_hex_binary()?),
