@@ -79,13 +79,10 @@ fn branches(st: &mut PState<'_>, c: &Choice, cur: Option<NodeRef>) -> PResult<()
         if key.is_empty() {
             return Err(st.sde(what, "dfdl:choiceDispatchKey returned an empty string. Non-empty string required."));
         }
-        let Some((_, i)) = d.branch_keys.iter().find(|(k, _)| k.split_whitespace().any(|k| k == key)) else {
-            return Err(st.pe_for(
-                what,
-                format!("Choice dispatch key ({key}) did not match any of the dfdl:choiceBranchKey values"),
-            ));
+        let Some(i) = d.branch(key) else {
+            return Err(st.pe_for(what, format!("Choice dispatch key ({key}) does not match the key of any branch")));
         };
-        return parse_term(st, &c.branches[*i], c.initiated_content);
+        return parse_term(st, &c.branches[i], c.initiated_content);
     }
     let mut failures = Vec::new();
     for b in &c.branches {

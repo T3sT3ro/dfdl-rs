@@ -517,14 +517,8 @@ impl Lowerer {
         }
     }
 
-    /// Lowers a member of a model group. Also returns the dfdl:choiceBranchKey of the
-    /// member, if it has one.
-    pub fn lower_term(
-        &mut self,
-        x: &XmlElement,
-        doc: DocId,
-        ctx: Ctx,
-    ) -> Result<(Term, Option<(String, dfdl_core::SchemaLoc)>), Diagnostic> {
+    /// Lowers a member of a model group. Also returns the branch keys of the member.
+    pub fn lower_term(&mut self, x: &XmlElement, doc: DocId, ctx: Ctx) -> Result<(Term, BranchKey), Diagnostic> {
         match (x.name.ns.as_str(), x.name.local.as_str()) {
             (ns::XSD, "element") => {
                 let u = if let Some(r) = x.attr("ref") {
@@ -653,19 +647,41 @@ fn group_model(g: &XmlElement) -> Result<&XmlElement, Diagnostic> {
     Ok(m)
 }
 
-/// Finds dfdl:choiceBranchKey in short or long form on any of the given components.
-fn branch_key(sources: &[Option<&XmlElement>]) -> Option<(String, dfdl_core::SchemaLoc)> {
+/// The keys that select a member of a choice with dfdl:choiceDispatchKey.
+#[derive(Clone, Debug, Default)]
+pub struct BranchKey {
+    /// dfdl:choiceBranchKey.
+    pub keys: Option<String>,
+    /// dfdlx:choiceBranchKeyRanges, a Daffodil extension.
+    pub ranges: Option<String>,
+}
+
+/// Finds the branch keys in short or long form on the first of the given components that
+/// has them.
+fn branch_key(sources: &[Option<&XmlElement>]) -> BranchKey {
+    BranchKey {
+        keys: find_prop(sources, &[ns::DFDL], "choiceBranchKey"),
+        ranges: find_prop(sources, &[ns::DFDLX, ns::DAF], "choiceBranchKeyRanges"),
+    }
+}
+
+/// Finds a property of a namespace in `namespaces` on the given components.
+fn find_prop(sources: &[Option<&XmlElement>], namespaces: &[&str], name: &str) -> Option<String> {
+    let extension = namespaces[0] != ns::DFDL;
     for s in sources.iter().flatten() {
-        if let Some(v) = s.attr_ns(ns::DFDL, "choiceBranchKey") {
-            return Some((v.to_string(), s.loc.clone()));
+        if let Some(v) = namespaces.iter().find_map(|n| s.attr_ns(n, name)) {
+            return Some(v.to_string());
         }
         for a in annotations::dfdl_annotation_elements(s) {
-            if let Some(v) = a.attr("choiceBranchKey") {
-                return Some((v.to_string(), a.loc.clone()));
+            // DFDL properties are unqualified attributes of a DFDL annotation element, and
+            // extension properties are qualified.
+            let v = if extension { namespaces.iter().find_map(|n| a.attr_ns(n, name)) } else { a.attr(name) };
+            if let Some(v) = v {
+                return Some(v.to_string());
             }
-            for p in a.elements_named(ns::DFDL, "property") {
-                if p.attr("name") == Some("choiceBranchKey") {
-                    return Some((p.text(), p.loc.clone()));
+            for p in namespaces.iter().flat_map(|n| a.elements_named(n, "property")) {
+                if p.attr("name") == Some(name) {
+                    return Some(p.text());
                 }
             }
         }
