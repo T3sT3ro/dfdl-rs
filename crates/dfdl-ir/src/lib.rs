@@ -75,6 +75,8 @@ pub struct Schema {
     pub tunables: Tunables,
     /// The prefixes that the schema documents bind to their target namespaces, by namespace.
     pub prefixes: BTreeMap<String, String>,
+    /// dfdlx:parseUnparsePolicy of the root: whether the schema can parse, unparse or both.
+    pub parse_unparse_policy: dfdl_core::props::ParseUnparsePolicy,
 }
 
 /// Daffodil tunables that change how data is processed.

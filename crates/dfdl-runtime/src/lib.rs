@@ -10,6 +10,7 @@ pub mod features;
 pub mod state;
 
 use dfdl_core::infoset::{Infoset, InputElement};
+use dfdl_core::props::ParseUnparsePolicy;
 use dfdl_core::{DiagKind, Diagnostic};
 use dfdl_io::BitReader;
 use dfdl_ir::{ElementId, Schema};
@@ -59,8 +60,9 @@ pub struct ParseOutcome {
 /// Parses `bit_len` bits of `data` as an instance of the root element `root`.
 pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: &ParseOptions) -> ParseOutcome {
     let mut st = PState::new(schema, BitReader::with_bit_len(data, bit_len));
-    let r =
-        bind_variables(&mut st, &opts.variables).and_then(|()| features::element::parse_element(&mut st, root, false));
+    let r = supports(schema, ParseUnparsePolicy::UnparseOnly, "parse")
+        .and_then(|()| bind_variables(&mut st, &opts.variables))
+        .and_then(|()| features::element::parse_element(&mut st, root, false));
     let mut diagnostics = std::mem::take(&mut st.warnings);
     let error = match r {
         Ok(_) => None,
@@ -95,7 +97,8 @@ pub struct UnparseOutcome {
 pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &UnparseOptions) -> UnparseOutcome {
     let mut st = PState::new(schema, BitReader::new(&[]));
     st.limit = u64::MAX;
-    let r = bind_variables(&mut st, &opts.variables)
+    let r = supports(schema, ParseUnparsePolicy::ParseOnly, "unparse")
+        .and_then(|()| bind_variables(&mut st, &opts.variables))
         .and_then(|()| features::augment::build(&mut st, root, input))
         .and_then(|node| unparse_passes(&mut st, root, node));
     let error = match r {
@@ -106,6 +109,17 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
     };
     let out = std::mem::take(&mut st.out);
     UnparseOutcome { bit_len: out.bit_len(), data: out.into_bytes(), diagnostics: st.warnings, error }
+}
+
+/// An error if the schema was compiled with the policy `without`, which does not support
+/// `what` (dfdlx:parseUnparsePolicy).
+fn supports(schema: &Schema, without: ParseUnparsePolicy, what: &str) -> state::PResult<()> {
+    if schema.parse_unparse_policy != without {
+        return Ok(());
+    }
+    Err(PErr::Sde(Diagnostic::sde(format!(
+        "The schema was compiled without {what} support, because the dfdlx:parseUnparsePolicy of the root element is '{without}'"
+    ))))
 }
 
 /// The most passes of one unparse. Each pass knows the lengths and values of the one before.

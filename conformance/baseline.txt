@@ -118,14 +118,6 @@ org/apache/daffodil/section00/general/general.tdml: fileDNE
 org/apache/daffodil/section00/general/general.tdml: litNil1FullPath
 org/apache/daffodil/section00/general/general.tdml: nameAndRefError_01
 org/apache/daffodil/section00/general/general.tdml: referentialIntegrity
-org/apache/daffodil/section00/general/parseUnparsePolicy.tdml: bp
-org/apache/daffodil/section00/general/parseUnparsePolicy.tdml: bu
-org/apache/daffodil/section00/general/parseUnparsePolicy.tdml: pb_unparse
-org/apache/daffodil/section00/general/parseUnparsePolicy.tdml: pp_unparse
-org/apache/daffodil/section00/general/parseUnparsePolicy.tdml: pu
-org/apache/daffodil/section00/general/parseUnparsePolicy.tdml: ub_parse
-org/apache/daffodil/section00/general/parseUnparsePolicy.tdml: up
-org/apache/daffodil/section00/general/parseUnparsePolicy.tdml: uu_parse
 org/apache/daffodil/section00/general/testElementFormDefault.tdml: delimOptPresentQualified02_additionalByte
 org/apache/daffodil/section00/general/testSchemaWithoutDFDLNamespace.tdml: schemaWithoutDFDLNamespace
 org/apache/daffodil/section00/general/testTextBidi.tdml: textBidiYes
@@ -303,10 +295,6 @@ org/apache/daffodil/section07/escapeScheme/escapeSchemeNeg.tdml: escapeSchemeNeg
 org/apache/daffodil/section07/escapeScheme/escapeSchemeUnparse.tdml: parseDelimitedEscapedString04
 org/apache/daffodil/section07/escapeScheme/escapeSchemeUnparse.tdml: runtimeUnparseDelimiterEscapeConflict
 org/apache/daffodil/section07/external_variables/external_variables.tdml: override_define_vars_06
-org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: dafProperty1
-org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: dafProperty2
-org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: dfdlxProperty1
-org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: dfdlxProperty2
 org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: encodingEmptyFail
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_nonConstantExpression_setVar_err2
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_ref_infoset_err

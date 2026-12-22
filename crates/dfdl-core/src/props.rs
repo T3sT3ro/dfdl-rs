@@ -202,9 +202,22 @@ dfdl_enum!(
     FailureType { ProcessingError = "processingError", RecoverableError = "recoverableError" }
 );
 dfdl_enum!(
+    /// dfdlx:parseUnparsePolicy, a Daffodil extension: whether a schema is compiled for
+    /// parsing, unparsing or both.
+    ParseUnparsePolicy { Both = "both", ParseOnly = "parseOnly", UnparseOnly = "unparseOnly" }
+);
+dfdl_enum!(
     /// yes/no valued properties
     YesNo { Yes = "yes", No = "no" }
 );
+
+// The macro cannot mark a default variant for a derived `Default`.
+#[allow(clippy::derivable_impls)]
+impl Default for ParseUnparsePolicy {
+    fn default() -> Self {
+        ParseUnparsePolicy::Both
+    }
+}
 
 impl YesNo {
     pub fn is_yes(self) -> bool {
