@@ -269,6 +269,10 @@ pub fn lower_calendar(
         first_day_of_week: ps.enum_or("calendarFirstDayOfWeek", Weekday::parse, Weekday::Sunday)?.number(),
         days_in_first_week: days_in_first_week as u8,
         century_start: century_start as u8,
+        language: match ps.get("calendarLanguage") {
+            Some(v) => ps.prop(v, |s| dfdl_ir::text::calendar_language(s.trim()))?,
+            None => Prop::Const("en".to_string()),
+        },
     })
 }
 

@@ -184,13 +184,6 @@ org/apache/daffodil/section05/simple_types/Blobs.tdml: blob_14
 org/apache/daffodil/section05/simple_types/Blobs.tdml: blob_15
 org/apache/daffodil/section05/simple_types/Blobs.tdml: blob_unparseError
 org/apache/daffodil/section05/simple_types/Blobs.tdml: clob_01
-org/apache/daffodil/section05/simple_types/RuntimeCalendarLanguage.tdml: invalidCalendarLanguage1
-org/apache/daffodil/section05/simple_types/RuntimeCalendarLanguage.tdml: runtimeCalendarLanguage1
-org/apache/daffodil/section05/simple_types/RuntimeCalendarLanguage.tdml: unparseRuntimeCalendarLanguageOVC
-org/apache/daffodil/section05/simple_types/RuntimeCalendarLanguage.tdml: unparseRuntimeCalendarLanguageOVCCacheCheck
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateCalendarLanguage
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateCalendarLanguage2
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateCalendarLanguage4
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: datePattern01b
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin11
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin12
@@ -335,7 +328,6 @@ org/apache/daffodil/section17/calc_value_properties/inputValueCalc.tdml: InputVa
 org/apache/daffodil/section17/calc_value_properties/outputValueCalc.tdml: errorZeroArg
 org/apache/daffodil/section17/calc_value_properties/outputValueCalc2.tdml: ovcAllowMissingOVCElem
 org/apache/daffodil/section17/calc_value_properties/outputValueCalc2.tdml: ovcIgnoreOVCElem
-org/apache/daffodil/section17/calc_value_properties/outputValueCalc2.tdml: ovc_w_runtime_cal_lang
 org/apache/daffodil/section17/calc_value_properties/outputValueCalc2.tdml: ovc_w_runtime_exp_rep
 org/apache/daffodil/section23/dfdl_expressions/expression_fail.tdml: no_closing_brace
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: comparison_operators_46a
