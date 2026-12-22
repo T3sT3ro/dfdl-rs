@@ -54,9 +54,12 @@ fn occurrences(
     max: Option<u64>,
 ) -> PResult<()> {
     let item = Item::of(st.schema, &Term::Element(id));
-    let mut i = 0u64;
+    // The occurrences in the data, and the ones in the infoset, which dfdl:occursIndex()
+    // counts. An empty occurrence whose separator is suppressed is only in the data.
+    let (mut i, mut index) = (0u64, 0u64);
     while max.is_none_or(|m| i < m) {
-        *st.occurs_index.last_mut().expect("pushed by caller") = i + 1;
+        *st.occurs_index.last_mut().expect("pushed by caller") = index + 1;
+        let mut in_infoset = true;
         if i < required {
             required_item(st, sep, &item, |st| parse_element(st, id, initiated).map(drop))
                 .map_err(|e| failed_to_populate(st, id, i + 1, e))?;
@@ -72,12 +75,13 @@ fn occurrences(
                 // An empty occurrence that consumed nothing (the first one of an infix
                 // sequence) ends the array unless a separator follows it.
                 Optional::Empty if st.pos == before && !sep.as_ref().is_some_and(|s| s.follows(st)) => break,
-                Optional::Empty => {}
+                Optional::Empty => in_infoset = false,
                 Optional::Present if st.pos == before && max.is_none() => break,
                 Optional::Present => {}
             }
         }
         i += 1;
+        index += u64::from(in_infoset);
         let bound = st.schema.tunables.max_occurs_bounds;
         if i > bound {
             let what = &st.schema.element(id).common.description;
