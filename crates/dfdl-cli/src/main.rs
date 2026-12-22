@@ -19,12 +19,19 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Parse input data using a DFDL schema and print the infoset as XML.
+    /// Parse data with a DFDL schema and write the infoset as XML or JSON.
     Parse(ParseArgs),
-    /// Write data from an XML infoset using a DFDL schema.
+    /// Write data from an XML or JSON infoset with a DFDL schema.
     Unparse(UnparseArgs),
     /// Run TDML test suites.
     Test(TestArgs),
+}
+
+/// The format of an infoset.
+#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum InfosetType {
+    Xml,
+    Json,
 }
 
 #[derive(Args)]
@@ -34,7 +41,7 @@ struct SchemaArgs {
     schema: PathBuf,
 
     /// A directory that schema locations resolve against
-    #[arg(short = 'I', long = "resources", value_name = "DIR")]
+    #[arg(long = "resources", value_name = "DIR")]
     resources: Vec<PathBuf>,
 
     /// The value of an external variable; NAME can be {NAMESPACE}NAME
@@ -58,6 +65,10 @@ struct ParseArgs {
     /// Write the infoset to this file (default: stdout)
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output: Option<PathBuf>,
+
+    /// The format of the infoset; JSON has the format of Daffodil, without namespaces
+    #[arg(short = 'I', long = "infoset-type", value_name = "TYPE", default_value = "xml")]
+    infoset_type: InfosetType,
 
     /// Check facets and occurrence bounds after parsing
     #[arg(long)]
@@ -85,14 +96,18 @@ struct UnparseArgs {
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output: Option<PathBuf>,
 
-    /// XML infoset to unparse (default: stdin)
+    /// The format of the infoset; JSON has the format of Daffodil, without namespaces
+    #[arg(short = 'I', long = "infoset-type", value_name = "TYPE", default_value = "xml")]
+    infoset_type: InfosetType,
+
+    /// Infoset to unparse (default: stdin)
     infoset_file: Option<PathBuf>,
 }
 
 #[derive(Args)]
 struct TestArgs {
     /// A directory that schema locations resolve against
-    #[arg(short = 'I', long = "resources", value_name = "DIR")]
+    #[arg(long = "resources", value_name = "DIR")]
     resources: Vec<PathBuf>,
 
     /// Run only test cases whose name contains this text
@@ -210,7 +225,11 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
         eprintln!("{e}");
         return Ok(ExitCode::FAILURE);
     }
-    write_output(args.output.as_deref(), format!("{}\n", p.to_xml(&out.infoset)).as_bytes())?;
+    let infoset = match args.infoset_type {
+        InfosetType::Xml => p.to_xml(&out.infoset),
+        InfosetType::Json => p.to_json(&out.infoset),
+    };
+    write_output(args.output.as_deref(), format!("{infoset}\n").as_bytes())?;
     let left = data.len() as u64 * 8 - out.bits_consumed;
     if left > 0 {
         eprintln!("{}", left_over(&data, out.bits_consumed));
@@ -223,15 +242,19 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
     let source = args.infoset_file.as_ref().map_or("stdin".to_string(), |f| f.display().to_string());
     let bytes = read_input(args.infoset_file.as_deref())?;
     let text = String::from_utf8(bytes).map_err(|e| format!("{source}: the infoset is not UTF-8: {e}"))?;
-    let input = dfdl::from_xml(&text).map_err(|e| format!("{source}: {e}"))?;
+    let json = args.infoset_type == InfosetType::Json;
+    let input = if json { dfdl::from_json(&text) } else { dfdl::from_xml(&text) };
+    let input = input.map_err(|e| format!("{source}: {e}"))?;
     let root = match &args.root {
         Some(r) => qualified(r),
-        None => (Some(input.name.ns.clone()), input.name.local.clone()),
+        // A JSON infoset has no namespaces.
+        None => ((!json).then(|| input.name.ns.clone()), input.name.local.clone()),
     };
     let Some(p) = compile(&args.schema, Some(root))? else { return Ok(ExitCode::FAILURE) };
     // Relative blob URIs are relative to the current directory.
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(std::env::temp_dir()))));
-    let out = p.unparse(&input, &UnparseOptions { variables: variables(&args.schema), blobs, ..Default::default() });
+    let opts = UnparseOptions { variables: variables(&args.schema), match_local_names: json, blobs };
+    let out = p.unparse(&input, &opts);
     for d in &out.diagnostics {
         eprintln!("{d}");
     }

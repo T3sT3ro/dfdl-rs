@@ -75,16 +75,17 @@ Data location: byte 13 (bit 104)
 Other options:
 
 - `-r NAME` picks the root element.
+- `-I json` writes the infoset as JSON, in the format of Daffodil: arrays are JSON arrays, and names have no namespaces.
 - `-o FILE` writes the infoset to a file. `-` stands for stdin or stdout.
 - `-D NAME=VALUE` sets an external variable, and `-T NAME=VALUE` sets a Daffodil tunable such as `maxOccursBounds`.
 - `--validate` checks facets and occurrence counts.
-- `-I DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in.
+- `--resources DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in.
 
 `dfdl parse --help` lists all options. The exit status is 0 on success, 1 if the schema or the data has errors, and 2 for wrong arguments and files that cannot be read.
 
 ### Unparse an infoset
 
-`dfdl unparse` reads an XML infoset from a file or stdin and writes the data to stdout, or to the file given with `-o`. Parse a file, change a value and write it back:
+`dfdl unparse` reads an XML infoset, or a JSON one with `-I json`, from a file or stdin and writes the data to stdout, or to the file given with `-o`. Parse a file, change a value and write it back:
 
 ```sh
 ./target/release/dfdl parse -s examples/points/points.dfdl.xsd examples/points/points.csv > points.xml
@@ -126,10 +127,10 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 
 ```sh
 # Two test cases of one suite
-./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources/org/apache/daffodil/usertests/test-csv.tdml csv_02 csv_03
+./target/release/dfdl test --resources conformance/daffodil/resources conformance/daffodil/resources/org/apache/daffodil/usertests/test-csv.tdml csv_02 csv_03
 
 # The test cases in one directory whose name contains "csv"
-./target/release/dfdl test -I conformance/daffodil/resources -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
+./target/release/dfdl test --resources conformance/daffodil/resources -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
 ```
 
 Error messages are not part of the DFDL spec. A test case that expects an error passes when it gets an error of the expected kind, if the test case names one, that has most of the expected words and all of the expected numbers, even if the text differs. `-v` lists these test cases.
@@ -154,7 +155,7 @@ python3 -m http.server -d web    # then open http://localhost:8000
 | `dfdl-ir` | The compiled schema that the runtime interprets and code generators translate |
 | `dfdl-compiler` | DFDL schema (XSD) to IR |
 | `dfdl-runtime` | Parser and unparser that interpret the IR |
-| `dfdl-xml` | Adapters: reading schema files, writing XML infosets |
+| `dfdl-xml` | Adapters: reading schema files, writing and reading XML infosets |
 | `dfdl-json` | Adapters: writing and reading JSON infosets in the format of Daffodil |
 | `dfdl-daffodil` | Extensions of Apache Daffodil: its layers (`dfdlx:layer`), such as gzip and base64, and its `DFDLGeneralFormat` schemas |
 | `dfdl-tdml` | Runner for TDML test files |
