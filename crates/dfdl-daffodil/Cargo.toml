@@ -1,0 +1,19 @@
+[package]
+name = "dfdl-daffodil"
+description = "Daffodil extensions for dfdl-rs: the layers of Apache Daffodil (dfdlx:layer)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dfdl-core.workspace = true
+dfdl-io.workspace = true
+flate2.workspace = true
+
+[features]
+# Compresses gzip with the C library zlib, which Java also uses, so that the gzip layer
+# writes the same bytes as Daffodil. Without it, the gzip layer uses Rust code only.
+zlib = ["flate2/zlib"]
+
+[lints]
+workspace = true

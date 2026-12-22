@@ -20,6 +20,7 @@ dfdl-runtime = { path = "crates/dfdl-runtime" }
 dfdl-xml = { path = "crates/dfdl-xml" }
 dfdl-tdml = { path = "crates/dfdl-tdml" }
 dfdl-codegen = { path = "crates/dfdl-codegen" }
+dfdl-daffodil = { path = "crates/dfdl-daffodil" }
 dfdl = { path = "crates/dfdl" }
 
 # third party
@@ -31,6 +32,7 @@ roxmltree = "0.21"
 regex = "1"
 fancy-regex = "0.22"
 typed-arena = "2"
+flate2 = "1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

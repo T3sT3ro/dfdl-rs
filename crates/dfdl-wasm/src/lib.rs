@@ -114,11 +114,13 @@ pub fn error_json(message: &str) -> String {
 pub fn run(req: &Request) -> String {
     let files = Files::new(&req.files);
     let root = (!req.root.is_empty()).then(|| (None, req.root.clone()));
-    let opts = CompileOptions { root, ..Default::default() };
+    let opts = CompileOptions { root, layers: dfdl::extension_layers(), ..Default::default() };
+    let extensions = dfdl::extension_schemas();
+    let resolver = dfdl::ChainResolver(vec![&files, &extensions]);
     let compiled = files
         .resolve(&req.main, None)
         .map_err(|m| vec![Json::Obj(vec![("text", m.into())])])
-        .and_then(|main| Processor::compile(&files, main, opts).map_err(|d| d.0.iter().map(diagnostic).collect()));
+        .and_then(|main| Processor::compile(&resolver, main, opts).map_err(|d| d.0.iter().map(diagnostic).collect()));
     let p = match compiled {
         Ok(p) => p,
         Err(errors) => return Json::Obj(vec![("errors", Json::Arr(errors))]).to_string(),

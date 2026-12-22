@@ -151,6 +151,7 @@ python3 -m http.server -d web    # then open http://localhost:8000
 | `dfdl-compiler` | DFDL schema (XSD) to IR |
 | `dfdl-runtime` | Parser and unparser that interpret the IR |
 | `dfdl-xml` | Adapters: reading schema files, writing XML infosets |
+| `dfdl-daffodil` | Extensions of Apache Daffodil: its layers (`dfdlx:layer`), such as gzip and base64 |
 | `dfdl-tdml` | Runner for TDML test files |
 | `dfdl` | Library facade: compile a schema, parse and unparse data |
 | `dfdl-cli` | The `dfdl` command |
