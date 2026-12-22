@@ -51,3 +51,18 @@ jobs:
           name: conformance-report
           path: conformance-report.md
           if-no-files-found: ignore
+
+  web:
+    name: Web visualizer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: ./scripts/build-web.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-visualizer
+          path: web/
