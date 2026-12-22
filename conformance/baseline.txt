@@ -121,7 +121,6 @@ org/apache/daffodil/section00/general/testTextBidi.tdml: textBidiYes
 org/apache/daffodil/section00/general/testUnparserFileBuffering.tdml: puaInfosetChars_04_ffb
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: emptyOutputNewLine1
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: puaInfosetChars_CR_CRLF_01
-org/apache/daffodil/section00/general/testUnparserGeneral.tdml: puaInfosetChars_CR_CRLF_02
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: truncatedString_1
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: truncatedString_4
 org/apache/daffodil/section00/general/tunables.tdml: floatingYes
@@ -157,10 +156,6 @@ org/apache/daffodil/section05/facets/Facets.tdml: facetPattern03
 org/apache/daffodil/section05/facets/Facets.tdml: facetPattern05
 org/apache/daffodil/section05/facets/Facets.tdml: maxLength04
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx15
-org/apache/daffodil/section05/facets/PatternRanges.tdml: patternRanges1
-org/apache/daffodil/section05/facets/PatternRanges.tdml: patternRanges2
-org/apache/daffodil/section05/facets/PatternRanges.tdml: patternRangesXerces1
-org/apache/daffodil/section05/facets/PatternRanges.tdml: patternRangesXerces2
 org/apache/daffodil/section05/simple_types/BitOrder.tdml: bigEndianLeastFirst
 org/apache/daffodil/section05/simple_types/BitOrder.tdml: bitOrderChange
 org/apache/daffodil/section05/simple_types/BitOrder.tdml: bitOrderChangeInvalid2Unparser
@@ -208,7 +203,6 @@ org/apache/daffodil/section05/simple_types/WhiteSpace.tdml: whiteSpaceDuringLax
 org/apache/daffodil/section06/entities/Entities.tdml: dataDumpEncoding
 org/apache/daffodil/section06/entities/Entities.tdml: emptyStringEntityTermInExpressionDelimited_01
 org/apache/daffodil/section06/entities/Entities.tdml: whitespace_01
-org/apache/daffodil/section06/entities/charClassEntities.tdml: doubleNL2
 org/apache/daffodil/section06/namespaces/multiFile.tdml: importWithOverlappingNSPrefixes2
 org/apache/daffodil/section06/namespaces/namespaces.tdml: combinations_02
 org/apache/daffodil/section06/namespaces/namespaces.tdml: errorLocations_01
@@ -420,7 +414,6 @@ org/apache/daffodil/usertests/SepTests.tdml: test_sep_evdp_1
 org/apache/daffodil/usertests/SepTests.tdml: test_sep_parse_discriminated_group
 org/apache/daffodil/usertests/SepTests.tdml: test_treatAsAbsent_occursIndex
 org/apache/daffodil/usertests/UserSubmittedTests.tdml: test_DFDL_2586
-org/apache/daffodil/usertests/UserSubmittedTests.tdml: test_prefix_separator_as_variable
 org/apache/daffodil/usertests/test-csv.tdml: csv_01
 org/apache/daffodil/usertests/test-csv.tdml: csv_04
 org/apache/daffodil/usertests/testSSPNeverDiagnostic.tdml.xml: testSeparatorSuppressionNeverBadDiagnostic
