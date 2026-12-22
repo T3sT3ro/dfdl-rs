@@ -194,7 +194,33 @@ fn check_facet_bounds(f: &Facets) -> Result<(), String> {
 
 /// Creates the hidden element that describes a length prefix (dfdl:prefixLengthType).
 pub fn lower_prefix_element(l: &mut Lowerer, q: &QName, g: Global) -> Result<ElementId, Diagnostic> {
-    let id = lower_type_element(l, &format!("_prefix_{}", q.local), g, Ctx { hidden: true, prefix: true })?;
+    // Spec 12.3.5.2: a prefix can have its own prefix of another type, but that prefix cannot
+    // have one.
+    if let Some(outer) = l.prefix_types.last() {
+        let msg = if l.prefix_types.contains(q) {
+            format!(
+                "The dfdl:prefixLengthType {} of a length prefix must not be the type of the length prefix itself",
+                l.display_name(q)
+            )
+        } else if l.prefix_types.len() > 1 {
+            format!(
+                "Length prefixes can be nested only one level deep, but the dfdl:prefixLengthType {} has the length \
+                 prefix {}, which has the length prefix {}",
+                l.display_name(&l.prefix_types[0]),
+                l.display_name(outer),
+                l.display_name(q)
+            )
+        } else {
+            String::new()
+        };
+        if !msg.is_empty() {
+            return Err(Diagnostic::sde(msg).with_loc(Some(g.xml.loc.clone())));
+        }
+    }
+    l.prefix_types.push(q.clone());
+    let id = lower_type_element(l, &format!("_prefix_{}", q.local), g, Ctx { hidden: true, prefix: true });
+    l.prefix_types.pop();
+    let id = id?;
     let q = l.display_name(q);
     let e = l.elements[id.0 as usize].as_ref().unwrap();
     // A prefix can have its own prefix (spec 12.3.5).

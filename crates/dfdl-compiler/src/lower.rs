@@ -34,6 +34,8 @@ pub struct Lowerer {
     /// The dfdl:lengthUnits of the length prefix that was lowered last, if its lengthKind is
     /// 'implicit' or 'explicit'.
     pub prefix_units: Option<LengthUnits>,
+    /// The dfdl:prefixLengthType types that are being lowered, outermost first.
+    pub prefix_types: Vec<QName>,
 }
 
 /// One use of an element declaration.
@@ -82,6 +84,7 @@ impl Lowerer {
             exprs: Vec::new(),
             policies: Vec::new(),
             prefix_units: None,
+            prefix_types: Vec::new(),
         }
     }
 
