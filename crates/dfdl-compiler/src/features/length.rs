@@ -30,7 +30,22 @@ pub fn lower(
             None => Length::Implicit,
             Some(s) => implicit_simple(ps, s)?,
         },
-        LengthKind::Delimited => Length::Delimited,
+        LengthKind::Delimited => {
+            // Binary data has no delimiters, except for xs:hexBinary and packed decimals
+            // (spec 12.3.2).
+            if let Some(s) = simple
+                && s.binary.is_some()
+                && s.prim != PrimType::HexBinary
+                && !s.is_packed()
+            {
+                return Err(ps.sde(format!(
+                    "lengthKind='delimited' is only supported for packed binary formats and xs:hexBinary, not for \
+                     binary xs:{}",
+                    s.prim.xsd_name()
+                )));
+            }
+            Length::Delimited
+        }
         LengthKind::Pattern => {
             let p = &ps.req("lengthPattern")?.value;
             let regex = DfdlRegex::new(p).map_err(|e| ps.sde(format!("Invalid lengthPattern: {e}")))?;

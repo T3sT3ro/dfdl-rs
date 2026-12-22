@@ -4,7 +4,7 @@ use crate::lower::Lowerer;
 use crate::props::PropSet;
 use dfdl_core::props::LengthUnits;
 use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder, CheckPolicy};
-use dfdl_core::{Diagnostic, PrimType};
+use dfdl_core::{Calendar, Diagnostic, PrimType};
 use dfdl_ir::binary::PackedSignCodes;
 use dfdl_ir::{BinaryRep, Length, Prop, SimpleType};
 
@@ -116,6 +116,18 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep
         (None, 0)
     };
     let calendar_epoch = if prim.is_calendar() { ps.get("binaryCalendarEpoch").map(|v| v.value.clone()) } else { None };
+    // The epoch is an xs:dateTime, with an optional time zone (spec 13.13).
+    if matches!(calendar_rep, Some(BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds))
+        && let Some(epoch) = &calendar_epoch
+    {
+        Calendar::parse_date_time(epoch.trim()).map_err(|m| {
+            ps.sde(format!(
+                "Failed to parse binaryCalendarEpoch '{}': {m}. The format must match the pattern \
+                 'uuuu-MM-dd'T'HH:mm:ss', optionally followed by a time zone",
+                epoch.trim()
+            ))
+        })?;
+    }
     Ok(BinaryRep {
         byte_order,
         number_rep,
