@@ -146,9 +146,6 @@ org/apache/daffodil/section02/validation_errors/Validation.tdml: checkMaxInclusi
 org/apache/daffodil/section02/validation_errors/Validation.tdml: choice_errorNotSuppressed_validationErrorCheck
 org/apache/daffodil/section02/validation_errors/Validation.tdml: facetCombos_fail_limited_02
 org/apache/daffodil/section02/validation_errors/Validation.tdml: facetCombos_fail_on_02
-org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_testFacets2_01
-org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_testFacets2_02
-org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_testFacets3_01
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum06
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum08
 org/apache/daffodil/section05/facets/Facets.tdml: facetPattern03
