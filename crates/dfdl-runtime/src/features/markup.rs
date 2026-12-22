@@ -18,7 +18,8 @@ pub struct TextCtx {
     /// dfdl:fillByte, which fills the alignment of text (unparsing).
     pub fill: Option<u8>,
     /// dfdl:encodingErrorPolicy is 'replace': a character that the encoding does not have
-    /// is written as its replacement character (unparsing).
+    /// is written as its replacement character (unparsing), and a partial character at the
+    /// end of a text field is read as U+FFFD (parsing).
     pub replace: bool,
 }
 
