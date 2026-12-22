@@ -263,9 +263,10 @@ fn unparse_test(t: &TestCase, processor: &Processor, opts: &ParseOptions, dir: &
     let mismatch = data_mismatch(&out.data, out.bit_len, &expected.bytes, expected.bit_len);
     // Tests of the TDML runner itself expect the error that a data mismatch reports.
     match (mismatch, t.errors.is_empty()) {
-        // The round trip parses the data and compares the infoset with the original.
+        // The round trip parses the unparsed data, which may end inside a byte, and compares
+        // the infoset with the original.
         (None, true) if t.round_trip != RoundTrip::None => {
-            match reparse(processor, &expected.bytes, expected.bit_len, opts)
+            match reparse(processor, &out.data, out.bit_len, opts)
                 .and_then(|i| compare::compare(&i, infoset).map_err(|m| format!("reparse: {m}")))
             {
                 Ok(()) => (Status::Pass, String::new()),
