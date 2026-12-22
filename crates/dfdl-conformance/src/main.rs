@@ -1,7 +1,8 @@
 //! Runs the TDML suites of Apache Daffodil in `conformance/` against dfdl-rs, for
 //! development. The suites use layers, functions and character sets that Daffodil's tests
 //! define; this crate has them as fixtures. With a baseline, the run fails only on test cases
-//! that the baseline does not list. `dfdl test` runs TDML files for users.
+//! that the baseline does not list. Failing test cases that Daffodil's own build does not run
+//! (`@Ignore`) count as skipped. `dfdl test` runs TDML files for users.
 
 mod baseline;
 mod charsets;
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const RESOURCES: &str = "conformance/daffodil/resources";
+const IGNORED: &str = "conformance/daffodil/ignored.txt";
 
 /// Run the TDML suites of Apache Daffodil against dfdl-rs. Run it in the repository root.
 #[derive(Parser)]
@@ -50,6 +52,10 @@ struct Args {
     #[arg(long = "report", value_name = "FILE")]
     report: Option<PathBuf>,
 
+    /// Test cases that Daffodil does not run (@Ignore); they count as skipped when they fail
+    #[arg(long = "ignored", value_name = "FILE", default_value = IGNORED)]
+    ignored: PathBuf,
+
     /// TDML files or directories to run
     #[arg(default_value = RESOURCES)]
     paths: Vec<PathBuf>,
@@ -77,8 +83,10 @@ fn run(args: Args) -> Result<ExitCode, String> {
         .with_charsets(charsets::charsets());
     let name = args.name.clone();
     let filter = move |n: &str| name.as_ref().is_none_or(|f| n.contains(f.as_str()));
-    let done = runner.run_files(&files, &filter);
+    let mut done = runner.run_files(&files, &filter);
     let resources = &args.resources;
+    let text = std::fs::read_to_string(&args.ignored).map_err(|e| format!("{}: {e}", args.ignored.display()))?;
+    let ignored = skip_ignored(&mut done, resources, &baseline::read(&text));
     let stdout = std::io::stdout();
     let mut o = stdout.lock();
     let listing = Listing { failing: args.verbose, passing: false, wording: args.wording };
@@ -90,6 +98,19 @@ fn run(args: Args) -> Result<ExitCode, String> {
              (list them with --wording)",
             totals.wording
         );
+    }
+    if !ignored.is_empty() {
+        let list = if args.verbose { ":" } else { " (list them with -v)" };
+        let _ = writeln!(
+            o,
+            "{} of the skipped test cases fail, but Daffodil marks them @Ignore and does not run them either{list}",
+            ignored.len()
+        );
+        if args.verbose {
+            for (case, message) in &ignored {
+                let _ = writeln!(o, "  {case}\n    {message}");
+            }
+        }
     }
     let (failures, passing) = case_names(&done, resources);
     let failing: BTreeSet<String> = failures.keys().cloned().collect();
@@ -118,7 +139,7 @@ fn run(args: Args) -> Result<ExitCode, String> {
         None => None,
     };
     if let Some(r) = &args.report {
-        std::fs::write(r, report(&done, resources, comparison.as_ref()))
+        std::fs::write(r, report(&done, resources, comparison.as_ref(), ignored.len()))
             .map_err(|e| format!("{}: {e}", r.display()))?;
     }
     let ok = match &comparison {
@@ -131,6 +152,25 @@ fn run(args: Args) -> Result<ExitCode, String> {
 /// The name of a suite in reports: its path in a resource directory, or the path as given.
 fn suite_name(path: &Path, roots: &[PathBuf]) -> String {
     roots.iter().find_map(|r| path.strip_prefix(r).ok()).unwrap_or(path).display().to_string()
+}
+
+/// Marks the failing test cases that Daffodil does not run as skipped, and returns them with
+/// their messages. Cases are "suite: name" lines.
+fn skip_ignored(done: &mut [SuiteResult], roots: &[PathBuf], ignored: &BTreeSet<String>) -> Vec<(String, String)> {
+    let mut skipped = Vec::new();
+    for d in done {
+        let suite = suite_name(&d.path, roots);
+        for r in d.results.iter_mut().flatten().filter(|r| r.status == Status::Fail) {
+            let case = format!("{suite}: {}", r.name);
+            if ignored.contains(&case) {
+                let message = r.message.replace('\n', " ");
+                r.status = Status::Skip;
+                r.message = format!("Daffodil does not run this test case (@Ignore). It fails: {message}");
+                skipped.push((case, message));
+            }
+        }
+    }
+    skipped
 }
 
 /// The failing test cases with their messages, and the passing test cases. Cases are
@@ -162,7 +202,12 @@ fn case_names(done: &[SuiteResult], roots: &[PathBuf]) -> (BTreeMap<String, Stri
     (failing, passing)
 }
 
-fn report(done: &[SuiteResult], roots: &[PathBuf], comparison: Option<&baseline::Comparison>) -> String {
+fn report(
+    done: &[SuiteResult],
+    roots: &[PathBuf],
+    comparison: Option<&baseline::Comparison>,
+    ignored: usize,
+) -> String {
     let mut table =
         String::from("| Suite | Passed | Other error text | Failed | Skipped |\n|---|---:|---:|---:|---:|\n");
     let s = &mut table;
@@ -188,7 +233,8 @@ fn report(done: &[SuiteResult], roots: &[PathBuf], comparison: Option<&baseline:
     let mut out = format!(
         "# Conformance report\n\nResults of the Apache Daffodil TDML suites: \
          **{tp} passed, {tf} failed, {tk} skipped**. {tw} of the passed test cases report the \
-         expected kind of error, but with other text than the test case expects.\n\n"
+         expected kind of error, but with other text than the test case expects. {ignored} of the \
+         skipped test cases fail, but Daffodil marks them `@Ignore` and does not run them either.\n\n"
     );
     if let Some(c) = comparison {
         let mut list = |title: &str, cases: &[String], none: &str| {
