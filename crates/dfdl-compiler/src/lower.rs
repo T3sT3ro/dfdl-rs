@@ -282,6 +282,7 @@ impl Lowerer {
         let length = length::lower(self, &ps, simple_info.as_ref(), has_rep, &common)?;
         if let Some(s) = &simple_info {
             features::binary::check_packed(&ps, s, common.alignment_bits, &length)?;
+            features::binary::check_calendar_length(&ps, s, &length)?;
         }
         // A delimited element must not have a terminator that matches nothing (spec 12.3.2).
         if matches!(length, dfdl_ir::Length::Delimited)

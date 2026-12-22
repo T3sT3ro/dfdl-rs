@@ -31,6 +31,30 @@ pub fn check_packed(ps: &PropSet, s: &SimpleType, alignment_bits: u64, length: &
     Ok(())
 }
 
+/// binarySeconds and binaryMilliseconds have a length of exactly 4 and 8 bytes (spec 13.13).
+pub fn check_calendar_length(ps: &PropSet, s: &SimpleType, length: &Length) -> Result<(), Diagnostic> {
+    let need = match s.binary.as_ref().and_then(|b| b.calendar_rep) {
+        Some(BinaryCalendarRep::BinarySeconds) => 32,
+        Some(BinaryCalendarRep::BinaryMilliseconds) => 64,
+        _ => return Ok(()),
+    };
+    if let Length::Explicit { length: Prop::Const(n), units } = length {
+        let bits = match units {
+            LengthUnits::Bits => Some(*n),
+            LengthUnits::Bytes => Some(n * 8),
+            LengthUnits::Characters => None,
+        };
+        if bits.is_some_and(|b| b != need) {
+            let rep = s.binary.as_ref().and_then(|b| b.calendar_rep).expect("matched above");
+            return Err(ps.sde(format!(
+                "binaryCalendarRep='{rep}' needs a length of exactly {} bytes, not {n} {units}",
+                need / 8
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep, Diagnostic> {
     let needs_order = prim != PrimType::HexBinary;
     let byte_order = if needs_order {
@@ -55,10 +79,24 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep
     } else {
         0
     };
-    let packed_sign_codes = match ps.get("binaryPackedSignCodes") {
-        Some(v) if number_rep == BinaryNumberRep::Packed => parse_sign_codes(&v.value).map_err(|m| ps.sde(m))?,
-        _ => PackedSignCodes::default(),
+    let calendar_rep =
+        if prim.is_calendar() { Some(ps.req_enum("binaryCalendarRep", BinaryCalendarRep::parse)?) } else { None };
+    // Packed numbers and packed calendars need the sign codes (spec 13.7, 13.13).
+    let packed_sign_codes = if number_rep == BinaryNumberRep::Packed || calendar_rep == Some(BinaryCalendarRep::Packed)
+    {
+        parse_sign_codes(&ps.req("binaryPackedSignCodes")?.value).map_err(|m| ps.sde(m))?
+    } else {
+        PackedSignCodes::default()
     };
+    if matches!(calendar_rep, Some(BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds))
+        && prim != PrimType::DateTime
+    {
+        return Err(ps.sde(format!(
+            "binaryCalendarRep='{}' is not allowed for type {}; only xs:dateTime may use it",
+            calendar_rep.expect("matched above"),
+            prim.to_string().trim_start_matches("xs:")
+        )));
+    }
     let (boolean_true, boolean_false) = if prim == PrimType::Boolean {
         let f = ps.req("binaryBooleanFalseRep")?;
         let fv = parse_rep(&f.value).map_err(|m| ps.sde(m))?;
@@ -68,8 +106,6 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep
     } else {
         (None, 0)
     };
-    let calendar_rep =
-        if prim.is_calendar() { Some(ps.req_enum("binaryCalendarRep", BinaryCalendarRep::parse)?) } else { None };
     let calendar_epoch = if prim.is_calendar() { ps.get("binaryCalendarEpoch").map(|v| v.value.clone()) } else { None };
     Ok(BinaryRep {
         byte_order,
