@@ -81,6 +81,14 @@ pub struct Pou {
 }
 
 impl Pou {
+    /// Resolves the last `n` points of uncertainty: the initiator of a term was found.
+    pub fn initiator_found(pous: &mut [Pou], n: usize) {
+        let k = pous.len().saturating_sub(n);
+        for p in &mut pous[k..] {
+            p.resolved = true;
+        }
+    }
+
     /// Resolves the nearest enclosing point of uncertainty that is unresolved (spec
     /// 9.3.3.1). Groups on the way are resolved too, so they are not backtracked.
     pub fn discriminate(pous: &mut [Pou]) {
@@ -118,6 +126,10 @@ pub struct PState<'a> {
     pub vars: RefCell<Vars>,
     pub delims: Vec<DelimFrame>,
     pub pous: Vec<Pou>,
+    /// The number of points of uncertainty at the top of `pous` that were pushed for the
+    /// term that starts next: its choice branch and its optional occurrence. With
+    /// initiatedContent, only the initiator of that term resolves them (spec 14, 15).
+    pub pous_for_next_term: usize,
     /// 1-based index of the current occurrence of each enclosing array.
     pub occurs_index: Vec<u64>,
     pub warnings: Vec<Diagnostic>,
@@ -159,6 +171,7 @@ impl<'a> PState<'a> {
             vars: RefCell::new(Vars { stacks, evaluating: Vec::new() }),
             delims: Vec::new(),
             pous: Vec::new(),
+            pous_for_next_term: 0,
             occurs_index: Vec::new(),
             warnings: Vec::new(),
             bit_order: BitOrder::MostSignificantBitFirst,
