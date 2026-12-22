@@ -646,6 +646,10 @@ pub fn check_integer_range(ty: PrimType, i: &BigInt) -> Result<(), String> {
 
 /// The error for a lexical form that is not a value of a type.
 fn not_valid(s: &str, ty: PrimType) -> String {
+    if ty == PrimType::Boolean {
+        // The lexical forms of xs:boolean (XML Schema 1.0 part 2, 3.2.2.1).
+        return format!("Cannot convert '{s}' to {ty}: it must be one of 0, 1, true or false");
+    }
     format!("Cannot convert '{s}' to {ty}: it is not a valid {ty}")
 }
 
