@@ -355,7 +355,6 @@ org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_20
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_21
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_21b
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: date_constructor_03a
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: dfdlInt_constructor_13
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: encodeDFDLEntities_1
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: encodeDFDLEntities_2
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: exactly_one_07
