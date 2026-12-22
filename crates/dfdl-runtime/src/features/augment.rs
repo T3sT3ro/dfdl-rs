@@ -330,11 +330,13 @@ fn first_elements(schema: &Schema, t: &Term, out: &mut Vec<ElementId>) -> bool {
     match t {
         Term::Element(id) => {
             let e = schema.element(*id);
-            if e.input_value_calc.is_some() || e.hidden {
+            if e.hidden {
                 return true;
             }
+            // An element with dfdl:inputValueCalc may be in the input, and then selects its
+            // branch, but it may also be missing.
             out.push(*id);
-            e.occurs.min == 0 || e.output_value_calc.is_some() || e.default.is_some()
+            e.input_value_calc.is_some() || e.occurs.min == 0 || e.output_value_calc.is_some() || e.default.is_some()
         }
         Term::Sequence(s) => s.children.iter().all(|c| first_elements(schema, c, out)),
         Term::Choice(c) => {
