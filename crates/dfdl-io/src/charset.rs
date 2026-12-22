@@ -6,6 +6,8 @@
 
 use crate::{BitOrder, BitReader};
 
+mod tables;
+
 /// A supported character set encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Charset {
@@ -28,6 +30,24 @@ pub enum Charset {
         bits: u8,
         bit_order: BitOrder,
     },
+    /// An encoding whose code units all have the same width and map to characters by a table.
+    Table(&'static CharTable),
+}
+
+/// A character set whose code units all have the same width and map to characters by a
+/// table, such as ISO-8859-13 or Daffodil's bit-packed encodings for MIL-STD-6016.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct CharTable {
+    pub name: &'static str,
+    pub bits: u8,
+    /// The bit order that the encoding requires, if it requires one.
+    pub bit_order: Option<BitOrder>,
+    /// True if characters need not start at a byte boundary.
+    pub packed: bool,
+    /// The character of each code unit. U+FFFD marks a code unit that is not a character.
+    pub chars: &'static [char],
+    /// Characters that are written as the code unit of another character.
+    pub aliases: &'static [(char, char)],
 }
 
 /// The result of decoding one character.
@@ -68,7 +88,7 @@ impl Charset {
             "X-DFDL-BASE4-LSBF" => Charset::Radix { bits: 2, bit_order: BitOrder::LeastSignificantBitFirst },
             "X-DFDL-BITS-MSBF" => Charset::Radix { bits: 1, bit_order: BitOrder::MostSignificantBitFirst },
             "X-DFDL-BITS-LSBF" => Charset::Radix { bits: 1, bit_order: BitOrder::LeastSignificantBitFirst },
-            _ => return None,
+            _ => return tables::TABLES.iter().find(|t| t.name.eq_ignore_ascii_case(&n)).map(|t| Charset::Table(t)),
         })
     }
 
@@ -93,6 +113,7 @@ impl Charset {
             Charset::Radix { bits: 2, .. } => "X-DFDL-BASE4-LSBF",
             Charset::Radix { bit_order: BitOrder::MostSignificantBitFirst, .. } => "X-DFDL-BITS-MSBF",
             Charset::Radix { .. } => "X-DFDL-BITS-LSBF",
+            Charset::Table(t) => t.name,
         }
     }
 
@@ -107,6 +128,7 @@ impl Charset {
             Charset::UsAscii7BitPacked => Some(7),
             Charset::UsAscii6BitPacked => Some(6),
             Charset::Radix { bits, .. } => Some(bits as u32),
+            Charset::Table(t) => Some(t.bits as u32),
         }
     }
 
@@ -121,7 +143,10 @@ impl Charset {
 
     /// True for encodings whose characters are not whole bytes.
     pub fn is_bit_packed(self) -> bool {
-        !self.min_width().is_multiple_of(8)
+        match self {
+            Charset::Table(t) => t.packed,
+            _ => !self.min_width().is_multiple_of(8),
+        }
     }
 
     /// The bit order that the encoding requires, if it requires one.
@@ -129,6 +154,7 @@ impl Charset {
         match self {
             Charset::UsAscii7BitPacked | Charset::UsAscii6BitPacked => Some(BitOrder::LeastSignificantBitFirst),
             Charset::Radix { bit_order, .. } => Some(bit_order),
+            Charset::Table(t) => t.bit_order,
             _ => None,
         }
     }
@@ -212,6 +238,13 @@ impl Charset {
             },
             Charset::Radix { bits, .. } => match r.read_code_unit(pos, bits as u32, bo) {
                 Some(d) => Decoded::Char(DIGITS[d as usize] as char, bits as u32),
+                None => Decoded::Truncated(avail as u32),
+            },
+            Charset::Table(t) => match r.read_code_unit(pos, t.bits as u32, bo) {
+                Some(u) => match t.chars[u as usize] {
+                    char::REPLACEMENT_CHARACTER => Decoded::Malformed(t.bits as u32),
+                    c => Decoded::Char(c, t.bits as u32),
+                },
                 None => Decoded::Truncated(avail as u32),
             },
         }
@@ -301,6 +334,16 @@ impl Charset {
                         true
                     }
                     _ => false,
+                }
+            }
+            Charset::Table(t) => {
+                let c = t.aliases.iter().find(|(from, _)| *from == c).map_or(c, |(_, to)| *to);
+                match t.chars.iter().position(|x| *x == c && c != char::REPLACEMENT_CHARACTER) {
+                    Some(u) => {
+                        emit(u as u32, t.bits as u32);
+                        true
+                    }
+                    None => false,
                 }
             }
         }
@@ -414,5 +457,31 @@ mod tests {
         let s = decode_all(Charset::UsAscii7BitPacked, &data[..], BitOrder::LeastSignificantBitFirst);
         assert!(s.starts_with("ab"));
         assert_eq!(r.bit_len(), 14);
+    }
+
+    #[test]
+    fn table_encodings() {
+        let msb = BitOrder::MostSignificantBitFirst;
+        let baltic = Charset::from_name("iso-8859-13").unwrap();
+        assert_eq!(decode_all(baltic, &[b'a', 0xD0, 0xFE], msb), "aŠž");
+        assert_eq!(baltic.encoded_bits('Š'), Some(8));
+        assert_eq!(baltic.encoded_bits('€'), None);
+        // Code units 0, 1 and 31 of the 5-bit encoding, packed LSB first.
+        let five = Charset::from_name("X-DFDL-5-BIT-PACKED-LSBF").unwrap();
+        let data = [0b0010_0000, 0b0111_1100];
+        let r = BitReader::with_bit_len(&data, 15);
+        let mut s = String::new();
+        let mut pos = 0;
+        while let Decoded::Char(c, n) = five.decode(&r, pos, msb) {
+            s.push(c);
+            pos += n as u64;
+        }
+        assert_eq!(s, "01Z");
+        let mut units = vec![];
+        assert!(five.encode('O', |u, _| units.push(u)) && five.encode('I', |u, _| units.push(u)));
+        assert_eq!(units, [0, 1]);
+        // Code unit 27 of DFI 1661 is not a character.
+        let dfi = Charset::from_name("X-DFDL-5-BIT-DFI-1661-DUI-001").unwrap();
+        assert_eq!(dfi.decode(&BitReader::with_bit_len(&[27], 5), 0, msb), Decoded::Malformed(5));
     }
 }
