@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Lists the TDML test cases that Daffodil's own tests mark @Ignore, so that its build does
-not run them.
+"""Lists the TDML test cases that Daffodil's build does not run: its tests mark them @Ignore,
+or have no test for them.
 
 Usage: scripts/daffodil-ignored-tests.py <daffodil-test/src/test/scala> <resources> <tag>
 
@@ -14,9 +14,9 @@ line:
       @Ignore @Test def case_2 = test
     }
 
-A case counts as ignored if no class runs it. Suites of Daffodil's C code generator
-(TDMLImplementation.DaffodilC) do not count, and neither do cases that the TDML files in
-<resources> do not have. The output has the format of
+A case of a TDML file that a suite names counts if no class runs it. Suites of Daffodil's C
+code generator (TDMLImplementation.DaffodilC) do not count, and neither do cases that the
+TDML files in <resources> do not have. The output has the format of
 conformance/baseline.txt: "<path of the TDML file>: <test case>".
 """
 import pathlib
@@ -38,16 +38,19 @@ for f in sorted(pathlib.Path(scala_dir).rglob("*.scala")):
             tests = re.finditer(r"(@Ignore\s+)?@Test\s+def\s+(\w+)\s*=\s*test\b", part)
             classes.append((s.group(1), [(t.group(2), bool(t.group(1))) for t in tests]))
 
-run, ignored = set(), set()
+run = set()
 for suite, tests in classes:
     if suite in suites:
-        for name, ign in tests:
-            (ignored if ign else run).add(f"{suites[suite]}: {name}")
+        run.update(f"{suites[suite]}: {name}" for name, ign in tests if not ign)
 
-print(f"# Test cases that the tests of Apache Daffodil {tag} mark @Ignore, so that its build does not run them.")
-print("# The conformance tool counts them as skipped when they fail. Written by scripts/fetch-daffodil-tests.sh.")
-for case in sorted(ignored - run):
-    tdml, name = case.split(": ", 1)
+case_re = re.compile(r'<(?:\w+:)?(?:parser|unparser)TestCase\b[^>]*?\bname="([^"]+)"')
+print(f"# Test cases that the build of Apache Daffodil {tag} does not run: its tests mark them @Ignore,")
+print("# or have no test for them. The conformance tool counts them as skipped when they fail.")
+print("# Written by scripts/fetch-daffodil-tests.sh.")
+for tdml in sorted(set(suites.values())):
     path = resources / tdml
-    if path.exists() and f'name="{name}"' in path.read_text(errors="replace"):
-        print(case)
+    if path.exists():
+        text = re.sub(r"(?s)<!--.*?-->", "", path.read_text(errors="replace"))
+        for name in sorted(set(case_re.findall(text))):
+            if f"{tdml}: {name}" not in run:
+                print(f"{tdml}: {name}")

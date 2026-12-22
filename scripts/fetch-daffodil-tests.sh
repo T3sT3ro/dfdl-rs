@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replaces conformance/daffodil/resources with the test resources of a Daffodil release, and
-# writes conformance/daffodil/ignored.txt, the test cases that Daffodil marks @Ignore.
+# writes conformance/daffodil/ignored.txt, the test cases that Daffodil's build does not run.
 # Usage: scripts/fetch-daffodil-tests.sh v4.3.1
 set -euo pipefail
 tag="${1:?usage: $0 <daffodil-tag>}"

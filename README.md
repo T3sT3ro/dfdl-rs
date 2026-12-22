@@ -187,7 +187,7 @@ cargo run --release -p dfdl-conformance -- --write-baseline conformance/baseline
 
 `--wording` lists the test cases that get the expected kind of error with other text.
 
-Daffodil marks some of its test cases `@Ignore`, so that its own build does not run them: Daffodil fails them too, or their expectations are wrong. [conformance/daffodil/ignored.txt](conformance/daffodil/ignored.txt) lists them. When they fail here, they count as skipped, and `-v` lists them apart from the other failures.
+Daffodil's own build does not run some of its test cases: its tests mark them `@Ignore`, or have no test for them. Daffodil fails them too, or their expectations are wrong. [conformance/daffodil/ignored.txt](conformance/daffodil/ignored.txt) lists them. When they fail here, they count as skipped, and `-v` lists them apart from the other failures.
 
 ## Roadmap
 
