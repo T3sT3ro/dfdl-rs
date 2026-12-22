@@ -187,8 +187,9 @@ impl SchemaSet {
                                     _ => continue,
                                 };
                                 let q = named(a)?;
+                                // A document that is loaded twice defines the same names again.
                                 if let Some(prev) = table.get(&q)
-                                    && !Arc::ptr_eq(&self.docs[prev.doc].xml, &self.docs[id].xml)
+                                    && (prev.doc == id || !Arc::ptr_eq(&self.docs[prev.doc].xml, &self.docs[id].xml))
                                 {
                                     return Err(duplicate(kind, &q, &a.loc));
                                 }
@@ -201,8 +202,9 @@ impl SchemaSet {
                 };
             let q = named(child)?;
             if let Some(prev) = table.get(&q) {
-                let same_doc = Arc::ptr_eq(&self.docs[prev.doc].xml, &self.docs[id].xml);
-                if !same_doc {
+                // A document that is loaded twice defines the same names again.
+                let loaded_twice = prev.doc != id && Arc::ptr_eq(&self.docs[prev.doc].xml, &self.docs[id].xml);
+                if !loaded_twice {
                     return Err(duplicate(kind, &q, &child.loc));
                 }
             }
