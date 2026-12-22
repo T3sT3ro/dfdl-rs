@@ -115,7 +115,6 @@ org/apache/daffodil/section00/general/disallowDocTypes.tdml: dfdlSchemaMustNotHa
 org/apache/daffodil/section00/general/disallowDocTypes.tdml: infosetFileMustNotHaveDocType
 org/apache/daffodil/section00/general/general.tdml: fileDNE
 org/apache/daffodil/section00/general/general.tdml: litNil1FullPath
-org/apache/daffodil/section00/general/general.tdml: nameAndRefError_01
 org/apache/daffodil/section00/general/general.tdml: referentialIntegrity
 org/apache/daffodil/section00/general/testElementFormDefault.tdml: delimOptPresentQualified02_additionalByte
 org/apache/daffodil/section00/general/testSchemaWithoutDFDLNamespace.tdml: schemaWithoutDFDLNamespace
@@ -142,7 +141,6 @@ org/apache/daffodil/section02/processing_errors/ProcessingErrorsUnparse.tdml: in
 org/apache/daffodil/section02/processing_errors/ProcessingErrorsUnparse.tdml: upaInvalidSchemaUnparse
 org/apache/daffodil/section02/processing_errors/ProcessingErrorsUnparse.tdml: upaInvalidSchemaUnparse2
 org/apache/daffodil/section02/processing_errors/dfdl-schema-validation-diagnostics.tdml: fiveDFDLSchemaValidationErrors
-org/apache/daffodil/section02/processing_errors/dfdl-schema-validation-diagnostics.tdml: twoDFDLSchemaValidationErrors
 org/apache/daffodil/section02/processing_errors/dfdl-schema-validation-diagnostics.tdml: twoDFDLSchemaValidationErrors2
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: missing_closing_tag
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_component_err
@@ -156,7 +154,6 @@ org/apache/daffodil/section02/validation_errors/Validation.tdml: facetCombos_fai
 org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_testFacets2_01
 org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_testFacets2_02
 org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_testFacets3_01
-org/apache/daffodil/section05/dfdl_xsdl_subset/DFDLSubset.tdml: badSeq
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum06
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum08
 org/apache/daffodil/section05/facets/Facets.tdml: facetPattern03
@@ -239,9 +236,8 @@ org/apache/daffodil/section06/entities/charClassEntities.tdml: doubleNL2
 org/apache/daffodil/section06/entities/entities_01.tdml: entity_fail_06
 org/apache/daffodil/section06/namespaces/multiFile.tdml: importWithOverlappingNSPrefixes2
 org/apache/daffodil/section06/namespaces/namespaces.tdml: combinations_02
-org/apache/daffodil/section06/namespaces/namespaces.tdml: error_messages_01
+org/apache/daffodil/section06/namespaces/namespaces.tdml: errorLocations_01
 org/apache/daffodil/section06/namespaces/namespaces.tdml: indexOutOfBounds_01
-org/apache/daffodil/section06/namespaces/namespaces.tdml: junkAnnotation01
 org/apache/daffodil/section06/namespaces/namespaces.tdml: lion_eater_ambiguity_01b
 org/apache/daffodil/section06/namespaces/namespaces.tdml: long_chain_05
 org/apache/daffodil/section06/namespaces/namespaces.tdml: multi_encoding_04
@@ -259,15 +255,12 @@ org/apache/daffodil/section06/namespaces/namespaces.tdml: nonsense_namespace_03
 org/apache/daffodil/section06/namespaces/namespaces.tdml: nonsense_namespace_04
 org/apache/daffodil/section06/namespaces/namespaces.tdml: schemaNoGlobalElems_01
 org/apache/daffodil/section06/namespaces/namespaces.tdml: schemaNoGlobalElems_02
-org/apache/daffodil/section06/namespaces/namespaces.tdml: toplevel_annotation_invalid_01
-org/apache/daffodil/section06/namespaces/namespaces.tdml: toplevel_annotation_invalid_02
 org/apache/daffodil/section07/assertions/assert.tdml: assertFailShowsValue
 org/apache/daffodil/section07/assertions/assert.tdml: assertFailShowsValue2
 org/apache/daffodil/section07/assertions/assert.tdml: assertOnGroupRef
 org/apache/daffodil/section07/assertions/assert.tdml: test_assertWithMessageExpression_02
 org/apache/daffodil/section07/defineFormat/defineFormat.tdml: circularRef
 org/apache/daffodil/section07/defineFormat/defineFormat.tdml: nameCollision
-org/apache/daffodil/section07/defineFormat/defineFormat.tdml: noNameFormat
 org/apache/daffodil/section07/discriminators/discriminator.tdml: choiceBranchDiscrimFail
 org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimPEvalueLengthEnclosingParent1
 org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nestedChoice3
@@ -413,8 +406,6 @@ org/apache/daffodil/section14/unordered_sequences/UnorderedSequences.tdml: test_
 org/apache/daffodil/section15/choice_groups/ChoiceBranches.tdml: choiceBranch_e6
 org/apache/daffodil/section15/choice_groups/HiddenChoices.tdml: unparseIVCinHiddenContext
 org/apache/daffodil/section15/choice_groups/choice-unparse2.tdml: choice_with_presence_bits_followed_by_array
-org/apache/daffodil/section15/choice_groups/choice.tdml: choice_maxOccurs
-org/apache/daffodil/section15/choice_groups/choice.tdml: choice_minOccurs
 org/apache/daffodil/section15/choice_groups/choice.tdml: choice_with_inputvaluecalc
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_08
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_09

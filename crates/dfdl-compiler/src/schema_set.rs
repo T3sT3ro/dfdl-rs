@@ -73,6 +73,7 @@ impl SchemaSet {
             ))
             .with_loc(Some(root.loc.clone())));
         }
+        crate::xsd_rules::check(root)?;
         let own_tns = root.attr("targetNamespace").map(str::to_string);
         let chameleon = own_tns.is_none();
         let tns = own_tns.or_else(|| chameleon_tns.map(str::to_string)).unwrap_or_default();
@@ -145,7 +146,9 @@ impl SchemaSet {
         let root = &xml.root;
         let named = |e: &XmlElement| -> Result<QName, Diagnostic> {
             let n = e.attr("name").ok_or_else(|| {
-                Diagnostic::sde(format!("Global {} has no name", e.name.local)).with_loc(Some(e.loc.clone()))
+                let prefix = if e.name.ns == ns::DFDL { "dfdl" } else { "xs" };
+                Diagnostic::sde(format!("The attribute 'name' must appear on {prefix}:{}", e.name.local))
+                    .with_loc(Some(e.loc.clone()))
             })?;
             Ok(QName::new(tns.clone(), n.trim()))
         };
