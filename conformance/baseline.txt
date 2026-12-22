@@ -8,9 +8,6 @@ org/apache/daffodil/charsets/DefineCharacterSet.tdml: shadowBuiltinError
 org/apache/daffodil/charsets/DefineCharacterSet.tdml: sixBitUser
 org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: parse_charsets
 org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: unparse_charsets
-org/apache/daffodil/extensions/enum/enumInvalid.tdml: emptyRepValues
-org/apache/daffodil/extensions/enum/enumInvalid.tdml: enumRepTypeNonInt
-org/apache/daffodil/extensions/enum/enumInvalid.tdml: noRepValues
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_01_a
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_01_b
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_04
