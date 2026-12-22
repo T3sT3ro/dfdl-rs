@@ -117,6 +117,8 @@ pub struct TestCase {
     pub document: Option<Vec<Part>>,
     pub infoset: Option<Result<ENode, String>>,
     pub errors: Vec<String>,
+    /// `<tdml:errors match="none">`: none of the error strings may occur.
+    pub errors_match_none: bool,
     pub warnings: Vec<String>,
     pub validation_errors: Vec<String>,
 }
@@ -323,6 +325,7 @@ fn test_case(
         document,
         infoset,
         errors: strings("errors"),
+        errors_match_none: tdml(n, "errors").is_some_and(|e| e.attribute("match") == Some("none")),
         warnings: strings("warnings"),
         validation_errors: strings("validationErrors"),
     }
