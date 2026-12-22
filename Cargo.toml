@@ -29,6 +29,7 @@ num-integer = "0.1"
 bigdecimal = "0.4"
 roxmltree = "0.21"
 regex = "1"
+fancy-regex = "0.22"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

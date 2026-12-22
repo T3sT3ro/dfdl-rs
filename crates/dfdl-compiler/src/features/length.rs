@@ -4,6 +4,7 @@ use crate::lower::{Lowerer, TypeInfo};
 use crate::props::{PropSet, parse_u64};
 use dfdl_core::props::{BinaryCalendarRep, BinaryNumberRep, LengthKind, LengthUnits, Representation};
 use dfdl_core::{Diagnostic, PrimType};
+use dfdl_ir::regex::DfdlRegex;
 use dfdl_ir::{Length, Prop, SimpleType, TermCommon};
 
 pub fn lower(
@@ -30,7 +31,11 @@ pub fn lower(
             Some(s) => implicit_simple(ps, s)?,
         },
         LengthKind::Delimited => Length::Delimited,
-        LengthKind::Pattern => Length::Pattern { regex: ps.req("lengthPattern")?.value.clone() },
+        LengthKind::Pattern => {
+            let p = &ps.req("lengthPattern")?.value;
+            let regex = DfdlRegex::new(p).map_err(|e| ps.sde(format!("Invalid lengthPattern: {e}")))?;
+            Length::Pattern { regex }
+        }
         LengthKind::EndOfParent => Length::EndOfParent,
         LengthKind::Prefixed => {
             let units = ps.length_units()?;

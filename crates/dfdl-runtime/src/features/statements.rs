@@ -6,6 +6,7 @@ use crate::state::{PErr, PResult, PState, VarInstance};
 use dfdl_core::props::FailureType;
 use dfdl_core::{DiagKind, Diagnostic, QName, Value};
 use dfdl_expr::ExprError;
+use dfdl_ir::regex::DfdlRegex;
 use dfdl_ir::statements::{Assertion, Test};
 use dfdl_ir::{Prop, Statements, VariableId};
 
@@ -142,14 +143,10 @@ pub fn pattern_asserts(st: &mut PState<'_>, s: &Statements, tc: Option<&TextCtx>
 }
 
 /// Matches a regular expression at the current position; returns the end of the match.
-pub fn pattern_matches(st: &PState<'_>, tc: &TextCtx, pattern: &str, what_: &str) -> PResult<Option<u64>> {
-    let re = regex::Regex::new(&format!("^(?:{pattern})"))
-        .map_err(|e| st.sde(what_, format!("Invalid regular expression: {e}")))?;
+pub fn pattern_matches(st: &PState<'_>, tc: &TextCtx, pattern: &DfdlRegex, what_: &str) -> PResult<Option<u64>> {
     let (text, ends) = decode_ahead(st, tc, st.pos, 1 << 16);
-    Ok(re.find(&text).map(|m| {
-        let chars = text[..m.end()].chars().count();
-        ends[chars]
-    }))
+    let len = pattern.match_len(&text).map_err(|m| st.pe_for(what_, m))?;
+    Ok(len.map(|n| ends[text[..n].chars().count()]))
 }
 
 /// Decodes up to `max` characters from `pos`. `ends[i]` is the bit position after `i`

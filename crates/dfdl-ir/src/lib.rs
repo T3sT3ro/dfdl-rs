@@ -17,6 +17,7 @@ pub mod markup;
 pub mod nil;
 pub mod number_pattern;
 pub mod occurs;
+pub mod regex;
 pub mod statements;
 pub mod text;
 
