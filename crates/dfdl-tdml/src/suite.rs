@@ -99,6 +99,7 @@ impl ENode {
             nil: self.nil_attr.clone(),
             text: self.text.chars().map(dfdl_xml::from_xml_char).collect(),
             children: self.children.iter().map(ENode::to_input).collect(),
+            xml: None,
         }
     }
 }

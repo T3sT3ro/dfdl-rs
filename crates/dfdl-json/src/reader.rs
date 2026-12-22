@@ -50,7 +50,7 @@ fn elements(name: String, value: Json) -> Result<Vec<InputElement>, String> {
 }
 
 fn element(name: String, value: Json) -> Result<InputElement, String> {
-    let mut e = InputElement { name: QName::new("", name), nil: None, text: String::new(), children: Vec::new() };
+    let mut e = InputElement { name: QName::new("", name), ..Default::default() };
     match value {
         Json::Object(members) => {
             for (n, v) in members {

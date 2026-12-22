@@ -38,3 +38,4 @@ Inside the compiler and the runtime, code is grouped by DFDL feature rather than
 | Validation | `simple.rs` (facets) | `validation.rs` | `lib.rs` (`Facets`) |
 | Layers (Daffodil extension) | `layer.rs` | `layer.rs` | `group.rs` (`LayerUse`) |
 | Defined character sets (Daffodil extension) | `charsets.rs` | `markup.rs` (`text_ctx`) | `lib.rs` (`Schema::charsets`) |
+| Strings as XML (Daffodil's `stringAsXml`) | `simple.rs` (`dfdlx:runtimeProperties`) | `augment.rs`; the XML adapter in `dfdl-xml/string_as_xml.rs` | `lib.rs` (`SimpleType::runtime_properties`) |

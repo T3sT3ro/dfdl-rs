@@ -79,22 +79,33 @@ fn element(
     }
     match &e.content {
         Content::Simple(s) => {
-            if let Some(k) = input.and_then(|i| i.children.first()) {
-                return Err(infoset_err(
-                    &e.common,
+            // An XML infoset holds the value of a string with stringAsXml=true in a child element.
+            let xml = input.and_then(|i| i.xml.as_deref()).filter(|_| s.string_as_xml());
+            if let Some(i) = input.filter(|i| !i.children.is_empty() && xml.is_none()) {
+                let message = if s.string_as_xml() {
+                    let names: Vec<&str> = i.children.iter().map(|c| c.name.local.as_str()).collect();
+                    let s = if names.len() == 1 { "" } else { "s" };
+                    format!(
+                        "Element {} has stringAsXml=true, so its value must be in a single stringAsXml element, \
+                         but it has the element{s} {}",
+                        e.name.expanded(),
+                        names.join(", ")
+                    )
+                } else {
                     format!(
                         "Illegal content for simple element {}: unexpected element {}",
                         e.name.expanded(),
-                        k.name.expanded()
-                    ),
-                ));
+                        i.children[0].name.expanded()
+                    )
+                };
+                return Err(infoset_err(&e.common, message));
             }
             // dfdl:outputValueCalc supersedes the value in the infoset (spec 9.7.1).
             if e.output_value_calc.is_some() {
                 return Ok(node);
             }
             let text = match (input, &e.default) {
-                (Some(i), _) => i.text.as_str(),
+                (Some(i), _) => xml.unwrap_or(&i.text),
                 (None, Some(d)) => d.as_str(),
                 (None, None) => {
                     return Err(infoset_err(

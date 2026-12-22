@@ -256,7 +256,14 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
         }
         let infoset = match args.infoset_type {
             InfosetType::Xml => p.to_xml(&out.infoset),
-            InfosetType::Json => p.to_json(&out.infoset),
+            InfosetType::Json => Ok(p.to_json(&out.infoset)),
+        };
+        let infoset = match infoset {
+            Ok(i) => i,
+            Err(m) => {
+                eprintln!("{m}");
+                return Ok(ExitCode::FAILURE);
+            }
         };
         output.write(format!("{infoset}\n").as_bytes())?;
         if out.diagnostics.iter().any(|d| d.kind == DiagKind::ValidationError) {

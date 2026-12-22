@@ -107,7 +107,7 @@ pub fn error_json(message: &str) -> String {
 /// - `roots`: the names of the global elements
 /// - `schema`: the root element and its terms
 /// - `infoset`: the root element of the infoset, with bit ranges in the data
-/// - `xml`: the infoset as XML
+/// - `xml`: the infoset as XML, or why it cannot be written as XML
 /// - `bitsConsumed`, `bitLength`: how much of the data the root used, and the data's length
 /// - `diagnostics`: validation errors and warnings while parsing
 /// - `parseError`: the error that ended the parse, or null
@@ -134,7 +134,8 @@ pub fn run(req: &Request) -> String {
         ("roots", s.roots.iter().map(|r| s.element(*r).name.local.as_str()).collect()),
         ("schema", element(s, p.root())),
         ("infoset", infoset.into()),
-        ("xml", p.to_xml(&out.infoset).into()),
+        // If the infoset cannot be written as XML, the XML pane shows why.
+        ("xml", p.to_xml(&out.infoset).unwrap_or_else(|m| m).into()),
         ("bitsConsumed", out.bits_consumed.into()),
         ("bitLength", (req.data.len() as u64 * 8).into()),
         ("diagnostics", out.diagnostics.iter().map(diagnostic).collect()),
