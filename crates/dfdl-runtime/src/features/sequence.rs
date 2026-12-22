@@ -59,8 +59,7 @@ impl SepState {
             SeparatorPosition::Infix => "infix",
             SeparatorPosition::Postfix => "postfix",
         };
-        let m = markup::not_found("Separator", &self.lits);
-        st.pe_for(&self.what, format!("Failed to find {position} separator: {m}"))
+        st.pe_for(&self.what, markup::not_found(st, &self.tc, &format!("{position} separator"), &self.lits))
     }
 }
 
@@ -397,7 +396,7 @@ pub fn group_markup(
             return Err(st.sde(what, m));
         }
         if !markup::parse_markup(st, tc, &list)? {
-            return Err(st.pe_for(what, markup::not_found("Initiator", &list)));
+            return Err(st.pe_for(what, markup::not_found(st, tc, "initiator", &list)));
         }
         if initiated {
             Pou::initiator_found(&mut st.pous, owns_pous);
@@ -426,7 +425,7 @@ pub fn group_end(
         && !markup::parse_markup(st, tc, list)?
         && !(c.markup.document_final_terminator_can_be_missing && st.pos >= st.input.bit_len())
     {
-        return Err(st.pe_for(what, markup::not_found("Terminator", list)));
+        return Err(st.pe_for(what, markup::not_found(st, tc, "terminator", list)));
     }
     st.skip(c.trailing_skip_bits)
 }

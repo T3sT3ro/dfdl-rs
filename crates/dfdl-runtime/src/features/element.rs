@@ -189,7 +189,7 @@ fn framed(
             return Err(st.sde(what, m));
         }
         if !markup::parse_markup(st, tc, &list)? {
-            return Err(st.pe_for(what, markup::not_found("Initiator", &list)));
+            return Err(st.pe_for(what, markup::not_found(st, tc, "initiator", &list)));
         }
         if initiated {
             Pou::initiator_found(&mut st.pous, owns_pous);
@@ -222,7 +222,7 @@ fn parse_terminator(st: &mut PState<'_>, e: &Element, list: &[Literal], tc: Opti
     if e.common.markup.document_final_terminator_can_be_missing && st.pos >= st.input.bit_len() {
         return Ok(());
     }
-    Err(st.pe_for(what, markup::not_found("Terminator", list)))
+    Err(st.pe_for(what, markup::not_found(st, tc, "terminator", list)))
 }
 
 fn content(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>, nil: NilMode) -> PResult<()> {
