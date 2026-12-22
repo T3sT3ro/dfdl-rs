@@ -95,8 +95,12 @@ pub fn parse(text: &str, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
         return special(prim, if neg { f64::NEG_INFINITY } else { f64::INFINITY }, text);
     }
     let norm = normalize(body, p, sym, lax, n.ignore_case).ok_or_else(fail)?;
+    // With a virtual decimal point (V), the data has no decimal separator.
+    if p.virtual_decimals > 0 && norm.has_point {
+        return Err(fail());
+    }
     let mut d = BigDecimal::from_str(&norm.text).map_err(|_| fail())?;
-    if p.virtual_decimals > 0 && !norm.has_point {
+    if p.virtual_decimals > 0 {
         d = d / pow10(p.virtual_decimals);
     }
     if p.leading_p > 0 {
