@@ -5,7 +5,7 @@ use crate::lower::Lowerer;
 use crate::props::PropSet;
 use dfdl_core::qname::ns;
 use dfdl_core::{Diagnostic, PrimType, QName, SchemaLoc};
-use dfdl_ir::{Prop, VariableDef};
+use dfdl_ir::{Prop, VarDirection, VariableDef};
 
 /// Lowers all variable definitions. The predefined variables come first.
 pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
@@ -14,6 +14,7 @@ pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
         prim: PrimType::String,
         default: Some(Prop::Const(default.to_string())),
         external: true,
+        direction: VarDirection::Both,
         loc: SchemaLoc::default(),
     };
     let mut out = vec![
@@ -65,6 +66,15 @@ pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
             }
             None => None,
         };
+        let direction = match x.attr_ns(ns::DFDLX, "direction") {
+            None => VarDirection::Both,
+            Some(d) => VarDirection::parse(d.trim()).ok_or_else(|| {
+                ps.sde(format!(
+                    "Unknown value '{d}' of dfdlx:direction of variable {name}. It must be 'both', 'parseOnly' or \
+                     'unparseOnly'"
+                ))
+            })?,
+        };
         if let Some(i) = out.iter().position(|v| v.name == name) {
             out.remove(i);
         }
@@ -73,6 +83,7 @@ pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
             prim,
             default,
             external: x.attr("external").map(str::trim) == Some("true"),
+            direction,
             loc: x.loc.clone(),
         });
     }

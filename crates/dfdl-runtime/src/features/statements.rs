@@ -44,6 +44,14 @@ fn lexical_value(
 pub fn read_variable(st: &PState<'_>, name: &QName) -> Result<Value, ExprError> {
     let id = find_variable(st, name).ok_or_else(|| ExprError::static_err(format!("Undefined variable: {name}")))?;
     let i = id.0 as usize;
+    let dir = st.schema.variables[i].direction;
+    if !dir.applies(st.unparsing) {
+        let doing = if st.unparsing { "unparsing" } else { "parsing" };
+        return Err(ExprError::runtime_sde(format!(
+            "Attempting to read variable {name}, which is marked as {} with dfdlx:direction, during {doing}",
+            dir.name()
+        )));
+    }
     let current = st.vars.borrow().stacks[i].last().and_then(|v| v.value.clone());
     let value = match current {
         Some(v) => v,
@@ -90,7 +98,10 @@ pub fn before_group(
 /// Creates the variable instances of a group and runs its dfdl:setVariable statements.
 pub fn enter_group(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>) -> PResult<()> {
     for nv in &s.new_variables {
+        let applies = st.schema.variables[nv.var.0 as usize].direction.applies(st.unparsing);
         let value = match &nv.default {
+            // The default of a variable for the other direction is not computed.
+            Some(_) if !applies => None,
             Some(p) => Some(lexical_value(st, nv.var, p, current).map_err(|e| {
                 let w = format!("dfdl:newVariableInstance of {}", what(st, nv.var));
                 expr_ctx::expr_err(e, &w, st.pos).with_loc(&nv.loc)
@@ -113,6 +124,10 @@ pub fn after_group(st: &mut PState<'_>, s: &Statements) {
 
 pub fn set_variables(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>) -> PResult<()> {
     for sv in &s.set_variables {
+        // A variable for the other direction is not set.
+        if !st.schema.variables[sv.var.0 as usize].direction.applies(st.unparsing) {
+            continue;
+        }
         let w = what(st, sv.var);
         let v = lexical_value(st, sv.var, &sv.value, current)
             .map_err(|e| expr_ctx::expr_err(e, &format!("dfdl:setVariable of {w}"), st.pos).with_loc(&sv.loc))?;
