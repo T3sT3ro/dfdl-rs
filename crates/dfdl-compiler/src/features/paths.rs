@@ -5,7 +5,7 @@
 //! a path whose value is used must not lead to a complex element.
 
 use dfdl_core::props::OccursCountKind;
-use dfdl_core::{Diagnostic, SchemaLoc};
+use dfdl_core::{Diagnostic, PrimType, SchemaLoc};
 use dfdl_expr::CompiledExpr;
 use dfdl_expr::ast::{Axis, BinaryOp, Expr, Func, NodeTest, Path, Step};
 use dfdl_ir::{Content, ElementId, Schema, Term};
@@ -212,6 +212,9 @@ impl Checker<'_> {
                 if f.func == Func::Count {
                     self.count_argument(&f.args[0])?;
                 }
+                if matches!(f.func, Func::Abs | Func::Ceiling | Func::Floor | Func::Round | Func::RoundHalfToEven) {
+                    self.numeric_argument(&f.lexical, &f.args[0])?;
+                }
                 Ok(())
             }
             Expr::Unary { operand, .. } => self.expr_in(operand, Want::Value),
@@ -244,6 +247,20 @@ impl Checker<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Checks that a path given to a numeric function leads to numeric elements. The type
+    /// of a path is only known here, after the expression was compiled.
+    fn numeric_argument(&self, func: &str, arg: &Expr) -> Result<(), String> {
+        let Expr::Path(p) = arg else { return Ok(()) };
+        let types: Vec<PrimType> =
+            self.path(p)?.iter().filter_map(|id| self.schema.element(*id).simple().map(|s| s.prim)).collect();
+        match types.first() {
+            Some(t) if types.iter().all(|t| !t.is_numeric()) => {
+                Err(format!("The function {func} requires a numeric argument, but the argument '{arg}' has type {t}"))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Records whether the argument of fn:count is a path to an array or an optional
