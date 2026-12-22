@@ -4,11 +4,14 @@ use dfdl_core::{QName, Value};
 use std::collections::BTreeMap;
 
 /// Maps characters that XML 1.0 cannot represent into the Unicode private use area, as
-/// Daffodil does: U+0000-U+001F (except tab, LF, CR) and U+D800-U+DFFF move to U+E000 + c.
+/// Daffodil does: U+0000-U+001F (except tab, LF and CR) move to U+E000 + c, and U+FFFE and
+/// U+FFFF move to U+F0FE and U+F0FF.
 pub fn to_xml_char(c: char) -> char {
     let cp = c as u32;
-    if (cp < 0x20 && !matches!(cp, 0x9 | 0xA | 0xD)) || cp == 0xFFFE || cp == 0xFFFF {
-        char::from_u32(0xE000 + (cp & 0xFFF)).unwrap_or(c)
+    if cp < 0x20 && !matches!(cp, 0x9 | 0xA | 0xD) {
+        char::from_u32(0xE000 + cp).unwrap_or(c)
+    } else if cp == 0xFFFE || cp == 0xFFFF {
+        char::from_u32(cp - 0xF00).unwrap_or(c)
     } else {
         c
     }
@@ -19,6 +22,8 @@ pub fn from_xml_char(c: char) -> char {
     let cp = c as u32;
     if (0xE000..0xE020).contains(&cp) && !matches!(cp - 0xE000, 0x9 | 0xA | 0xD) {
         char::from_u32(cp - 0xE000).unwrap_or(c)
+    } else if cp == 0xF0FE || cp == 0xF0FF {
+        char::from_u32(cp + 0xF00).unwrap_or(c)
     } else {
         c
     }
