@@ -10,6 +10,7 @@ pub mod compare;
 pub mod document;
 pub mod functions;
 pub mod layers;
+pub mod run;
 pub mod suite;
 
 use dfdl::{
