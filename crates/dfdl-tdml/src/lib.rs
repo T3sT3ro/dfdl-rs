@@ -5,11 +5,8 @@
 //! only the kind of error matches, the result is [`Status::Wording`].
 
 pub mod blobs;
-pub mod charsets;
 pub mod compare;
 pub mod document;
-pub mod functions;
-pub mod layers;
 pub mod run;
 pub mod suite;
 
@@ -69,17 +66,33 @@ impl Runner {
     /// `resource_roots` are the directories that absolute and classpath-like schema
     /// locations resolve against.
     pub fn new(resource_roots: Vec<PathBuf>) -> Self {
-        // The tests of Daffodil also use the layers, functions and character sets that they define.
-        let mut layers = dfdl::extension_layers();
-        layers.extend(layers::layers());
         Runner {
             blobs: Arc::new(blobs::TestBlobs::new(resource_roots.clone())),
             resolver: FileResolver::new(resource_roots),
             extensions: dfdl::extension_schemas(),
-            layers,
-            functions: functions::functions(),
-            charsets: charsets::charsets(),
+            layers: dfdl::extension_layers(),
+            functions: Functions::new(),
+            charsets: dfdl::Charsets::default(),
         }
+    }
+
+    /// Adds layers that the schemas of the tests can use, besides those of the extensions.
+    pub fn with_layers(mut self, layers: Layers) -> Self {
+        self.layers.extend(layers);
+        self
+    }
+
+    /// Adds functions that expressions in the schemas of the tests can call.
+    pub fn with_functions(mut self, functions: &Functions) -> Self {
+        self.functions.extend(functions);
+        self
+    }
+
+    /// Sets the character sets that the schemas of the tests can use, besides the predefined
+    /// ones.
+    pub fn with_charsets(mut self, charsets: dfdl::Charsets) -> Self {
+        self.charsets = charsets;
+        self
     }
 
     /// Runs the test cases of a suite whose names `filter` accepts.

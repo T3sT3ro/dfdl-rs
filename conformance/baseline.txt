@@ -1,5 +1,5 @@
-# TDML test cases that fail. `dfdl test --baseline` fails only on cases that are not listed here.
-# Update this file with `dfdl test --write-baseline <FILE>`.
+# TDML test cases that fail. A run with --baseline fails only on cases that are not listed here.
+# Update this file with `cargo run --release -p dfdl-conformance -- --write-baseline conformance/baseline.txt`.
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_01_a
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_01_b
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_04

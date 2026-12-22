@@ -1,0 +1,27 @@
+[package]
+name = "dfdl-conformance"
+description = "Runs the TDML suites of Apache Daffodil against dfdl-rs and compares the failures with a baseline"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+clap.workspace = true
+dfdl.workspace = true
+dfdl-core.workspace = true
+dfdl-io.workspace = true
+dfdl-tdml.workspace = true
+
+[features]
+default = ["zlib"]
+# The gzip layer compresses with the C library zlib, as Daffodil does on Java, so that the
+# tests get the same bytes.
+zlib = ["dfdl/zlib"]
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "conformance"
+path = "src/main.rs"
