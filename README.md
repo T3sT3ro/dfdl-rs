@@ -114,12 +114,17 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 
 ### Run TDML test suites
 
+`dfdl test` runs a TDML file, or every `*.tdml` and `*.tdml.xml` file in a directory, and lists the failing test cases with the reason. Names after the file pick test cases, `-n TEXT` picks the test cases whose name contains the text, and `-v` lists the passing test cases too.
+
 ```sh
+# Two test cases of one suite
+./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources/org/apache/daffodil/usertests/test-csv.tdml csv_02 csv_03
+
 # All vendored Apache Daffodil suites, with a Markdown summary
 ./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources --report report.md
 
-# The test cases in one directory whose name contains "csv", with the reason for each failure
-./target/release/dfdl test -I conformance/daffodil/resources -v -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
+# The test cases in one directory whose name contains "csv"
+./target/release/dfdl test -I conformance/daffodil/resources -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
 
 # Fail only on test cases that conformance/baseline.txt does not list, as CI does
 ./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources --baseline conformance/baseline.txt
