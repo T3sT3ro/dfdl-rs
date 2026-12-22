@@ -337,7 +337,8 @@ fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber) -> Result<Value, Stri
     let mut neg = false;
     for (i, c) in chars.iter().enumerate() {
         if i == idx {
-            let (d, ng) = unpunch(*c, n.zoned_sign_style)
+            let unpunched = if n.zoned_ebcdic { unpunch_ebcdic(*c) } else { unpunch(*c, n.zoned_sign_style) };
+            let (d, ng) = unpunched
                 .ok_or_else(|| format!("Invalid zoned digit '{c}': it is not a digit with an overpunched sign"))?;
             neg = ng;
             digits.push(d);
@@ -380,6 +381,8 @@ fn format_zoned(d: &BigDecimal, n: &TextNumber) -> Result<String, String> {
         None
     };
     match sign_at {
+        // In EBCDIC, the zone nibbles C and D give the characters of 'asciiTranslatedEBCDIC'.
+        Some(i) if n.zoned_ebcdic => chars[i] = punch(chars[i], neg, ZonedSignStyle::AsciiTranslatedEbcdic),
         Some(i) => chars[i] = punch(chars[i], neg, n.zoned_sign_style),
         None if neg => return Err(format!("The negative value {d} needs a '+' in the textNumberPattern")),
         None => {}
@@ -401,6 +404,19 @@ fn punch(digit: char, neg: bool, style: ZonedSignStyle) -> char {
         (ZonedSignStyle::AsciiCarealia, true) => at(0x20),
         (ZonedSignStyle::AsciiTandem, true) => at(0x80),
     }
+}
+
+/// The digit and sign of a character in EBCDIC: the zone nibbles B and D are negative, and
+/// A, C, E and F are positive.
+fn unpunch_ebcdic(c: char) -> Option<(char, bool)> {
+    let mut byte = None;
+    dfdl_io::Charset::Ibm037.encode(c, |unit, _| byte = Some(unit));
+    let b = byte?;
+    let (zone, digit) = (b >> 4, b & 0xF);
+    if digit > 9 || zone < 0xA {
+        return None;
+    }
+    Some(((b'0' + digit as u8) as char, matches!(zone, 0xB | 0xD)))
 }
 
 fn unpunch(c: char, style: ZonedSignStyle) -> Option<(char, bool)> {
@@ -651,6 +667,7 @@ mod tests {
             ignore_case: false,
             rounding: None,
             zoned_sign_style: ZonedSignStyle::AsciiStandard,
+            zoned_ebcdic: false,
         }
     }
 
@@ -679,5 +696,14 @@ mod tests {
         assert_eq!(int("#,##0", Strict, "1,234,567").as_deref(), Some("1234567"));
         assert_eq!(int("#,##0", Strict, "4,3,0"), None);
         assert_eq!(int("#,##0", Lax, "4,3,0").as_deref(), Some("430"));
+    }
+
+    #[test]
+    fn zoned_signs_in_ebcdic() {
+        // The characters of the bytes D9, C0, B5 and 81 in EBCDIC code page 037.
+        assert_eq!(unpunch_ebcdic('R'), Some(('9', true)));
+        assert_eq!(unpunch_ebcdic('{'), Some(('0', false)));
+        assert_eq!(unpunch_ebcdic('§'), Some(('5', true)));
+        assert_eq!(unpunch_ebcdic('a'), None);
     }
 }
