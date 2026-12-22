@@ -31,6 +31,21 @@ pub fn check_packed(ps: &PropSet, s: &SimpleType, alignment_bits: u64, length: &
     Ok(())
 }
 
+/// A binary xs:float or xs:double is exactly 4 or 8 bytes long (spec 12.3.7.2.2), so a
+/// length from an expression is a Schema Definition Error, as in Daffodil.
+pub fn check_float_length(ps: &PropSet, s: &SimpleType, length: &Length) -> Result<(), Diagnostic> {
+    let float = matches!(s.prim, PrimType::Float | PrimType::Double);
+    if float && s.binary.is_some() && matches!(length, Length::Explicit { length: Prop::Expr(_), .. }) {
+        let bytes = if s.prim == PrimType::Float { 4 } else { 8 };
+        return Err(ps.sde(format!(
+            "Floating point binary numbers may not have runtime-specified lengths: a binary xs:{} is always \
+             {bytes} bytes long, so dfdl:length must not be an expression",
+            s.prim.xsd_name()
+        )));
+    }
+    Ok(())
+}
+
 /// binarySeconds and binaryMilliseconds have a length of exactly 4 and 8 bytes (spec 13.13).
 pub fn check_calendar_length(ps: &PropSet, s: &SimpleType, length: &Length) -> Result<(), Diagnostic> {
     let need = match s.binary.as_ref().and_then(|b| b.calendar_rep) {
