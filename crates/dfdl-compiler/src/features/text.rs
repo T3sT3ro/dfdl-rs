@@ -70,6 +70,13 @@ fn pad_char(ps: &PropSet, name: &str, v: &str) -> Result<char, Diagnostic> {
 
 /// A zoned number uses a subset of the pattern language (spec 13.6.1.2).
 fn check_zoned_pattern(ps: &PropSet, pattern: &str, prim: PrimType, check: CheckPolicy) -> Result<(), Diagnostic> {
+    // Spec 13.6: zoned is not supported for float and double numbers.
+    if matches!(prim, PrimType::Float | PrimType::Double) {
+        return Err(ps.sde(format!(
+            "dfdl:textNumberRep 'zoned' cannot be used with xs:{}. Use 'standard' instead",
+            prim.xsd_name()
+        )));
+    }
     if pattern.contains(';') {
         return Err(ps.sde(format!(
             "dfdl:textNumberPattern '{pattern}' has a negative pattern, which is not allowed with \
@@ -78,7 +85,7 @@ fn check_zoned_pattern(ps: &PropSet, pattern: &str, prim: PrimType, check: Check
     }
     if let Some(c) = pattern.chars().find(|c| !matches!(c, '+' | 'V' | 'P' | '#' | '0'..='9')) {
         return Err(ps.sde(format!(
-            "dfdl:textNumberPattern '{pattern}' has '{c}', which is not allowed with dfdl:textNumberRep 'zoned'"
+            "The '{c}' symbol may not be used in dfdl:textNumberPattern '{pattern}' with dfdl:textNumberRep 'zoned'"
         )));
     }
     let (starts, ends) = (pattern.starts_with('+'), pattern.len() > 1 && pattern.ends_with('+'));

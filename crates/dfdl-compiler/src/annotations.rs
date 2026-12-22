@@ -64,8 +64,11 @@ fn insert(map: &mut PropMap, name: String, v: PropVal) -> Result<(), Diagnostic>
         .with_loc(Some(v.loc)));
     }
     if map.contains_key(&name) {
-        return Err(Diagnostic::sde(format!("Property {name} is specified more than once on the same component"))
-            .with_loc(Some(v.loc)));
+        return Err(Diagnostic::sde(format!(
+            "Property {name} is specified more than once on the same component. Use only one of the short form, \
+             the long form and the element form"
+        ))
+        .with_loc(Some(v.loc)));
     }
     map.insert(name, v);
     Ok(())

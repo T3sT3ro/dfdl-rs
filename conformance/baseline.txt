@@ -212,7 +212,6 @@ org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: timeFormatting2c
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: timeZoneFormats5
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: timeZoneFormats6
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: whiteSpaceDuringLengthExceededShort
-org/apache/daffodil/section05/simple_types/WhiteSpace.tdml: redefinedFormat
 org/apache/daffodil/section05/simple_types/WhiteSpace.tdml: whiteSpaceDuringLax
 org/apache/daffodil/section06/entities/Entities.tdml: dataDumpEncoding
 org/apache/daffodil/section06/entities/Entities.tdml: emptyStringEntityTermInExpressionDelimited_01
@@ -233,7 +232,6 @@ org/apache/daffodil/section06/namespaces/namespaces.tdml: multifile_facets_04
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceLimitParse
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceLimitUnparse
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceSpecialChars2
-org/apache/daffodil/section06/namespaces/namespaces.tdml: no_namespace_02
 org/apache/daffodil/section06/namespaces/namespaces.tdml: no_namespace_temp
 org/apache/daffodil/section06/namespaces/namespaces.tdml: nonsense_namespace_03
 org/apache/daffodil/section06/namespaces/namespaces.tdml: nonsense_namespace_04
@@ -271,9 +269,7 @@ org/apache/daffodil/section07/variables/variables.tdml: varInstance_08
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_10
 org/apache/daffodil/section07/variables/variables.tdml: var_end_path
 org/apache/daffodil/section07/variables/variables.tdml: var_in_path
-org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: property_scoping_11
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: refElementFormFail
-org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: unparse_property_scoping_11
 org/apache/daffodil/section10/representation_properties/encodings.tdml: unalignedCharsetWithMandatory8BitAlignment
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: alignmentPacked7BitASCII_02
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: encodingErrorReplace_unparse
@@ -354,10 +350,7 @@ org/apache/daffodil/section13/text_number_props/TextStandardBase.tdml: non_base_
 org/apache/daffodil/section13/zoned/pv.tdml: bad_byte_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: vpattern_09
 org/apache/daffodil/section13/zoned/pv.tdml: vpattern_ZZZ
-org/apache/daffodil/section13/zoned/pv.tdml: zoned_double_vpattern_01
-org/apache/daffodil/section13/zoned/pv.tdml: zoned_float_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01
-org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail01
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSignBadDigit
 org/apache/daffodil/section14/occursCountKind/ockImplicit.tdml: ockImplicit12
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: emptySequenceSDE
