@@ -227,10 +227,14 @@ impl<'a> PState<'a> {
             return Ok(());
         }
         let fill = fill.ok_or_else(|| self.sde(what, "Property fillByte is not defined."))?;
+        // Like Daffodil, fills up to the next byte boundary first, and writes the low bits of
+        // the fill byte where less than a byte is filled.
         let mut left = bits;
         while left > 0 {
-            let n = left.min(8) as u32;
-            self.out.write_unsigned((fill >> (8 - n)) as u64, n, ByteOrder::BigEndian, self.bit_order);
+            let to_boundary = 8 - self.out.bit_len() % 8;
+            let n = left.min(to_boundary) as u32;
+            let v = u64::from(fill) & ((1u64 << n) - 1);
+            self.out.write_unsigned(v, n, ByteOrder::BigEndian, self.bit_order);
             left -= n as u64;
         }
         self.pos = self.out.bit_len();
