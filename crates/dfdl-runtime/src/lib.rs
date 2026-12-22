@@ -182,7 +182,10 @@ fn bind_variables(st: &mut PState<'_>, vars: &[ExternalVariable]) -> state::PRes
                 format!("Variable {}: {m}", def.name),
             ))
         })?;
-        st.vars.get_mut().stacks[i][0].value = Some(v);
+        let vars = st.vars.get_mut();
+        vars.stacks[i][0].value = Some(v.clone());
+        vars.external.resize(vars.stacks.len(), None);
+        vars.external[i] = Some(v);
     }
     Ok(())
 }

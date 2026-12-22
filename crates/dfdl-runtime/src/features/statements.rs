@@ -95,7 +95,9 @@ pub fn enter_group(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>
                 let w = format!("dfdl:newVariableInstance of {}", what(st, nv.var));
                 expr_ctx::expr_err(e, &w, st.pos).with_loc(&nv.loc)
             })?),
-            None => None,
+            // Without a default, the instance inherits the value that was provided
+            // externally, if any (spec 7.7.2).
+            None => st.vars.borrow().external.get(nv.var.0 as usize).cloned().flatten(),
         };
         st.vars.borrow_mut().stacks[nv.var.0 as usize].push(VarInstance { value, set: false, read: false });
     }
