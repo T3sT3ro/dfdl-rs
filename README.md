@@ -72,7 +72,15 @@ Schema context: element y Location line 25 column 15 in .../examples/points/poin
 Data location: byte 13 (bit 104)
 ```
 
-Other options: `-r NAME` picks the root element, `--validate` checks facets and occurrence counts, and `dfdl parse --help` lists all of them.
+Other options:
+
+- `-r NAME` picks the root element.
+- `-o FILE` writes the infoset to a file. `-` stands for stdin or stdout.
+- `-D NAME=VALUE` sets an external variable, and `-T NAME=VALUE` sets a Daffodil tunable such as `maxOccursBounds`.
+- `--validate` checks facets and occurrence counts.
+- `-I DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in.
+
+`dfdl parse --help` lists all options. The exit status is 0 on success, 1 if the schema or the data has errors, and 2 for wrong arguments and files that cannot be read.
 
 ### Unparse an infoset
 

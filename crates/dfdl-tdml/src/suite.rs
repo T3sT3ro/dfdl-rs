@@ -191,48 +191,12 @@ impl Suite {
     }
 }
 
-/// Sets a tunable to the text of `n`, if the text is a valid value.
-fn set<T: std::str::FromStr>(tunable: &mut T, n: Node<'_, '_>) {
-    if let Ok(v) = text_of(n).trim().parse() {
-        *tunable = v;
-    }
-}
-
 /// Reads tunables and external variable bindings below `n`.
 pub fn read_config(n: Node<'_, '_>) -> Config {
     let mut c = Config::default();
     for d in n.descendants().filter(|d| d.is_element()) {
         match d.tag_name().name() {
-            "unqualifiedPathStepPolicy" => {
-                c.unqualified_path_step_policy = match text_of(d).trim() {
-                    "noNamespace" => Some(UnqualifiedPathStepPolicy::NoNamespace),
-                    "defaultNamespace" => Some(UnqualifiedPathStepPolicy::DefaultNamespace),
-                    "preferDefaultNamespace" => Some(UnqualifiedPathStepPolicy::PreferDefaultNamespace),
-                    _ => None,
-                }
-            }
-            "allowSignedIntegerLength1Bit" => {
-                c.tunables.allow_signed_integer_length_1_bit = text_of(d).trim() != "false";
-            }
-            "maxBinaryNumberLengthInBits" => {
-                c.tunables.max_binary_number_length_in_bits = text_of(d).trim().parse().ok();
-            }
-            "maxOccursBounds" => set(&mut c.tunables.max_occurs_bounds, d),
-            "maxHexBinaryLengthInBytes" => set(&mut c.tunables.max_hex_binary_length_in_bytes, d),
-            "minBinaryDecimalVirtualPoint" => set(&mut c.tunables.min_binary_decimal_virtual_point, d),
-            "maxBinaryDecimalVirtualPoint" => set(&mut c.tunables.max_binary_decimal_virtual_point, d),
-            "requireTextBidiProperty" => set(&mut c.tunables.require_text_bidi_property, d),
-            "requireFloatingProperty" => set(&mut c.tunables.require_floating_property, d),
-            "requireEncodingErrorPolicyProperty" => set(&mut c.tunables.require_encoding_error_policy_property, d),
-            "invalidRestrictionPolicy" => {
-                use dfdl::InvalidRestrictionPolicy as P;
-                match text_of(d).trim() {
-                    "error" => c.tunables.invalid_restriction_policy = P::Error,
-                    "ignore" => c.tunables.invalid_restriction_policy = P::Ignore,
-                    "validate" => c.tunables.invalid_restriction_policy = P::Validate,
-                    _ => {}
-                }
-            }
+            "unqualifiedPathStepPolicy" => c.unqualified_path_step_policy = text_of(d).parse().ok(),
             "bind" if d.tag_name().namespace() == Some(DAF_NS) => {
                 let name = d.attribute("name").unwrap_or("").trim();
                 let (ns, local) = if let Some(rest) = name.strip_prefix('{') {
@@ -245,7 +209,8 @@ pub fn read_config(n: Node<'_, '_>) -> Config {
                 };
                 c.variables.push((ns, local, text_of(d)));
             }
-            _ => {}
+            // Other elements are tunables or containers; unknown names and invalid values are ignored.
+            name => _ = c.tunables.set(name, &text_of(d)),
         }
     }
     c

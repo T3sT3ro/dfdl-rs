@@ -3,7 +3,7 @@
 mod baseline;
 
 use clap::{Args, Parser, Subcommand};
-use dfdl::{FileBlobs, Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
+use dfdl::{ExternalVariable, FileBlobs, Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
 use dfdl_tdml::suite::Suite;
 use dfdl_tdml::{Runner, Status, TestResult};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 #[derive(Parser)]
-#[command(name = "dfdl", about = "Parse and unparse data with a DFDL schema, or run TDML test suites.")]
+#[command(name = "dfdl", version, about = "Parse and unparse data with a DFDL schema, or run TDML test suites.")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -39,6 +39,14 @@ struct SchemaArgs {
     /// A directory that schema locations resolve against
     #[arg(short = 'I', long = "resources", value_name = "DIR")]
     resources: Vec<PathBuf>,
+
+    /// The value of an external variable; NAME can be {NAMESPACE}NAME
+    #[arg(short = 'D', long = "variable", value_name = "NAME=VALUE", value_parser = name_value)]
+    variables: Vec<(String, String)>,
+
+    /// The value of a Daffodil tunable, such as maxOccursBounds=1000
+    #[arg(short = 'T', long = "tunable", value_name = "NAME=VALUE", value_parser = name_value)]
+    tunables: Vec<(String, String)>,
 }
 
 #[derive(Args)]
@@ -46,9 +54,13 @@ struct ParseArgs {
     #[command(flatten)]
     schema: SchemaArgs,
 
-    /// The root element (default: the first global element)
+    /// The root element; NAME can be {NAMESPACE}NAME (default: the first global element)
     #[arg(short = 'r', long = "root", value_name = "NAME")]
     root: Option<String>,
+
+    /// Write the infoset to this file (default: stdout)
+    #[arg(short = 'o', long = "output", value_name = "FILE")]
+    output: Option<PathBuf>,
 
     /// Check facets and occurrence bounds after parsing
     #[arg(long)]
@@ -59,7 +71,7 @@ struct ParseArgs {
     #[arg(long = "blob-dir", value_name = "DIR")]
     blob_dir: Option<PathBuf>,
 
-    /// Data file to parse (reads from stdin if omitted)
+    /// Data file to parse (default: stdin)
     data_file: Option<PathBuf>,
 }
 
@@ -68,7 +80,7 @@ struct UnparseArgs {
     #[command(flatten)]
     schema: SchemaArgs,
 
-    /// The root element (default: the root element of the infoset)
+    /// The root element; NAME can be {NAMESPACE}NAME (default: the root element of the infoset)
     #[arg(short = 'r', long = "root", value_name = "NAME")]
     root: Option<String>,
 
@@ -76,7 +88,7 @@ struct UnparseArgs {
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output: Option<PathBuf>,
 
-    /// XML infoset to unparse (reads from stdin if omitted)
+    /// XML infoset to unparse (default: stdin)
     infoset_file: Option<PathBuf>,
 }
 
@@ -133,10 +145,35 @@ fn main() -> ExitCode {
     }
 }
 
+/// Reads `NAME=VALUE`.
+fn name_value(s: &str) -> Result<(String, String), String> {
+    let (name, value) = s.split_once('=').ok_or("expected NAME=VALUE")?;
+    Ok((name.to_string(), value.to_string()))
+}
+
+/// Reads `{NAMESPACE}NAME` or `NAME`. Without a namespace, the name matches any namespace.
+fn qualified(name: &str) -> (Option<String>, String) {
+    match name.strip_prefix('{').and_then(|r| r.split_once('}')) {
+        Some((ns, local)) => (Some(ns.to_string()), local.to_string()),
+        None => (None, name.to_string()),
+    }
+}
+
+fn variables(args: &SchemaArgs) -> Vec<ExternalVariable> {
+    let var = |(name, value): &(String, String)| {
+        let (ns, local) = qualified(name);
+        ExternalVariable { ns, local, value: value.clone() }
+    };
+    args.variables.iter().map(var).collect()
+}
+
 /// Compiles the schema. Prints the diagnostics and returns `None` if it has errors.
-fn compile(args: SchemaArgs, root: Option<(Option<String>, String)>) -> Result<Option<Processor>, String> {
-    let mut opts = Options { resource_roots: args.resources, ..Default::default() };
+fn compile(args: &SchemaArgs, root: Option<(Option<String>, String)>) -> Result<Option<Processor>, String> {
+    let mut opts = Options { resource_roots: args.resources.clone(), ..Default::default() };
     opts.compile.root = root;
+    for (name, value) in &args.tunables {
+        opts.compile.set_tunable(name, value)?;
+    }
     std::fs::metadata(&args.schema).map_err(|e| format!("{}: {e}", args.schema.display()))?;
     match Processor::compile_file(&args.schema, &opts) {
         Ok(p) => {
@@ -154,9 +191,9 @@ fn compile(args: SchemaArgs, root: Option<(Option<String>, String)>) -> Result<O
     }
 }
 
-/// Reads a file, or stdin without one.
+/// Reads a file, or stdin without one or for `-`.
 fn read_input(file: Option<&Path>) -> Result<Vec<u8>, String> {
-    match file {
+    match file.filter(|f| *f != Path::new("-")) {
         Some(f) => std::fs::read(f).map_err(|e| format!("{}: {e}", f.display())),
         None => {
             let mut v = Vec::new();
@@ -166,13 +203,24 @@ fn read_input(file: Option<&Path>) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Writes to a file, or to stdout without one or for `-`.
+fn write_output(file: Option<&Path>, data: &[u8]) -> Result<(), String> {
+    match file.filter(|f| *f != Path::new("-")) {
+        Some(f) => std::fs::write(f, data).map_err(|e| format!("{}: {e}", f.display())),
+        None => {
+            let mut o = std::io::stdout().lock();
+            o.write_all(data).and_then(|()| o.flush()).map_err(|e| format!("stdout: {e}"))
+        }
+    }
+}
+
 fn parse(args: ParseArgs) -> Result<ExitCode, String> {
-    let Some(p) = compile(args.schema, args.root.map(|r| (None, r)))? else { return Ok(ExitCode::FAILURE) };
+    let Some(p) = compile(&args.schema, args.root.as_deref().map(qualified))? else { return Ok(ExitCode::FAILURE) };
     let data = read_input(args.data_file.as_deref())?;
     let validation = if args.validate { ValidationMode::Limited } else { ValidationMode::Off };
     let dir = args.blob_dir.unwrap_or_else(|| std::env::temp_dir().join("dfdl-blobs"));
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(dir))));
-    let out = p.parse(&data, &ParseOptions { validation, blobs, ..Default::default() });
+    let out = p.parse(&data, &ParseOptions { validation, variables: variables(&args.schema), blobs });
     for d in &out.diagnostics {
         eprintln!("{d}");
     }
@@ -180,7 +228,7 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
         eprintln!("{e}");
         return Ok(ExitCode::FAILURE);
     }
-    println!("{}", p.to_xml(&out.infoset));
+    write_output(args.output.as_deref(), format!("{}\n", p.to_xml(&out.infoset)).as_bytes())?;
     let left = data.len() as u64 * 8 - out.bits_consumed;
     if left > 0 {
         eprintln!("{}", left_over(&data, out.bits_consumed));
@@ -194,14 +242,14 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
     let bytes = read_input(args.infoset_file.as_deref())?;
     let text = String::from_utf8(bytes).map_err(|e| format!("{source}: the infoset is not UTF-8: {e}"))?;
     let input = dfdl::from_xml(&text).map_err(|e| format!("{source}: {e}"))?;
-    let root = match args.root {
-        Some(r) => (None, r),
+    let root = match &args.root {
+        Some(r) => qualified(r),
         None => (Some(input.name.ns.clone()), input.name.local.clone()),
     };
-    let Some(p) = compile(args.schema, Some(root))? else { return Ok(ExitCode::FAILURE) };
+    let Some(p) = compile(&args.schema, Some(root))? else { return Ok(ExitCode::FAILURE) };
     // Relative blob URIs are relative to the current directory.
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(std::env::temp_dir()))));
-    let out = p.unparse(&input, &UnparseOptions { blobs, ..Default::default() });
+    let out = p.unparse(&input, &UnparseOptions { variables: variables(&args.schema), blobs });
     for d in &out.diagnostics {
         eprintln!("{d}");
     }
@@ -209,13 +257,7 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
         eprintln!("{e}");
         return Ok(ExitCode::FAILURE);
     }
-    match &args.output {
-        Some(f) => std::fs::write(f, &out.data).map_err(|e| format!("{}: {e}", f.display()))?,
-        None => {
-            let mut o = std::io::stdout().lock();
-            o.write_all(&out.data).and_then(|()| o.flush()).map_err(|e| format!("stdout: {e}"))?;
-        }
-    }
+    write_output(args.output.as_deref(), &out.data)?;
     if !out.bit_len.is_multiple_of(8) {
         eprintln!(
             "The data is {} bits long, so the last {} bits of the last byte are not used",

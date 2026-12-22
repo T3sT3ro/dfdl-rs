@@ -123,6 +123,36 @@ impl Default for Tunables {
     }
 }
 
+impl Tunables {
+    /// Sets the tunable that Daffodil calls `name`, such as `maxOccursBounds`, to `value`.
+    pub fn set(&mut self, name: &str, value: &str) -> Result<(), String> {
+        fn parse<T: std::str::FromStr>(name: &str, value: &str) -> Result<T, String> {
+            value.trim().parse().map_err(|_| format!("'{value}' is not a valid value for the tunable {name}"))
+        }
+        match name {
+            "allowSignedIntegerLength1Bit" => self.allow_signed_integer_length_1_bit = parse(name, value)?,
+            "maxBinaryNumberLengthInBits" => self.max_binary_number_length_in_bits = Some(parse(name, value)?),
+            "maxOccursBounds" => self.max_occurs_bounds = parse(name, value)?,
+            "maxHexBinaryLengthInBytes" => self.max_hex_binary_length_in_bytes = parse(name, value)?,
+            "minBinaryDecimalVirtualPoint" => self.min_binary_decimal_virtual_point = parse(name, value)?,
+            "maxBinaryDecimalVirtualPoint" => self.max_binary_decimal_virtual_point = parse(name, value)?,
+            "requireTextBidiProperty" => self.require_text_bidi_property = parse(name, value)?,
+            "requireFloatingProperty" => self.require_floating_property = parse(name, value)?,
+            "requireEncodingErrorPolicyProperty" => self.require_encoding_error_policy_property = parse(name, value)?,
+            "invalidRestrictionPolicy" => {
+                self.invalid_restriction_policy = match value.trim() {
+                    "error" => InvalidRestrictionPolicy::Error,
+                    "ignore" => InvalidRestrictionPolicy::Ignore,
+                    "validate" => InvalidRestrictionPolicy::Validate,
+                    _ => return Err(format!("'{value}' is not a valid value for the tunable {name}")),
+                }
+            }
+            _ => return Err(format!("Unknown tunable '{name}'")),
+        }
+        Ok(())
+    }
+}
+
 /// Daffodil's tunable `invalidRestrictionPolicy`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InvalidRestrictionPolicy {
@@ -333,4 +363,22 @@ pub struct Facets {
     /// For a type derived from an xs:union: the facets of each member type. A value must
     /// satisfy those of at least one member.
     pub union_members: Vec<Facets>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tunables_by_name() {
+        let mut t = Tunables::default();
+        t.set("maxOccursBounds", "10").unwrap();
+        t.set("requireFloatingProperty", "true").unwrap();
+        t.set("invalidRestrictionPolicy", "ignore").unwrap();
+        assert_eq!(t.max_occurs_bounds, 10);
+        assert!(t.require_floating_property);
+        assert_eq!(t.invalid_restriction_policy, InvalidRestrictionPolicy::Ignore);
+        assert!(t.set("maxOccursBounds", "many").is_err());
+        assert!(t.set("noSuchTunable", "1").is_err());
+    }
 }

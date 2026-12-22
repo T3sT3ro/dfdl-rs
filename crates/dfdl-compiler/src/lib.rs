@@ -41,6 +41,18 @@ pub struct CompileOptions {
     pub charsets: dfdl_io::Charsets,
 }
 
+impl CompileOptions {
+    /// Sets the Daffodil tunable `name` to `value`: `unqualifiedPathStepPolicy` or one of
+    /// the [`Tunables`](dfdl_ir::Tunables).
+    pub fn set_tunable(&mut self, name: &str, value: &str) -> Result<(), String> {
+        match name {
+            "unqualifiedPathStepPolicy" => self.unqualified_path_step_policy = value.parse()?,
+            _ => self.tunables.set(name, value)?,
+        }
+        Ok(())
+    }
+}
+
 /// A successful compilation.
 #[derive(Debug)]
 pub struct Compiled {
