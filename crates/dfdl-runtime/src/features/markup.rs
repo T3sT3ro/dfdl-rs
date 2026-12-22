@@ -15,6 +15,8 @@ pub struct TextCtx {
     pub charset: Charset,
     pub bit_order: BitOrder,
     pub ignore_case: bool,
+    /// dfdl:fillByte, which fills the alignment of text (unparsing).
+    pub fill: Option<u8>,
 }
 
 /// The text context of a term. Fails with an SDE if the term has no encoding.
@@ -25,7 +27,7 @@ pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PR
         })?,
         None => return Err(st.sde(&c.description, "Property encoding is not defined.")),
     };
-    Ok(TextCtx { charset, bit_order: c.bit_order, ignore_case: c.markup.ignore_case })
+    Ok(TextCtx { charset, bit_order: c.bit_order, ignore_case: c.markup.ignore_case, fill: c.fill_byte })
 }
 
 /// Decodes the character at `pos`, if it lies before the current limit. Malformed data
@@ -182,7 +184,7 @@ pub fn push_frame(st: &mut PState<'_>, kind: DelimKind, delims: Vec<Literal>, tc
 /// True if any in-scope terminating delimiter matches at `pos`.
 pub fn delimiter_at(st: &PState<'_>, tc: &TextCtx, pos: u64) -> bool {
     st.delims.iter().rev().any(|f| {
-        let ftc = TextCtx { charset: f.charset, bit_order: tc.bit_order, ignore_case: f.ignore_case };
+        let ftc = TextCtx { charset: f.charset, ignore_case: f.ignore_case, ..*tc };
         f.delims.iter().any(|l| !l.can_match_empty() && match_literal(st, &ftc, l, pos).is_some())
     })
 }
@@ -339,6 +341,8 @@ pub fn write_text(st: &mut PState<'_>, tc: &TextCtx, s: &str, what: &str) -> PRe
 /// Writes the first delimiter of a list (unparsing, spec 12.2).
 pub fn write_delim(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal], new_line: &str, what: &str) -> PResult<()> {
     let Some(lit) = list.first() else { return Ok(()) };
+    // Delimiters are text, aligned like the characters of their encoding.
+    st.write_align(tc.charset.alignment_bits() as u64, tc.fill, what)?;
     for part in &lit.parts {
         match part {
             LiteralPart::Byte(b) => {
