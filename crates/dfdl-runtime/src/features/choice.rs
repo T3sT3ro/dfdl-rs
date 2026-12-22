@@ -3,7 +3,7 @@
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::markup::TextCtx;
 use crate::features::sequence::{
-    group_end, group_markup, group_start, potentially_empty, unparse_group_end, unparse_group_start,
+    group_end, group_markup, group_start, group_statements, potentially_empty, unparse_group_end, unparse_group_start,
     unparse_terminator_frame,
 };
 use crate::features::{parse_term, statements, unparse_term};
@@ -15,8 +15,15 @@ use dfdl_ir::{Choice, ElementId, Term};
 pub fn parse(st: &mut PState<'_>, c: &Choice, initiated: bool) -> PResult<()> {
     let owns_pous = std::mem::take(&mut st.pous_for_next_term);
     let cur = st.parent.map(NodeRef::Real);
-    let tc = group_start(st, &c.common, cur).map_err(|e| e.with_loc(&c.common.loc))?;
+    let tc = match group_start(st, &c.common, cur) {
+        Ok(tc) => tc,
+        Err(e) => {
+            let e = statements::after_error(st, &c.common.statements, cur, &c.common.description, e);
+            return Err(e.with_loc(&c.common.loc));
+        }
+    };
     let r = body(st, c, tc.as_ref(), cur, initiated, owns_pous);
+    let r = group_statements(st, &c.common, cur, r);
     statements::after_group(st, &c.common.statements);
     r.map_err(|e| e.with_loc(&c.common.loc))
 }
@@ -35,7 +42,7 @@ fn body(
         st.delims.pop();
     }
     r?;
-    group_end(st, &c.common, tc, terminator.as_deref(), cur)
+    group_end(st, &c.common, tc, terminator.as_deref())
 }
 
 /// Applies dfdl:choiceLength 'explicit' around the branches.
