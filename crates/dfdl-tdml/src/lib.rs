@@ -195,7 +195,8 @@ impl Runner {
             "limited" => ValidationMode::Limited,
             _ => ValidationMode::Off,
         };
-        let opts = ParseOptions { validation, variables, blobs: dfdl::Blobs(Some(self.blobs.clone())) };
+        let opts =
+            ParseOptions { validation, variables, blobs: dfdl::Blobs(Some(self.blobs.clone())), ..Default::default() };
         if t.kind == TestKind::Unparser {
             return unparse_test(t, &processor, &opts, &locate);
         }

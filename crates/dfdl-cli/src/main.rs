@@ -201,7 +201,8 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
     let validation = if args.validate { ValidationMode::Limited } else { ValidationMode::Off };
     let dir = args.blob_dir.unwrap_or_else(|| std::env::temp_dir().join("dfdl-blobs"));
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(dir))));
-    let out = p.parse(&data, &ParseOptions { validation, variables: variables(&args.schema), blobs });
+    let out =
+        p.parse(&data, &ParseOptions { validation, variables: variables(&args.schema), blobs, ..Default::default() });
     for d in &out.diagnostics {
         eprintln!("{d}");
     }
