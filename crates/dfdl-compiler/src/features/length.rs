@@ -110,11 +110,11 @@ fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
     match (s.prim, s.representation) {
         (PrimType::String, _) => match s.facets.max_length.or(s.facets.length) {
             Some(n) => Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Characters }),
-            None => Err(ps.sde("lengthKind 'implicit' for xs:string requires the maxLength facet")),
+            None => Err(ps.sde("dfdl:lengthKind 'implicit' for xs:string requires the maxLength facet")),
         },
         (PrimType::HexBinary, _) => match s.facets.max_length.or(s.facets.length) {
             Some(n) => Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Bytes }),
-            None => Err(ps.sde("lengthKind 'implicit' for xs:hexBinary requires the maxLength facet")),
+            None => Err(ps.sde("dfdl:lengthKind 'implicit' for xs:hexBinary requires the maxLength facet")),
         },
         (PrimType::Boolean, Representation::Text) => {
             let b = s.text.as_ref().and_then(|t| t.boolean.as_ref()).expect("text booleans have reps");
