@@ -82,7 +82,12 @@ fn branches(st: &mut PState<'_>, c: &Choice, cur: Option<NodeRef>) -> PResult<()
         let Some(i) = d.branch(key) else {
             return Err(st.pe_for(what, format!("Choice dispatch key ({key}) does not match the key of any branch")));
         };
-        return parse_term(st, &c.branches[i], c.initiated_content);
+        return parse_term(st, &c.branches[i], c.initiated_content).map_err(|e| match e {
+            PErr::Parse(d) => {
+                PErr::Parse(Diagnostic { message: format!("Choice dispatch branch failed: {}", d.message), ..d })
+            }
+            other => other,
+        });
     }
     let mut failures = Vec::new();
     for b in &c.branches {

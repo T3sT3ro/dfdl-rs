@@ -178,12 +178,22 @@ pub fn parse_markup(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal]) -> PRes
     }
 }
 
-/// Describes a delimiter list for error messages.
-/// The message for markup that is missing, as in "Initiator '(' not found".
-pub fn not_found(kind: &str, list: &[Literal]) -> String {
-    format!("{kind} {} not found", describe(list))
+/// The message for markup that is missing at the current position, as in
+/// "Delimiter not found: was looking for the initiator '(' but found 'ab' instead".
+pub fn not_found(st: &PState<'_>, tc: &TextCtx, kind: &str, list: &[Literal]) -> String {
+    let mut found = String::new();
+    let mut pos = st.pos;
+    while found.chars().count() < 8
+        && let Some((c, n)) = char_at(st, tc, pos)
+    {
+        found.push(c);
+        pos += n;
+    }
+    let found = if found.is_empty() { "the end of the data".to_string() } else { format!("'{found}'") };
+    format!("Delimiter not found: was looking for the {kind} {} but found {found} instead", describe(list))
 }
 
+/// Describes a delimiter list for error messages.
 pub fn describe(list: &[Literal]) -> String {
     list.iter().map(|l| format!("'{l}'")).collect::<Vec<_>>().join(", ")
 }

@@ -243,6 +243,15 @@ fn outcome(
         },
     };
     let label = if is_disc { "Discriminator failed" } else { "Assertion failed" };
+    // The value of a simple element helps to see why its test failed.
+    let parsed = match current {
+        Some(NodeRef::Real(id)) => st.infoset.node(id).value.as_ref().map(|v| v.to_canonical_string()),
+        _ => None,
+    };
+    let msg = match parsed {
+        Some(v) => format!("{msg}. Parsed value was: {v}"),
+        None => msg,
+    };
     let d = Diagnostic::new(DiagKind::ParseError, format!("{label}: {msg}"))
         .with_component(what_.to_string())
         .with_loc(Some(a.loc.clone()))
