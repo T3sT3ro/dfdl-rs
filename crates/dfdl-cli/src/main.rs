@@ -3,13 +3,14 @@
 mod baseline;
 
 use clap::{Args, Parser, Subcommand};
-use dfdl::{Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
+use dfdl::{FileBlobs, Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
 use dfdl_tdml::suite::Suite;
 use dfdl_tdml::{Runner, Status, TestResult};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 const DEFAULT_RESOURCES_DIR: &str = "conformance/daffodil/resources";
@@ -54,6 +55,11 @@ struct ParseArgs {
     /// Check facets and occurrence bounds after parsing
     #[arg(long)]
     validate: bool,
+
+    /// Where to write the data of blobs (dfdlx:objectKind='bytes')
+    /// [default: dfdl-blobs in the temporary directory]
+    #[arg(long = "blob-dir", value_name = "DIR")]
+    blob_dir: Option<PathBuf>,
 
     /// Data file to parse (reads from stdin if omitted)
     data_file: Option<PathBuf>,
@@ -174,7 +180,9 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
     let Some(p) = compile(args.schema, args.root.map(|r| (None, r)))? else { return Ok(ExitCode::FAILURE) };
     let data = read_input(args.data_file.as_deref())?;
     let validation = if args.validate { ValidationMode::Limited } else { ValidationMode::Off };
-    let out = p.parse(&data, &ParseOptions { validation, ..Default::default() });
+    let dir = args.blob_dir.unwrap_or_else(|| std::env::temp_dir().join("dfdl-blobs"));
+    let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(dir))));
+    let out = p.parse(&data, &ParseOptions { validation, blobs, ..Default::default() });
     for d in &out.diagnostics {
         eprintln!("{d}");
     }
@@ -201,7 +209,9 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
         None => (Some(input.name.ns.clone()), input.name.local.clone()),
     };
     let Some(p) = compile(args.schema, Some(root))? else { return Ok(ExitCode::FAILURE) };
-    let out = p.unparse(&input, &UnparseOptions::default());
+    // Relative blob URIs are relative to the current directory.
+    let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(std::env::temp_dir()))));
+    let out = p.unparse(&input, &UnparseOptions { blobs, ..Default::default() });
     for d in &out.diagnostics {
         eprintln!("{d}");
     }

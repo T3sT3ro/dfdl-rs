@@ -19,10 +19,19 @@ pub fn lower(
     has_rep: bool,
 ) -> Result<SimpleType, Diagnostic> {
     if !has_rep {
-        return Ok(SimpleType { prim, representation: Representation::Text, text: None, binary: None, facets });
+        return Ok(SimpleType {
+            prim,
+            representation: Representation::Text,
+            text: None,
+            binary: None,
+            facets,
+            blob: false,
+        });
     }
+    let blob = prim == PrimType::AnyUri && is_blob(ps)?;
     let representation = match prim {
         PrimType::HexBinary => Representation::Binary,
+        PrimType::AnyUri if blob => Representation::Binary,
         PrimType::String => {
             if ps.get("representation").is_some_and(|v| v.value.trim() == "binary") {
                 // Strings are always text; Daffodil accepts the property and ignores it.
@@ -41,7 +50,22 @@ pub fn lower(
     } else {
         None
     };
-    Ok(SimpleType { prim, representation, text, binary, facets })
+    Ok(SimpleType { prim, representation, text, binary, facets, blob })
+}
+
+/// Whether an xs:anyURI element is a large binary object (Daffodil's dfdlx:objectKind).
+fn is_blob(ps: &PropSet) -> Result<bool, Diagnostic> {
+    match ps.get("dfdlx:objectKind").map(|v| v.value.trim()) {
+        None => Ok(false),
+        Some("bytes") => {
+            if ps.get("lengthKind").is_some_and(|v| v.value.trim() != "explicit") {
+                return Err(ps.sde("Elements with dfdlx:objectKind='bytes' must have dfdl:lengthKind='explicit'"));
+            }
+            Ok(true)
+        }
+        Some("chars") => Err(ps.sde("dfdlx:objectKind='chars' is not supported.")),
+        Some(v) => Err(ps.sde(format!("dfdlx:objectKind must be 'bytes' or 'chars', not '{v}'"))),
+    }
 }
 
 /// Collects facets from restriction levels, outermost (most derived) first.

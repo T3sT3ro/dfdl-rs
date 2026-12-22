@@ -124,6 +124,8 @@ pub struct PState<'a> {
     /// The data being parsed: the input, or the data that a layer decoded.
     pub input: BitReader<'a>,
     pub buffers: &'a Buffers,
+    /// Where the data of blobs comes from when unparsing.
+    pub blobs: Option<std::sync::Arc<dyn dfdl_core::ports::BlobStore>>,
     /// The current position in bits.
     pub pos: u64,
     /// The end of the current enclosing length, in bits.
@@ -175,6 +177,7 @@ impl<'a> PState<'a> {
             schema,
             input,
             buffers,
+            blobs: None,
             pos: 0,
             limit: input.bit_len(),
             infoset: Infoset::new(),

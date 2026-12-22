@@ -10,11 +10,14 @@ pub mod features;
 pub mod state;
 
 use dfdl_core::infoset::{Infoset, InputElement};
+use dfdl_core::ports::BlobStore;
 use dfdl_core::props::ParseUnparsePolicy;
-use dfdl_core::{DiagKind, Diagnostic};
+use dfdl_core::{DiagKind, Diagnostic, PrimType, Value};
 use dfdl_io::BitReader;
 use dfdl_ir::{ElementId, Schema};
 use state::{PErr, PState};
+use std::fmt;
+use std::sync::Arc;
 
 /// How to check the infoset against the schema's facets and occurrence bounds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,6 +35,18 @@ pub struct ParseOptions {
     pub validation: ValidationMode,
     /// Values for external variables (spec 7.7.1).
     pub variables: Vec<ExternalVariable>,
+    /// Where the data of blobs goes (Daffodil's `dfdlx:objectKind="bytes"`).
+    pub blobs: Blobs,
+}
+
+/// The blob store of a parse or unparse, if any.
+#[derive(Clone, Default)]
+pub struct Blobs(pub Option<Arc<dyn BlobStore>>);
+
+impl fmt::Debug for Blobs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.0.is_some() { "Blobs(Some(..))" } else { "Blobs(None)" })
+    }
 }
 
 /// A value for an external variable.
@@ -57,13 +72,35 @@ pub struct ParseOutcome {
     pub error: Option<Diagnostic>,
 }
 
+/// Gives the data of each blob in the infoset to the blob store, and puts the URI from the
+/// store in place of the data. The parser keeps the data of blobs in the infoset until the
+/// parse succeeds, so that blobs of branches that fail are never stored.
+fn store_blobs(st: &mut PState<'_>, store: Option<&dyn BlobStore>) -> Result<(), PErr> {
+    let Some(root) = st.infoset.root() else { return Ok(()) };
+    let mut todo = vec![root];
+    while let Some(id) = todo.pop() {
+        let n = st.infoset.node(id);
+        todo.extend(n.children.iter().copied());
+        let (Some(PrimType::AnyUri), Some(Value::HexBinary(bytes))) = (n.prim, &n.value) else { continue };
+        let what = &st.schema.element(ElementId(n.decl)).common.description;
+        let fail = |m: String| PErr::Parse(Diagnostic::parse_error(m).with_component(what.clone()));
+        let store = store.ok_or_else(|| {
+            fail("The element is a blob (dfdlx:objectKind='bytes'), but no blob store was given".to_string())
+        })?;
+        let uri = store.store(bytes).map_err(|m| fail(format!("Unable to store the blob: {m}")))?;
+        st.infoset.node_mut(id).value = Some(Value::AnyUri(uri));
+    }
+    Ok(())
+}
+
 /// Parses `bit_len` bits of `data` as an instance of the root element `root`.
 pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: &ParseOptions) -> ParseOutcome {
     let buffers = state::Buffers::new();
     let mut st = PState::new(schema, BitReader::with_bit_len(data, bit_len), &buffers);
     let r = supports(schema, ParseUnparsePolicy::UnparseOnly, "parse")
         .and_then(|()| bind_variables(&mut st, &opts.variables))
-        .and_then(|()| features::element::parse_element(&mut st, root, false));
+        .and_then(|()| features::element::parse_element(&mut st, root, false))
+        .and_then(|_| store_blobs(&mut st, opts.blobs.0.as_deref()));
     let mut diagnostics = std::mem::take(&mut st.warnings);
     let error = match r {
         Ok(_) => None,
@@ -79,6 +116,8 @@ pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: 
 pub struct UnparseOptions {
     /// Values for external variables (spec 7.7.1).
     pub variables: Vec<ExternalVariable>,
+    /// Where the data of blobs comes from (Daffodil's `dfdlx:objectKind="bytes"`).
+    pub blobs: Blobs,
 }
 
 /// The result of an unparse.
@@ -100,6 +139,7 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
     let mut st = PState::new(schema, BitReader::new(&[]), &buffers);
     st.limit = u64::MAX;
     st.unparsing = true;
+    st.blobs = opts.blobs.0.clone();
     let r = supports(schema, ParseUnparsePolicy::ParseOnly, "unparse")
         .and_then(|()| bind_variables(&mut st, &opts.variables))
         .and_then(|()| features::augment::build(&mut st, root, input))
