@@ -15,7 +15,8 @@ impl DfdlRegex {
     pub fn new(pattern: &str) -> Result<DfdlRegex, String> {
         let invalid = |m: String| format!("The pattern contained invalid syntax: {m}");
         check_portable(pattern).map_err(invalid)?;
-        let anchored = fancy_regex::Regex::new(&format!("^(?:{pattern})")).map_err(|e| invalid(e.to_string()))?;
+        let anchored =
+            fancy_regex::Regex::new(&format!("{ANCHOR}{pattern})")).map_err(|e| invalid(describe(&e, pattern)))?;
         Ok(DfdlRegex { source: pattern.to_string(), anchored })
     }
 
@@ -45,12 +46,68 @@ impl fmt::Debug for DfdlRegex {
     }
 }
 
+/// The text before the pattern in the compiled expression, which matches only at the start.
+const ANCHOR: &str = "^(?:";
+
+/// Describes a syntax error. Where Java names the error, the description starts with that
+/// name, because DFDL patterns follow Java and ICU.
+fn describe(e: &fancy_regex::Error, pattern: &str) -> String {
+    use fancy_regex::{Error, ParseError};
+    // The position counts from the start of the anchor.
+    let at = |pos: usize| pos.saturating_sub(ANCHOR.len());
+    match e {
+        Error::ParseError(_, ParseError::UnclosedOpenParen) => {
+            "Unclosed group: an opening parenthesis has no closing parenthesis".into()
+        }
+        Error::ParseError(pos, ParseError::TargetNotRepeatable) => {
+            let index = at(*pos);
+            let c = pattern.get(index..).and_then(|r| r.chars().next()).unwrap_or('?');
+            format!("Dangling meta character '{c}' near index {index}: there is nothing before it to repeat")
+        }
+        _ => e.to_string(),
+    }
+}
+
+/// Checks a `{` outside a character class: Java requires a quantifier `{n}`, `{n,}` or
+/// `{n,m}`, while the regex crate reads other braces as literal text. Returns the index after
+/// the quantifier.
+fn check_quantifier(chars: &[char], start: usize) -> Result<usize, String> {
+    let digits = |i: usize| chars[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let mut i = start + 1;
+    let n = digits(i);
+    if n == 0 {
+        return Err(format!("Illegal repetition near index {start}: '{{' must start a quantifier such as '{{2}}'"));
+    }
+    i += n;
+    if chars.get(i) == Some(&',') {
+        i += 1;
+        i += digits(i);
+    }
+    if chars.get(i) != Some(&'}') {
+        return Err(format!(
+            "Unclosed counted closure near index {start}: a quantifier must have the form '{{n}}', '{{n,}}' or '{{n,m}}'"
+        ));
+    }
+    Ok(i + 1)
+}
+
 /// Rejects the constructs of Table 68, which only ICU or only Java 7 has.
 fn check_portable(pattern: &str) -> Result<(), String> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut i = 0;
+    // The nesting depth of character classes.
+    let mut class = 0;
     while i < chars.len() {
         match chars[i] {
+            '[' => {
+                class += 1;
+                i += 1;
+            }
+            ']' if class > 0 => {
+                class -= 1;
+                i += 1;
+            }
+            '{' if class == 0 => i = check_quantifier(&chars, i)?,
             '\\' => {
                 let construct = match (chars.get(i + 1), chars.get(i + 2)) {
                     (Some('N'), Some('{')) => Some("\\N{...}"),
@@ -62,6 +119,10 @@ fn check_portable(pattern: &str) -> Result<(), String> {
                     return Err(format!("'{c}' is not allowed in DFDL regular expressions"));
                 }
                 i += 2;
+                // Skip the braces of `\p{...}`, `\P{...}` and `\x{...}`.
+                if matches!(chars.get(i - 1), Some('p' | 'P' | 'x')) && chars.get(i) == Some(&'{') {
+                    i += chars[i..].iter().position(|c| *c == '}').map_or(chars.len() - i, |n| n + 1);
+                }
             }
             '(' if chars.get(i + 1) == Some(&'?') => {
                 if chars.get(i + 2) == Some(&'#') {
@@ -105,5 +166,17 @@ mod tests {
             assert!(e.starts_with("The pattern contained invalid syntax"), "{p}: {e}");
         }
         assert!(DfdlRegex::new(r"\\X(?i)a").is_ok());
+    }
+
+    #[test]
+    fn braces_must_be_quantifiers() {
+        for p in ["a{2}", "a{2,}", "a{2,3}", r"a\{b", "[{}]x", r"\p{L}+", r"\x{41}"] {
+            assert!(DfdlRegex::new(p).is_ok(), "{p}");
+        }
+        let e = |p: &str| DfdlRegex::new(p).unwrap_err();
+        assert!(e("[a-z]{B}").contains("Illegal repetition near index 5"));
+        assert!(e("[a-z]{1, 2}").contains("Unclosed counted closure near index 5"));
+        assert!(e("*").contains("Dangling meta character '*' near index 0"));
+        assert!(e("(ab").contains("Unclosed group"));
     }
 }
