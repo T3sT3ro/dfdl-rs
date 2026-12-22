@@ -4,6 +4,7 @@
 //! errors match as case-insensitive substrings of the diagnostics, as in Daffodil. When
 //! only the kind of error matches, the result is [`Status::Wording`].
 
+pub mod blobs;
 pub mod compare;
 pub mod document;
 pub mod functions;
@@ -53,6 +54,7 @@ pub struct Runner {
     extensions: EmbeddedResolver,
     layers: Layers,
     functions: Functions,
+    blobs: Arc<blobs::TestBlobs>,
 }
 
 type Compiled = Result<Arc<Processor>, Vec<Diagnostic>>;
@@ -68,6 +70,7 @@ impl Runner {
         let mut layers = dfdl::extension_layers();
         layers.extend(layers::layers());
         Runner {
+            blobs: Arc::new(blobs::TestBlobs::new(resource_roots.clone())),
             resolver: FileResolver::new(resource_roots),
             extensions: dfdl::extension_schemas(),
             layers,
@@ -174,7 +177,7 @@ impl Runner {
             "limited" => ValidationMode::Limited,
             _ => ValidationMode::Off,
         };
-        let opts = ParseOptions { validation, variables, ..Default::default() };
+        let opts = ParseOptions { validation, variables, blobs: dfdl::Blobs(Some(self.blobs.clone())) };
         if t.kind == TestKind::Unparser {
             return unparse_test(t, &processor, &opts, &locate);
         }
@@ -216,7 +219,7 @@ impl Runner {
         }
         let expected = match &t.infoset {
             Some(Ok(e)) => {
-                if let Err(m) = compare::compare(&out.infoset, e) {
+                if let Err(m) = compare::compare(&out.infoset, e, &opts.blobs) {
                     return (Status::Fail, m);
                 }
                 Some(e)
@@ -249,7 +252,7 @@ fn round_trip_parsed(
     }
     let again = reparse(processor, &first.data, first.bit_len, opts)?;
     if let Some(e) = expected {
-        compare::compare(&again, e).map_err(|m| format!("reparse: {m}"))?;
+        compare::compare(&again, e, &opts.blobs).map_err(|m| format!("reparse: {m}"))?;
     }
     if rt == RoundTrip::ThreePass {
         let second = unparse(processor, &again, opts)?;
@@ -260,10 +263,15 @@ fn round_trip_parsed(
     Ok(())
 }
 
+/// The options of the unparser that match the options of the parser.
+fn unparse_options(opts: &ParseOptions) -> UnparseOptions {
+    UnparseOptions { variables: opts.variables.clone(), blobs: opts.blobs.clone() }
+}
+
 /// Unparses the visible part of a parsed infoset.
 fn unparse(processor: &Processor, infoset: &Infoset, opts: &ParseOptions) -> Result<UnparseOutcome, String> {
     let root = infoset.root().ok_or("the parse produced no infoset")?;
-    let out = processor.unparse(&infoset.to_input(root), &UnparseOptions { variables: opts.variables.clone(), ..Default::default() });
+    let out = processor.unparse(&infoset.to_input(root), &unparse_options(opts));
     match &out.error {
         Some(e) => Err(format!("unparse failed: {e}")),
         None => Ok(out),
@@ -294,7 +302,7 @@ fn unparse_test(
         Some(Err(m)) => return (Status::Fail, format!("bad infoset: {m}")),
         None => return (Status::Fail, "the test case has no infoset".into()),
     };
-    let out = processor.unparse(&infoset.to_input(), &UnparseOptions { variables: opts.variables.clone(), ..Default::default() });
+    let out = processor.unparse(&infoset.to_input(), &unparse_options(opts));
     let mut diags: Vec<Diagnostic> = processor.warnings().to_vec();
     diags.extend(out.diagnostics.iter().cloned());
     if let Some(e) = &out.error {
@@ -316,7 +324,7 @@ fn unparse_test(
         // the infoset with the original.
         (None, true) if t.round_trip != RoundTrip::None => {
             match reparse(processor, &out.data, out.bit_len, opts)
-                .and_then(|i| compare::compare(&i, infoset).map_err(|m| format!("reparse: {m}")))
+                .and_then(|i| compare::compare(&i, infoset, &opts.blobs).map_err(|m| format!("reparse: {m}")))
             {
                 Ok(()) => (Status::Pass, String::new()),
                 Err(m) => (Status::Fail, format!("round trip: {m}")),

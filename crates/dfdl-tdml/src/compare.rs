@@ -1,70 +1,90 @@
 //! Compares a parsed infoset with the expected infoset of a test case.
 
 use crate::suite::ENode;
+use dfdl::{BlobStore, Blobs};
 use dfdl_core::infoset::{Infoset, NodeId};
 use dfdl_core::value::parse_xsd_double;
 use dfdl_core::{Calendar, PrimType, Value};
 use std::cmp::Ordering;
 
-/// Returns a description of the first difference.
-pub fn compare(actual: &Infoset, expected: &ENode) -> Result<(), String> {
+/// Returns a description of the first difference. The data of blobs is compared with the
+/// data of the blobs that the expected infoset names.
+pub fn compare(actual: &Infoset, expected: &ENode, blobs: &Blobs) -> Result<(), String> {
     let root = actual.root().ok_or("The parse produced no infoset")?;
-    node(actual, root, expected, &format!("/{}", expected.local))
+    let cx = Cx { blobs: blobs.0.as_deref() };
+    cx.node(actual, root, expected, &format!("/{}", expected.local))
+}
+
+struct Cx<'a> {
+    blobs: Option<&'a dyn BlobStore>,
 }
 
 fn visible_children(a: &Infoset, id: NodeId) -> Vec<NodeId> {
     a.node(id).children.iter().copied().filter(|c| !a.node(*c).hidden).collect()
 }
 
-fn node(a: &Infoset, id: NodeId, e: &ENode, path: &str) -> Result<(), String> {
-    let n = a.node(id);
-    if n.name.local != e.local {
-        return Err(format!("{path}: expected element {}, found {}", e.local, n.name.local));
-    }
-    if n.nilled != e.nil {
-        return Err(format!("{path}: expected nilled={}, found nilled={}", e.nil, n.nilled));
-    }
-    let kids = visible_children(a, id);
-    if !e.children.is_empty() || !kids.is_empty() {
-        if n.prim.is_some() {
-            return Err(format!("{path}: expected a complex element, found a simple one"));
+impl Cx<'_> {
+    fn node(&self, a: &Infoset, id: NodeId, e: &ENode, path: &str) -> Result<(), String> {
+        let n = a.node(id);
+        if n.name.local != e.local {
+            return Err(format!("{path}: expected element {}, found {}", e.local, n.name.local));
         }
-        for (i, (k, ek)) in kids.iter().zip(&e.children).enumerate() {
-            node(a, *k, ek, &format!("{path}/{}[{}]", ek.local, i + 1))?;
+        if n.nilled != e.nil {
+            return Err(format!("{path}: expected nilled={}, found nilled={}", e.nil, n.nilled));
         }
-        if kids.len() != e.children.len() {
-            let names = |v: Vec<String>| v.join(", ");
-            return Err(format!(
-                "{path}: expected {} children ({}), found {} ({})",
-                e.children.len(),
-                names(e.children.iter().map(|c| c.local.clone()).collect()),
-                kids.len(),
-                names(kids.iter().map(|k| a.node(*k).name.local.clone()).collect())
-            ));
+        let kids = visible_children(a, id);
+        if !e.children.is_empty() || !kids.is_empty() {
+            if n.prim.is_some() {
+                return Err(format!("{path}: expected a complex element, found a simple one"));
+            }
+            for (i, (k, ek)) in kids.iter().zip(&e.children).enumerate() {
+                self.node(a, *k, ek, &format!("{path}/{}[{}]", ek.local, i + 1))?;
+            }
+            if kids.len() != e.children.len() {
+                let names = |v: Vec<String>| v.join(", ");
+                return Err(format!(
+                    "{path}: expected {} children ({}), found {} ({})",
+                    e.children.len(),
+                    names(e.children.iter().map(|c| c.local.clone()).collect()),
+                    kids.len(),
+                    names(kids.iter().map(|k| a.node(*k).name.local.clone()).collect())
+                ));
+            }
+            return Ok(());
         }
-        return Ok(());
-    }
-    if n.nilled {
-        return Ok(());
-    }
-    let Some(prim) = n.prim else {
-        return if e.text.trim().is_empty() {
-            Ok(())
-        } else {
-            Err(format!("{path}: expected value '{}', found a complex element", e.text))
+        if n.nilled {
+            return Ok(());
+        }
+        let Some(prim) = n.prim else {
+            return if e.text.trim().is_empty() {
+                Ok(())
+            } else {
+                Err(format!("{path}: expected value '{}', found a complex element", e.text))
+            };
         };
-    };
-    let actual: String = match &n.value {
-        Some(v) => v.to_canonical_string().chars().map(dfdl_xml::to_xml_char).collect(),
-        None => String::new(),
-    };
-    // An XML reader turns CR and CRLF into LF, so an infoset that is written as XML and read
-    // back has LF where the data had CR.
-    let read_back = actual.replace("\r\n", "\n").replace('\r', "\n");
-    if actual == e.text || read_back == e.text || values_equal(prim, n.value.as_ref(), &e.text) {
-        return Ok(());
+        let actual: String = match &n.value {
+            Some(v) => v.to_canonical_string().chars().map(dfdl_xml::to_xml_char).collect(),
+            None => String::new(),
+        };
+        // An XML reader turns CR and CRLF into LF, so an infoset that is written as XML and read
+        // back has LF where the data had CR.
+        let read_back = actual.replace("\r\n", "\n").replace('\r', "\n");
+        if actual == e.text || read_back == e.text || values_equal(prim, n.value.as_ref(), &e.text) {
+            return Ok(());
+        }
+        if prim == PrimType::AnyUri
+            && let (Some(store), Some(Value::AnyUri(uri))) = (self.blobs, &n.value)
+            && let Ok(data) = store.load(uri)
+        {
+            let expected = store.load(e.text.trim()).map_err(|m| format!("{path}: {m}"))?;
+            return if data == expected {
+                Ok(())
+            } else {
+                Err(format!("{path}: the data of the blob differs from the data of '{}'", e.text.trim()))
+            };
+        }
+        Err(format!("{path}: expected '{}', found '{actual}'", e.text))
     }
-    Err(format!("{path}: expected '{}', found '{actual}'", e.text))
 }
 
 fn values_equal(prim: PrimType, v: Option<&Value>, text: &str) -> bool {
