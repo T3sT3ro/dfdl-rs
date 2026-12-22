@@ -610,7 +610,7 @@ pub(crate) fn call<C: Context>(
         DecodeDfdlEntities => one(Value::String(
             decode_entities(&a.string(0)?).map_err(|m| ExprError::runtime_sde(format!("{}: {m}", call.lexical)))?,
         )),
-        EncodeDfdlEntities => one(Value::String(a.string(0)?.replace('%', "%%").replace(' ', "%SP;"))),
+        EncodeDfdlEntities => one(Value::String(encode_entities(&a.string(0)?))),
         ContainsDfdlEntities => one(Value::Boolean(entity_regex().is_match(&a.string(0)?))),
         TimeZoneFromDateTime | TimeZoneFromDate | TimeZoneFromTime => match a.opt(0)? {
             Some(v) => {
@@ -1073,6 +1073,22 @@ const ENTITY_NAMES: &[(&str, char)] = &[
     ("NEL", '\u{85}'),
     ("LS", '\u{2028}'),
 ];
+
+/// Writes a string as a DFDL string literal (spec 6.3.1): `%` as `%%`, and characters that
+/// have a named entity, such as spaces and control characters, as that entity.
+fn encode_entities(s: &str) -> std::string::String {
+    let mut out = std::string::String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == '%' {
+            out.push_str("%%");
+        } else if let Some((name, _)) = ENTITY_NAMES.iter().find(|(_, e)| *e == c) {
+            out.push_str(&format!("%{name};"));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
 
 /// Replaces DFDL character entities (spec 6.3.1.2) by their characters. Character class
 /// entities such as `%NL;` stay unchanged; byte value entities (`%#rHH;`) are an error.
