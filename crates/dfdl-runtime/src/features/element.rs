@@ -726,7 +726,7 @@ fn write_text_value(
         }
     };
     let chars: Vec<char> = text.chars().collect();
-    let encoded = |cs: &[char]| -> u64 { cs.iter().map(|c| tc.charset.encoded_bits(*c).unwrap_or(8) as u64).sum() };
+    let encoded = |cs: &[char]| -> u64 { cs.iter().map(|c| tc.output_bits(*c)).sum() };
     // Writes the value padded to `width` characters and returns the bits of the value.
     let write = |st: &mut PState<'_>, cs: &[char], width: u64| -> PResult<(u64, u64)> {
         let t: String = cs.iter().collect();

@@ -2,7 +2,7 @@
 
 use crate::expr_ctx::{self, NodeRef};
 use crate::state::{DelimFrame, DelimKind, PResult, PState};
-use dfdl_core::props::{EscapeKind, GenerateEscape};
+use dfdl_core::props::{EncodingErrorPolicy, EscapeKind, GenerateEscape};
 use dfdl_io::{BitOrder, Charset, Decoded};
 use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal, parse_literal_list};
 use dfdl_ir::markup::DelimList;
@@ -17,6 +17,9 @@ pub struct TextCtx {
     pub ignore_case: bool,
     /// dfdl:fillByte, which fills the alignment of text (unparsing).
     pub fill: Option<u8>,
+    /// dfdl:encodingErrorPolicy is 'replace': a character that the encoding does not have
+    /// is written as its replacement character (unparsing).
+    pub replace: bool,
 }
 
 /// The text context of a term. Fails with an SDE if the term has no encoding.
@@ -27,7 +30,13 @@ pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PR
         })?,
         None => return Err(st.sde(&c.description, "Property encoding is not defined.")),
     };
-    Ok(TextCtx { charset, bit_order: c.bit_order, ignore_case: c.markup.ignore_case, fill: c.fill_byte })
+    Ok(TextCtx {
+        charset,
+        bit_order: c.bit_order,
+        ignore_case: c.markup.ignore_case,
+        fill: c.fill_byte,
+        replace: c.encoding_error_policy == EncodingErrorPolicy::Replace,
+    })
 }
 
 /// Decodes the character at `pos`, if it lies before the current limit. Malformed data
@@ -358,10 +367,27 @@ pub fn literal_matches_text(lit: &Literal, text: &str, ignore_case: bool) -> boo
     go(&lit.parts, &chars, ignore_case)
 }
 
+impl TextCtx {
+    /// The character that is written for `c`: its replacement character if the encoding does
+    /// not have `c` and dfdl:encodingErrorPolicy is 'replace' (unparsing).
+    pub fn output_char(&self, c: char) -> char {
+        match self.charset.replacement() {
+            Some(r) if self.replace && self.charset.encoded_bits(c).is_none() => r,
+            _ => c,
+        }
+    }
+
+    /// The number of bits that `c` takes when it is written, or 8 if it cannot be written.
+    pub fn output_bits(&self, c: char) -> u64 {
+        self.charset.encoded_bits(self.output_char(c)).unwrap_or(8) as u64
+    }
+}
+
 /// Writes text in the encoding of `tc` (unparsing).
 pub fn write_text(st: &mut PState<'_>, tc: &TextCtx, s: &str, what: &str) -> PResult<()> {
     let bit_order = tc.bit_order;
     for c in s.chars() {
+        let c = tc.output_char(c);
         let out = &mut st.out;
         if !tc.charset.encode(c, |u, w| out.write_code_unit(u, w, bit_order)) {
             st.pos = st.out.bit_len();
