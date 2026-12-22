@@ -170,7 +170,7 @@ See [docs/architecture.md](docs/architecture.md) for how they fit together.
 
 ## Conformance
 
-The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Both parser and unparser test cases run. CI fails when a test case fails that [conformance/baseline.txt](conformance/baseline.txt) does not list.
+The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Both parser and unparser test cases run. CI fails when a test case fails that [conformance/baseline.txt](conformance/baseline.txt) does not list. Some test cases in the baseline expect results that conflict with the DFDL spec; [#75](https://github.com/T3sT3ro/dfdl-rs/issues/75) lists them.
 
 The development binary `conformance` runs them, with the layers, functions and character sets that Daffodil's tests define. Run it in the repository root:
 
