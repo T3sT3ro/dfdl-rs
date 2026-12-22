@@ -116,6 +116,12 @@ pub fn lower_model_group(
             }
         };
         let initiated_content = ps.yes_no("initiatedContent", false)?;
+        // Spec 15.1.2.
+        if initiated_content && dispatch.is_some() {
+            return Err(
+                ps.sde("dfdl:initiatedContent 'yes' and dfdl:choiceDispatchKey cannot both be used on a choice")
+            );
+        }
         if initiated_content {
             check_initiated(l, &ps, &children)?;
         }

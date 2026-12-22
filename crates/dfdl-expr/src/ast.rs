@@ -257,7 +257,7 @@ pub enum Func {
     Concat,
     /// `fn:substring(s, start, length?)`
     Substring,
-    /// `fn:string-length(s?)`
+    /// `fn:string-length(s)`
     StringLength,
     /// `fn:upper-case(s)`
     UpperCase,

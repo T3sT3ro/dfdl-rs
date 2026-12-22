@@ -419,7 +419,6 @@ org/apache/daffodil/section15/choice_groups/choice.tdml: choice_with_inputvaluec
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_08
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_09
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_10
-org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_11
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_13
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_14
 org/apache/daffodil/section15/choice_groups/choice.tdml: nestedChoice2
@@ -524,7 +523,6 @@ org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_08
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_09
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nonNeg_constructor_02a
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: round_07
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: stringlength_02
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: substringbefore_09
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: valueLength_14
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: valueLength_2
