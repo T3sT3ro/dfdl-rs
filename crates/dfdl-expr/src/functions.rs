@@ -318,7 +318,7 @@ impl Func {
 
 fn unrecognized_type(lexical: &str, arg: &Expr, t: Option<PrimType>) -> ExprError {
     ExprError::static_err(format!(
-        "{lexical} received an unrecognized type: '{arg}' has type {}",
+        "{lexical} received an unrecognized type: '{arg}' has type {}, which cannot be cast to {lexical}",
         t.map_or("unknown".to_string(), |t| t.to_string())
     ))
 }
@@ -935,7 +935,7 @@ impl<C: Context> Args<'_, '_, C> {
                 v.cast_to(ty).map_err(|m| self.err(m))
             }
             other => Err(ExprError::runtime_sde(format!(
-                "{lexical} received an unrecognized type: '{other}' has type {}",
+                "{lexical} received an unrecognized type: '{other}' has type {}, which cannot be cast to {lexical}",
                 other.prim_type()
             ))),
         }
@@ -971,7 +971,7 @@ impl<C: Context> Args<'_, '_, C> {
                 Ok(Value::HexBinary(ops::twos_complement_bytes(i, width)))
             }
             other => Err(ExprError::runtime_sde(format!(
-                "{} received an unrecognized type: '{other}' has type {}",
+                "{0} received an unrecognized type: '{other}' has type {1}, which cannot be cast to {0}",
                 self.call.lexical,
                 other.prim_type()
             ))),

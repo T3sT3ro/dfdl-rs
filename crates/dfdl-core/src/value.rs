@@ -178,6 +178,17 @@ pub struct Calendar {
     pub tz_minutes: Option<i32>,
 }
 
+/// Reads one field of an XML Schema date or time. A year has at least four digits and the
+/// other fields have exactly two.
+fn field<T: std::str::FromStr>(v: Option<&str>, what: &str) -> Result<T, String> {
+    let v = v.unwrap_or_default();
+    let (ok, count) = if what == "year" { (v.len() >= 4, "at least four") } else { (v.len() == 2, "two") };
+    if !ok || !v.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("the {what} must have {count} digits, not '{v}'"));
+    }
+    v.parse().map_err(|_| format!("the {what} '{v}' is too large"))
+}
+
 impl Calendar {
     fn fmt_date(&self, out: &mut String) {
         use std::fmt::Write;
@@ -234,11 +245,15 @@ impl Calendar {
             None => (false, s),
         };
         let mut it = s.splitn(3, '-');
-        let y: i64 = it.next().filter(|v| v.len() >= 4).and_then(|v| v.parse().ok()).ok_or("bad year")?;
-        let m: u8 = it.next().filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad month")?;
-        let d: u8 = it.next().filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad day")?;
-        if !(1..=12).contains(&m) || d == 0 || d > days_in_month(if neg { -y } else { y }, m) {
-            return Err("date out of range".into());
+        let y: i64 = field(it.next(), "year")?;
+        let m: u8 = field(it.next(), "month")?;
+        let d: u8 = field(it.next(), "day")?;
+        if !(1..=12).contains(&m) {
+            return Err(format!("the month {m} is not in the valid range 1 to 12"));
+        }
+        let last = days_in_month(if neg { -y } else { y }, m);
+        if d == 0 || d > last {
+            return Err(format!("the day {d} is not in the valid range 1 to {last}"));
         }
         c.year = if neg { -y } else { y };
         c.month = m;
@@ -248,21 +263,23 @@ impl Calendar {
 
     fn parse_time_part(s: &str, c: &mut Calendar) -> Result<(), String> {
         let mut it = s.splitn(3, ':');
-        let h: u8 = it.next().filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad hour")?;
-        let mi: u8 = it.next().filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad minute")?;
-        let sec = it.next().ok_or("bad second")?;
+        let h: u8 = field(it.next(), "hour")?;
+        let mi: u8 = field(it.next(), "minute")?;
+        let sec = it.next().unwrap_or_default();
         let (whole, frac) = sec.split_once('.').unwrap_or((sec, ""));
-        let se: u8 = Some(whole).filter(|v| v.len() == 2).and_then(|v| v.parse().ok()).ok_or("bad second")?;
+        let se: u8 = field(Some(whole), "second")?;
         let mut nanos = 0u32;
         if !frac.is_empty() {
             if !frac.bytes().all(|b| b.is_ascii_digit()) {
-                return Err("bad fractional seconds".into());
+                return Err(format!("the fractional seconds '{frac}' must only have digits"));
             }
             let f9: String = frac.chars().chain(std::iter::repeat('0')).take(9).collect();
             nanos = f9.parse().map_err(|_| "bad fractional seconds")?;
         }
-        if h > 24 || mi > 59 || se > 60 {
-            return Err("time out of range".into());
+        for (what, v, max) in [("hour", h, 24), ("minute", mi, 59), ("second", se, 60)] {
+            if v > max {
+                return Err(format!("the {what} {v} is not in the valid range 0 to {max}"));
+            }
         }
         c.hour = h;
         c.minute = mi;
@@ -502,7 +519,7 @@ impl Value {
                 Value::HexBinary(parse_hex(t).ok_or_else(|| format!("{}: {}", not_valid(s, ty), hex_problem(t)))?)
             }
             PrimType::Date | PrimType::Time | PrimType::DateTime => {
-                let fail = |m: String| format!("Failed to parse {ty} from string: {s} ({m})");
+                let fail = |m: String| format!("Failed to convert \"{s}\" to {ty}: {m}");
                 match ty {
                     PrimType::Date => Value::Date(Calendar::parse_date(t).map_err(fail)?),
                     PrimType::Time => Value::Time(Calendar::parse_time(t).map_err(fail)?),
