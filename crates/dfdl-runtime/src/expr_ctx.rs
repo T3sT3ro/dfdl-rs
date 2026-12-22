@@ -86,7 +86,17 @@ impl Context for ExprCtx<'_, '_> {
         if self.st.provisional.contains(&id) {
             return Err(self.not_yet(format!("Element {} does not have a value yet", node.name)));
         }
-        node.value.clone().ok_or_else(|| self.not_yet(format!("Element {} does not have a value yet", node.name)))
+        node.value.clone().ok_or_else(|| {
+            if self.current == Some(n) {
+                ExprError::dynamic(format!(
+                    "Element {} does not have a value yet: the expression is self-referencing, because it \
+                     needs the value of its own element",
+                    node.name
+                ))
+            } else {
+                self.not_yet(format!("Element {} does not have a value yet", node.name))
+            }
+        })
     }
 
     fn nilled(&self, n: NodeRef) -> Option<bool> {
@@ -125,6 +135,10 @@ impl Context for ExprCtx<'_, '_> {
 
     fn check_constraints(&self, n: NodeRef) -> Result<bool, ExprError> {
         let id = self.real(n)?;
+        let node = self.st.infoset.node(id);
+        if node.prim.is_some() && !node.nilled {
+            self.value(n)?;
+        }
         Ok(crate::features::validation::check_node(self.st, id).is_ok())
     }
 
