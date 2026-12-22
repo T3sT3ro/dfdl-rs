@@ -78,18 +78,6 @@ impl<'c, C: Context> Evaluator<'c, C> {
             // DFDL requires lazy evaluation from left to right.
             BinaryOp::Or => atomic(Value::Boolean(self.ebv_of(left)? || self.ebv_of(right)?)),
             BinaryOp::And => atomic(Value::Boolean(self.ebv_of(left)? && self.ebv_of(right)?)),
-            BinaryOp::General(c) => {
-                let l = self.atomize(self.eval(left, EmptyPaths::Error)?)?;
-                let r = self.atomize(self.eval(right, EmptyPaths::Error)?)?;
-                for a in &l {
-                    for b in &r {
-                        if ops::compare(c, a, b)? {
-                            return atomic(Value::Boolean(true));
-                        }
-                    }
-                }
-                atomic(Value::Boolean(false))
-            }
             BinaryOp::Value(c) => match (self.optional_atomic(left)?, self.optional_atomic(right)?) {
                 (Some(a), Some(b)) => atomic(Value::Boolean(ops::compare(c, &a, &b)?)),
                 _ => Ok(Vec::new()),
