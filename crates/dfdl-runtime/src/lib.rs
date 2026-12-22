@@ -33,6 +33,10 @@ pub enum ValidationMode {
 #[derive(Clone, Debug, Default)]
 pub struct ParseOptions {
     pub validation: ValidationMode,
+    /// The bit position in the data where the parse starts, such as the end of the previous
+    /// parse when the data holds a stream of records. Positions, such as those that alignment
+    /// uses, are counted from the start of the data.
+    pub start_bit: u64,
     /// Values for external variables (spec 7.7.1).
     pub variables: Vec<ExternalVariable>,
     /// Where the data of blobs goes (Daffodil's `dfdlx:objectKind="bytes"`).
@@ -64,7 +68,8 @@ pub struct ExternalVariable {
 pub struct ParseOutcome {
     /// The infoset; complete only if `error` is `None`.
     pub infoset: Infoset,
-    /// How much of the data the root element used.
+    /// The bit position after the root element: how much of the data the parse used,
+    /// counted from the start of the data.
     pub bits_consumed: u64,
     /// Warnings and validation errors.
     pub diagnostics: Vec<Diagnostic>,
@@ -97,6 +102,7 @@ fn store_blobs(st: &mut PState<'_>, store: Option<&dyn BlobStore>) -> Result<(),
 pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: &ParseOptions) -> ParseOutcome {
     let buffers = state::Buffers::new();
     let mut st = PState::new(schema, BitReader::with_bit_len(data, bit_len), &buffers);
+    st.pos = opts.start_bit.min(bit_len);
     let r = supports(schema, ParseUnparsePolicy::UnparseOnly, "parse")
         .and_then(|()| bind_variables(&mut st, &opts.variables))
         .and_then(|()| features::element::parse_element(&mut st, root, false))

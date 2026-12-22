@@ -1,4 +1,5 @@
-//! JSON infosets: parse, write JSON, read it back and unparse.
+//! JSON infosets: parse, write JSON, read it back and unparse; and parsing a stream of
+//! records from a start position.
 
 use dfdl::{Options, ParseOptions, Processor, UnparseOptions};
 use std::path::Path;
@@ -41,4 +42,15 @@ fn json_of_points() {
         ),
         "{json}"
     );
+}
+
+#[test]
+fn parse_from_a_start_position() {
+    let (p, data) = example("points");
+    let first = p.parse(&data, &ParseOptions::default());
+    let twice = [data.clone(), data.clone()].concat();
+    let second = p.parse(&twice, &ParseOptions { start_bit: first.bits_consumed, ..Default::default() });
+    assert!(second.error.is_none(), "{:?}", second.error);
+    assert_eq!(second.bits_consumed, twice.len() as u64 * 8);
+    assert_eq!(p.to_xml(&second.infoset), p.to_xml(&first.infoset));
 }
