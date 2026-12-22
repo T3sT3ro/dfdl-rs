@@ -385,7 +385,8 @@ impl TextCtx {
 
 /// Writes text in the encoding of `tc` (unparsing).
 pub fn write_text(st: &mut PState<'_>, tc: &TextCtx, s: &str, what: &str) -> PResult<()> {
-    let bit_order = tc.bit_order;
+    // Like decoding, an encoding with its own bit order uses it instead of dfdl:bitOrder.
+    let bit_order = tc.charset.required_bit_order().unwrap_or(tc.bit_order);
     for c in s.chars() {
         let c = tc.output_char(c);
         let out = &mut st.out;
