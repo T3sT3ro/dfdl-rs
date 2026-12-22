@@ -3,7 +3,7 @@
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::length::{self, Region};
 use crate::features::markup::{self, TextCtx, text_ctx};
-use crate::features::{binary, nil, parse_term, statements, text, unparse_term};
+use crate::features::{binary, nil, parse_term, statements, text, unparse_term, validation};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::{DelimiterPolicy, LengthUnits, NilKind, Representation};
@@ -537,6 +537,11 @@ fn unparse_prefixed(
             LengthUnits::Characters => bits / tc.and_then(|tc| tc.charset.fixed_width()).unwrap_or(8) as u64,
         };
         if n == guess {
+            // The range facets of the prefix type are always checked (spec 12.3.4).
+            if let Some(s) = pe.simple() {
+                validation::check_range(&s.facets, &Value::Integer(n.into()))
+                    .map_err(|m| st.ue_for(what, format!("The length prefix is not valid: {m}")))?;
+            }
             return Ok(());
         }
         guess = n;
