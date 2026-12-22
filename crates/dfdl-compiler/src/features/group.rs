@@ -13,9 +13,9 @@ use dfdl_core::props::{
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
 use dfdl_ir::Prop;
-use dfdl_ir::Term;
 use dfdl_ir::group::{Choice, Dispatch, Sequence};
 use dfdl_ir::markup::{Separator, zero_length_initiator};
+use dfdl_ir::{Content, Term};
 use std::sync::Arc;
 
 /// Lowers an xs:sequence or xs:choice. `outer` holds the property links of a group
@@ -200,6 +200,40 @@ fn check_positional(
 }
 
 /// The restrictions on the members of an unordered sequence (spec 14.3.1).
+/// Unparsing a hidden group fills in its elements, so every required element needs a
+/// default value or dfdl:outputValueCalc (spec 14.6). Of a hidden choice, only the first
+/// branch is unparsed (spec 15.1.4). Elements with dfdl:inputValueCalc have no
+/// representation (spec 17), so unparsing needs no value for them. The check is static, so
+/// it also applies to parsing.
+pub fn check_hidden(l: &Lowerer, t: &Term, in_choice: bool) -> Result<(), String> {
+    match t {
+        Term::Element(id) => {
+            let Some(Some(e)) = l.elements.get(id.0 as usize) else { return Ok(()) };
+            if e.occurs.min == 0
+                || e.output_value_calc.is_some()
+                || e.input_value_calc.is_some()
+                || e.default.is_some()
+                || e.fixed.is_some()
+            {
+                return Ok(());
+            }
+            match &e.content {
+                Content::Complex(inner) => check_hidden(l, inner, in_choice),
+                Content::Simple(_) => {
+                    let what = if in_choice { "hidden choice" } else { "hidden group" };
+                    Err(format!(
+                        "Element(s) of {what} must define dfdl:outputValueCalc or a default value, or be optional: \
+                         the required element {} is not defaultable",
+                        e.name.expanded()
+                    ))
+                }
+            }
+        }
+        Term::Sequence(s) => s.children.iter().try_for_each(|c| check_hidden(l, c, in_choice)),
+        Term::Choice(c) => c.branches.first().map_or(Ok(()), |b| check_hidden(l, b, true)),
+    }
+}
+
 fn check_unordered(
     l: &Lowerer,
     ps: &PropSet,

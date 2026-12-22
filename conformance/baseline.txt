@@ -651,7 +651,6 @@ org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: AS000
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: SeqGrp546
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: emptySequenceSDE
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupAttributeNotation
-org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupChoiceWithAllRequiredBranches
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupElementNotation
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupIVC
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupIgnoredProps
@@ -659,7 +658,6 @@ org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupLoo
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupRefDoesNotExist
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupRefEmptyString
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupSchemaFail
-org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupSeqWithRequiredElements
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: noContentComplexSDE
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: postfixTrailingGroupTwoDiscriminatorsCommitTwoChoices
 org/apache/daffodil/section14/sequence_groups/SequenceGroupDelimiters.tdml: delimiterScanning_03

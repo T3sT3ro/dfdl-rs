@@ -546,6 +546,8 @@ impl Lowerer {
                         what: "sequence (hidden group reference)".into(),
                     };
                     let t = group::lower_model_group(self, inner, g.doc, vec![outer], Ctx { hidden: true }, true)?;
+                    group::check_hidden(self, &t, false)
+                        .map_err(|m| Diagnostic::sde(m).with_loc(Some(x.loc.clone())))?;
                     self.leave();
                     return Ok((t, branch_key(&[Some(x)])));
                 }
