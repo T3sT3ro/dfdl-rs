@@ -8,8 +8,10 @@
 //! [`Expr`] implements [`fmt::Display`], which prints the expression in XPath syntax with
 //! the prefixes that the author wrote. Error messages use this form.
 
+use dfdl_core::ports::Function;
 use dfdl_core::{NamespaceScope, PrimType, QName, Value};
 use std::fmt;
+use std::sync::Arc;
 
 /// An expression.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,7 +26,8 @@ pub enum Expr {
     Path(Path),
     /// A primary expression followed by a predicate, such as `(../ex:a)[2]`.
     Filter { base: Box<Expr>, predicate: Box<Expr> },
-    /// A call of a built-in function or constructor.
+    /// A call of a built-in function or constructor, or of a function of the
+    /// [`StaticContext`](crate::StaticContext).
     FunctionCall(FunctionCall),
     /// Unary `-` or `+`.
     Unary { op: UnaryOp, operand: Box<Expr> },
@@ -107,7 +110,7 @@ impl NameTest {
     }
 }
 
-/// A call of a built-in function.
+/// A call of a function.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FunctionCall {
     /// The expanded name of the function.
@@ -120,6 +123,24 @@ pub struct FunctionCall {
     /// The namespace bindings in scope, kept only for functions that need them at run time
     /// (`fn:name`, which prints prefixed names).
     pub namespaces: Option<NamespaceScope>,
+    /// The function that implements a call of [`Func::User`].
+    pub user: Option<UserFunction>,
+}
+
+/// A function of the [`StaticContext`](crate::StaticContext), which is not part of DFDL.
+#[derive(Clone)]
+pub struct UserFunction(pub Arc<dyn Function>);
+
+impl fmt::Debug for UserFunction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "UserFunction({})", self.0.name())
+    }
+}
+
+impl PartialEq for UserFunction {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -386,6 +407,10 @@ pub enum Func {
     Pow,
     /// `math:pi()`
     Pi,
+
+    /// A function of the [`StaticContext`](crate::StaticContext), such as a user-defined
+    /// function of Daffodil. [`FunctionCall::user`] holds it.
+    User,
 }
 
 impl Expr {
@@ -445,6 +470,7 @@ impl Expr {
             Expr::Literal(v) => Some(v.prim_type()),
             Expr::Variable(_) | Expr::Path(_) => None,
             Expr::Filter { base, .. } => base.static_type(),
+            Expr::FunctionCall(FunctionCall { user: Some(u), .. }) => Some(u.0.result()),
             Expr::FunctionCall(c) => {
                 let arg_types: Vec<Option<PrimType>> = c.args.iter().map(Expr::static_type).collect();
                 c.func.result_type(&arg_types)

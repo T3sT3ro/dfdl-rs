@@ -14,7 +14,7 @@ dfdl-rs follows a hexagonal layout: the processor in the middle does no I/O, and
   └──────────────────────────┘   └──────────────────────┘   └───────────────┘
 ```
 
-- **Ports** are traits in `dfdl-core::ports`: `SchemaResolver` loads schema documents for the compiler, `InfosetOutputter` receives the infoset, and `Layer` transforms the data of a sequence (`dfdlx:layer`, a Daffodil extension). The compiler reads XML only as the neutral `XmlElement` tree from `dfdl-core::xml`.
+- **Ports** are traits in `dfdl-core::ports`: `SchemaResolver` loads schema documents for the compiler, `InfosetOutputter` receives the infoset, `Layer` transforms the data of a sequence (`dfdlx:layer`, a Daffodil extension), and `Function` is a function that expressions can call (Daffodil's user-defined functions). The compiler reads XML only as the neutral `XmlElement` tree from `dfdl-core::xml`.
 - **The IR** (`dfdl-ir`) is the contract between the compiler and its consumers. Every DFDL property is resolved during compilation: a value is a constant or a compiled expression (`Prop<T>`), so consumers never deal with XML or property scoping.
 - **The runtime** (`dfdl-runtime`) interprets the IR with recursive descent. Points of uncertainty save and restore the parser state (position, infoset, variables).
 - **Daffodil extensions** that can be separated live in the adapter crate `dfdl-daffodil`: its layers implement the `Layer` port, and it holds the schemas that define their variables. The facade `dfdl` adds them with the cargo feature `daffodil`, which is on by default; the compiler and the runtime only know the port.

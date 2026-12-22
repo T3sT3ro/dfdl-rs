@@ -108,6 +108,56 @@ impl fmt::Debug for Layers {
     }
 }
 
+/// A function that expressions call by its expanded name, such as a user-defined function
+/// of Daffodil. Calls with constant arguments are computed when the schema is compiled.
+pub trait Function: Send + Sync {
+    fn name(&self) -> QName;
+
+    /// The types of the parameters. The arguments of a call are converted to them.
+    fn parameters(&self) -> &[PrimType];
+
+    /// The type of the result.
+    fn result(&self) -> PrimType;
+
+    /// Computes the result. An error is a processing error at run time.
+    fn call(&self, args: &[Value]) -> Result<Value, String>;
+}
+
+/// The functions that expressions can call, in addition to the functions of DFDL. Copies
+/// share the functions.
+#[derive(Clone, Default)]
+pub struct Functions(Arc<BTreeMap<QName, Arc<dyn Function>>>);
+
+impl Functions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a function. It replaces a function with the same name.
+    pub fn add(&mut self, function: Arc<dyn Function>) {
+        Arc::make_mut(&mut self.0).insert(function.name(), function);
+    }
+
+    /// Adds the functions of `other`. They replace functions with the same names.
+    pub fn extend(&mut self, other: &Functions) {
+        Arc::make_mut(&mut self.0).extend(other.0.iter().map(|(k, v)| (k.clone(), v.clone())));
+    }
+
+    pub fn get(&self, name: &QName) -> Option<&Arc<dyn Function>> {
+        self.0.get(name)
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &QName> {
+        self.0.keys()
+    }
+}
+
+impl fmt::Debug for Functions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.0.keys()).finish()
+    }
+}
+
 /// Receives the infoset as a stream of events, for example to write XML or JSON.
 pub trait InfosetOutputter {
     fn start_element(&mut self, name: &QName, nilled: bool);
