@@ -383,8 +383,19 @@ fn expect_errors(t: &TestCase, diags: &[Diagnostic], what: &str) -> (Status, Str
     }
 }
 
-/// The kinds of error that TDML test cases name, most specific first.
-const KINDS: [(&str, &[DiagKind]); 4] = [
+/// The kinds of error that TDML test cases name, most specific first. Daffodil reports a
+/// failed expression as an expression evaluation error inside a processing error or a
+/// schema definition error.
+const KINDS: [(&str, &[DiagKind]); 5] = [
+    (
+        "expression evaluation error",
+        &[
+            DiagKind::ParseError,
+            DiagKind::UnparseError,
+            DiagKind::RuntimeSchemaDefinitionError,
+            DiagKind::SchemaDefinitionError,
+        ],
+    ),
     ("runtime schema definition error", &[DiagKind::RuntimeSchemaDefinitionError, DiagKind::SchemaDefinitionError]),
     ("schema definition error", &[DiagKind::SchemaDefinitionError, DiagKind::RuntimeSchemaDefinitionError]),
     ("unparse error", &[DiagKind::UnparseError]),
