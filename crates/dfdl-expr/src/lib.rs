@@ -19,6 +19,7 @@ mod tests;
 
 use dfdl_core::props::LengthUnits;
 use dfdl_core::{NamespaceScope, PrimType, QName, Value};
+use num_bigint::BigInt;
 use std::fmt;
 
 pub use ast::{Expr, Func};
@@ -127,6 +128,13 @@ pub trait Context {
 
     /// `dfdl:checkConstraints(node)`: whether the value satisfies its XSD facets.
     fn check_constraints(&self, n: Self::Node) -> Result<bool, ExprError>;
+
+    /// `dfdlx:lookAhead(offset, bits)`: the unsigned integer in the `bits` bits that start
+    /// `offset` bits after the current position of the parser.
+    fn look_ahead(&self, offset: u64, bits: u64) -> Result<BigInt, ExprError> {
+        let _ = (offset, bits);
+        Err(ExprError::dynamic("dfdlx:lookAhead can only be used while parsing"))
+    }
 
     /// The declared XSD type of a simple element, if known.
     ///

@@ -5,7 +5,9 @@ use dfdl_core::infoset::NodeId;
 use dfdl_core::props::LengthUnits;
 use dfdl_core::{DiagKind, Diagnostic, PrimType, QName, Value};
 use dfdl_expr::{CompiledExpr, Context, ExprError, ExprErrorKind};
+use dfdl_io::ByteOrder;
 use dfdl_ir::{ElementId, Prop};
+use num_bigint::{BigInt, Sign};
 
 /// A node handle for expressions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,6 +142,20 @@ impl Context for ExprCtx<'_, '_> {
             self.value(n)?;
         }
         Ok(crate::features::validation::check_node(self.st, id).is_ok())
+    }
+
+    /// Reads the bits as a big-endian number in the current bit order.
+    fn look_ahead(&self, offset: u64, bits: u64) -> Result<BigInt, ExprError> {
+        let pos = self.st.pos + offset;
+        let bytes = self.st.input.read_unsigned_le_bytes(pos, bits, ByteOrder::BigEndian, self.st.bit_order);
+        let available = self.st.input.bit_len().saturating_sub(self.st.pos);
+        bytes.map(|le| BigInt::from_bytes_le(Sign::Plus, &le)).ok_or_else(|| {
+            ExprError::dynamic(format!(
+                "dfdlx:lookAhead: insufficient bits available: it needs {} bit(s) after the current position, \
+                 but only {available} are available",
+                offset + bits
+            ))
+        })
     }
 
     fn prim_type(&self, n: NodeRef) -> Option<PrimType> {

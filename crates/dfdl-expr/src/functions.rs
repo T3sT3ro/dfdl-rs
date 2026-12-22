@@ -11,6 +11,10 @@ use dfdl_core::{Calendar, PrimType, Value};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 use std::str::FromStr;
+
+/// The farthest that `dfdlx:lookAhead` may read past the current position, in bits. Daffodil
+/// has the same limit.
+const LOOK_AHEAD_LIMIT: u64 = 512;
 use std::sync::OnceLock;
 
 impl Func {
@@ -95,6 +99,7 @@ impl Func {
                 "bitNot" => BitNot,
                 "doubleFromRawLong" => DoubleFromRawLong,
                 "doubleToRawLong" => DoubleToRawLong,
+                "lookAhead" => LookAhead,
                 _ => return None,
             },
             ns::DAF => match local {
@@ -123,7 +128,9 @@ impl Func {
             RoundHalfToEven => (1, Some(2)),
             StringLength | String | LocalName | Name | NamespaceUri => (0, Some(1)),
             Contains | StartsWith | EndsWith | SubstringBefore | SubstringAfter | DateTime | Trace | ValueLength
-            | ContentLength | TestBit | LeftShift | RightShift | BitAnd | BitOr | BitXor | Pow => (2, Some(2)),
+            | ContentLength | TestBit | LeftShift | RightShift | BitAnd | BitOr | BitXor | Pow | LookAhead => {
+                (2, Some(2))
+            }
             CheckRangeInclusive | CheckRangeExclusive => (3, Some(3)),
             SetBits => (8, Some(8)),
             Error => (0, Some(3)),
@@ -142,7 +149,7 @@ impl Func {
         use Func::*;
         match self {
             OccursIndex | ValueLength | ContentLength | CheckConstraints | CheckRangeInclusive
-            | CheckRangeExclusive | Nilled | Trace | Error => true,
+            | CheckRangeExclusive | Nilled | Trace | Error | LookAhead => true,
             StringLength | String | LocalName | Name | NamespaceUri => nargs == 0,
             _ => false,
         }
@@ -171,6 +178,7 @@ impl Func {
             DateTime => PrimType::DateTime,
             OccursIndex => PrimType::Long,
             ValueLength | ContentLength => PrimType::UnsignedLong,
+            LookAhead => PrimType::NonNegativeInteger,
             SetBits => PrimType::UnsignedByte,
             DoubleFromRawLong | Pow | Pi => PrimType::Double,
             DoubleToRawLong => PrimType::Long,
@@ -499,6 +507,17 @@ pub(crate) fn call<C: Context>(
         }
 
         OccursIndex => one(Value::Integer(BigInt::from(ev.ctx.occurs_index()?))),
+        LookAhead => {
+            let (offset, bits) = (a.unsigned_int(0, "offset")?, a.unsigned_int(1, "bit size")?);
+            if offset + bits > LOOK_AHEAD_LIMIT {
+                return Err(a.type_err(format!(
+                    "the look-ahead distance of {} bits exceeds the implementation-defined limit of \
+                     {LOOK_AHEAD_LIMIT} bits",
+                    offset + bits
+                )));
+            }
+            one(Value::Integer(ev.ctx.look_ahead(offset, bits)?))
+        }
         ValueLength | ContentLength => {
             let n = a.node(0)?;
             let units = ev.length_units(&a.string(1)?, &call.lexical)?;
@@ -690,6 +709,15 @@ impl<C: Context> Args<'_, '_, C> {
         } else {
             Err(self.type_err(format!("the argument '{v}' must be numeric, but has type {}", v.prim_type())))
         }
+    }
+
+    /// The argument as an `xs:unsignedInt`. A value out of its range is a Schema Definition
+    /// Error.
+    fn unsigned_int(&self, i: usize, what: &str) -> Result<u64, ExprError> {
+        let v = self.integer(i)?;
+        v.to_u32()
+            .map(u64::from)
+            .ok_or_else(|| self.type_err(format!("the {what} {v} is out of range for xs:unsignedInt")))
     }
 
     fn double(&self, i: usize) -> Result<f64, ExprError> {
