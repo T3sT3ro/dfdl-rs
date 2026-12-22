@@ -47,8 +47,19 @@ pub fn lower_term_common(
             n * unit_bits
         }
     };
-    let leading_skip_bits = if has_rep { ps.u64_or("leadingSkip", 0)? * unit_bits } else { 0 };
-    let trailing_skip_bits = if has_rep { ps.u64_or("trailingSkip", 0)? * unit_bits } else { 0 };
+    let skip = |name: &str| -> Result<u64, Diagnostic> {
+        let bits = if has_rep { ps.u64_or(name, 0)?.saturating_mul(unit_bits) } else { 0 };
+        let limit = l.opts.tunables.max_skip_length_in_bytes.saturating_mul(8);
+        if bits > limit {
+            return Err(ps.sde(format!(
+                "Tunable Limit Exceeded: Property {name} is {bits} bits, which is larger than the limit of {limit} \
+                 bits (tunable maxSkipLengthInBytes)"
+            )));
+        }
+        Ok(bits)
+    };
+    let leading_skip_bits = skip("leadingSkip")?;
+    let trailing_skip_bits = skip("trailingSkip")?;
     let has_markup = markup.initiator.is_some() || markup.terminator.is_some();
     let encoding = if has_rep && (needs_text || has_markup) {
         Some(lower_encoding(ps)?)

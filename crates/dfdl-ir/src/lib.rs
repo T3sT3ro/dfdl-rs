@@ -98,6 +98,8 @@ pub struct Tunables {
     /// The range of the years of the era of parsed xs:date and xs:dateTime values.
     pub min_valid_year: i64,
     pub max_valid_year: i64,
+    /// The largest dfdl:leadingSkip and dfdl:trailingSkip in bytes.
+    pub max_skip_length_in_bytes: u64,
     /// The largest length of an xs:hexBinary value in bytes.
     pub max_hex_binary_length_in_bytes: u64,
     /// The range of dfdl:binaryDecimalVirtualPoint.
@@ -122,6 +124,7 @@ impl Default for Tunables {
             max_occurs_bounds: i32::MAX as u64,
             min_valid_year: 0,
             max_valid_year: 9999,
+            max_skip_length_in_bytes: 1024,
             max_hex_binary_length_in_bytes: (1 << 30) - 1,
             min_binary_decimal_virtual_point: -200,
             max_binary_decimal_virtual_point: 200,
@@ -146,6 +149,7 @@ impl Tunables {
             "maxOccursBounds" => self.max_occurs_bounds = parse(name, value)?,
             "minValidYear" => self.min_valid_year = parse(name, value)?,
             "maxValidYear" => self.max_valid_year = parse(name, value)?,
+            "maxSkipLengthInBytes" => self.max_skip_length_in_bytes = parse(name, value)?,
             "maxHexBinaryLengthInBytes" => self.max_hex_binary_length_in_bytes = parse(name, value)?,
             "minBinaryDecimalVirtualPoint" => self.min_binary_decimal_virtual_point = parse(name, value)?,
             "maxBinaryDecimalVirtualPoint" => self.max_binary_decimal_virtual_point = parse(name, value)?,
