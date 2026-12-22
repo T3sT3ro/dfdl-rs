@@ -408,7 +408,7 @@ fn numeric_functions() {
     assert_eq!(ok("math:pow(-2, -3)"), Value::Double(-0.125));
     assert_eq!(ok("math:pow(0e0, -3)"), Value::Double(f64::INFINITY));
     assert_eq!(err("fn:floor('x')").kind, ExprErrorKind::Static);
-    assert_eq!(err("fn:floor(../../ex:hdr/ex:name)").kind, ExprErrorKind::Dynamic);
+    assert_eq!(err("fn:floor(../../ex:hdr/ex:name)").kind, ExprErrorKind::RuntimeSde);
 }
 
 #[test]
@@ -538,7 +538,7 @@ fn daffodil_extensions() {
 #[test]
 fn sequence_functions() {
     assert_eq!(ok("fn:exactly-one(../ex:idx)"), Value::int(2));
-    assert_eq!(err("fn:exactly-one(../ex:arr)").kind, ExprErrorKind::Dynamic);
+    assert_eq!(err("fn:exactly-one(../ex:arr)").kind, ExprErrorKind::RuntimeSde);
     assert_eq!(s("fn:data(../ex:arr[1])"), "a");
     assert_eq!(err("fn:count(.)").kind, ExprErrorKind::Static);
 }
