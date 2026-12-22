@@ -4,14 +4,23 @@
 //! The data is first read into separate fields (year, month, day of week, ...). The
 //! fields are then combined into a date and time following the rules of ICU's Calendar.
 
+use crate::expr_ctx::{self, NodeRef};
+use crate::state::{PResult, PState};
 use dfdl_core::props::{CalendarPatternKind, CheckPolicy};
 use dfdl_core::value::{civil_from_days, days_from_civil, days_in_month};
 use dfdl_core::{Calendar, PrimType, Value};
 use dfdl_ir::calendar_pattern::Token;
 use dfdl_ir::text::TextCalendar;
 
-/// Parses the text of a calendar.
-pub fn parse(text: &str, prim: PrimType, c: &TextCalendar) -> Result<Value, String> {
+mod names;
+
+/// The value of dfdl:calendarLanguage for an element.
+pub fn language(st: &PState<'_>, c: &TextCalendar, cur: Option<NodeRef>, what: &str) -> PResult<String> {
+    expr_ctx::prop(st, &c.language, cur, what, |v| dfdl_ir::text::calendar_language(&v.to_canonical_string()))
+}
+
+/// Parses the text of a calendar. `language` is the dfdl:calendarLanguage.
+pub fn parse(text: &str, prim: PrimType, c: &TextCalendar, language: &str) -> Result<Value, String> {
     let implicit =
         c.pattern_kind == CalendarPatternKind::Implicit || c.tokens.iter().any(|t| matches!(t, Token::Field('I', _)));
     let tokens = if implicit { implicit_tokens(prim) } else { c.tokens.clone() };
@@ -23,7 +32,7 @@ pub fn parse(text: &str, prim: PrimType, c: &TextCalendar) -> Result<Value, Stri
             format!("Unable to parse {prim} from text '{text}' using pattern '{}': {m}", c.pattern)
         }
     };
-    let fields = read_fields(text, &tokens, c, strict).map_err(fail)?;
+    let fields = read_fields(text, &tokens, c, names::names(language), strict).map_err(fail)?;
     let mut cal = resolve(&fields, c, prim, strict).map_err(fail)?;
     // Daffodil does not give times the UTC zone from calendarTimeZone, only other zones.
     if cal.tz_minutes.is_none() && (prim != PrimType::Time || c.time_zone != Some(0)) {
@@ -91,22 +100,6 @@ fn is_numeric(c: char, n: usize) -> bool {
         _ => false,
     }
 }
-
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /// Time zone names with their standard offsets in minutes.
 const ZONE_NAMES: &[(&str, i32)] = &[
@@ -254,7 +247,13 @@ fn range(what: &str, v: i64, lo: i64, hi: i64, strict: bool) -> Result<i64, Stri
     Ok(v)
 }
 
-fn read_fields(text: &str, tokens: &[Token], c: &TextCalendar, strict: bool) -> Result<Fields, String> {
+fn read_fields(
+    text: &str,
+    tokens: &[Token],
+    c: &TextCalendar,
+    names: &names::Names,
+    strict: bool,
+) -> Result<Fields, String> {
     let chars: Vec<char> = text.chars().collect();
     let mut r = Reader { s: &chars, j: 0 };
     let mut f = Fields::default();
@@ -301,9 +300,7 @@ fn read_fields(text: &str, tokens: &[Token], c: &TextCalendar, strict: bool) -> 
                 f.year = Some(y);
             }
             'M' if n >= 3 => {
-                let i = r
-                    .name(MONTHS.iter().copied().chain(MONTHS.iter().map(|m| &m[..3])))
-                    .ok_or_else(|| unexpected(&r, "a month name"))?;
+                let i = r.name(names.month_candidates()).ok_or_else(|| unexpected(&r, "a month name"))?;
                 f.month = Some((i % 12) as i64 + 1);
             }
             'M' => f.month = Some(range("month", num(&mut r, "a month")?, 1, 12, strict)?),
@@ -315,9 +312,7 @@ fn read_fields(text: &str, tokens: &[Token], c: &TextCalendar, strict: bool) -> 
             'w' => f.week_of_year = Some(range("week of year", num(&mut r, "a week")?, 1, 53, strict)?),
             'W' => f.week_of_month = Some(range("week of month", num(&mut r, "a week")?, 0, 6, strict)?),
             'E' | 'e' if letter == 'E' || n >= 3 => {
-                let i = r
-                    .name(DAYS.iter().copied().chain(DAYS.iter().map(|d| &d[..3])).chain(DAYS.iter().map(|d| &d[..2])))
-                    .ok_or_else(|| unexpected(&r, "a day name"))?;
+                let i = r.name(names.day_candidates()).ok_or_else(|| unexpected(&r, "a day name"))?;
                 f.day_of_week = Some((i % 7) as i64 + 1);
             }
             'e' => f.local_day_of_week = Some(range("day of week", num(&mut r, "a day of the week")?, 1, 7, strict)?),
@@ -467,7 +462,8 @@ fn resolve(f: &Fields, c: &TextCalendar, prim: PrimType, strict: bool) -> Result
 }
 
 /// Formats a calendar value as text (unparsing), the inverse of [`parse`].
-pub fn format(v: &Value, prim: PrimType, c: &TextCalendar) -> Result<String, String> {
+pub fn format(v: &Value, prim: PrimType, c: &TextCalendar, language: &str) -> Result<String, String> {
+    let names = names::names(language);
     let cal = match v {
         Value::Date(c) | Value::Time(c) | Value::DateTime(c) => c.clone(),
         other => return Err(format!("Cannot format {} as {prim}", other.prim_type())),
@@ -502,16 +498,16 @@ pub fn format(v: &Value, prim: PrimType, c: &TextCalendar) -> Result<String, Str
                     'y' if cal.year <= 0 => num(&mut out, 1 - cal.year, n),
                     'y' | 'u' | 'Y' if n == 2 => num(&mut out, cal.year.rem_euclid(100), 2),
                     'y' | 'u' | 'Y' => num(&mut out, cal.year, n),
-                    'M' | 'L' if n >= 4 => out.push_str(MONTHS[cal.month as usize - 1]),
-                    'M' | 'L' if n == 3 => out.push_str(&MONTHS[cal.month as usize - 1][..3]),
+                    'M' | 'L' if n >= 4 => out.push_str(names.months[cal.month as usize - 1]),
+                    'M' | 'L' if n == 3 => out.push_str(names.months_short[cal.month as usize - 1]),
                     'M' | 'L' => num(&mut out, cal.month as i64, n),
                     'd' => num(&mut out, cal.day as i64, n),
                     'D' => num(&mut out, days - days_from_civil(cal.year, 1, 1) + 1, n),
                     'F' => num(&mut out, (cal.day as i64 - 1) / 7 + 1, n),
                     'W' => num(&mut out, week(c, days_from_civil(cal.year, cal.month as u32, 1), days), n),
                     'w' => num(&mut out, week_of_year(c, cal.year, days), n),
-                    'E' if n >= 4 => out.push_str(DAYS[weekday(days) as usize - 1]),
-                    'E' => out.push_str(&DAYS[weekday(days) as usize - 1][..3]),
+                    'E' if n >= 4 => out.push_str(names.days[weekday(days) as usize - 1]),
+                    'E' => out.push_str(names.days_short[weekday(days) as usize - 1]),
                     'e' => {
                         let local = (weekday(days) - c.first_day_of_week as i64).rem_euclid(7) + 1;
                         num(&mut out, local, n)
@@ -624,11 +620,12 @@ mod tests {
             first_day_of_week: 1,
             days_in_first_week: 1,
             century_start: 53,
+            language: dfdl_ir::Prop::Const("en".into()),
         }
     }
 
     fn date(pattern: &str, text: &str) -> Result<String, String> {
-        parse(text, PrimType::Date, &cal(pattern, CheckPolicy::Strict)).map(|v| v.to_canonical_string())
+        parse(text, PrimType::Date, &cal(pattern, CheckPolicy::Strict), "en").map(|v| v.to_canonical_string())
     }
 
     #[test]
@@ -646,15 +643,31 @@ mod tests {
     }
 
     #[test]
+    fn calendar_languages() {
+        let c = cal("EEEE d MMMM yyyy", CheckPolicy::Strict);
+        let v = parse("Freitag 1 März 2013", PrimType::Date, &c, "de-1996").unwrap();
+        assert_eq!(v.to_canonical_string(), "2013-03-01");
+        // Names are read without regard to case, and in their short forms too.
+        let v = parse("Lunes 4 Nov 2013", PrimType::Date, &c, "es_MX").unwrap();
+        assert_eq!(v.to_canonical_string(), "2013-11-04");
+        // Russian month names in a date are inflected. The names on their own are read too.
+        assert_eq!(format(&v, PrimType::Date, &c, "ru-RU").unwrap(), "понедельник 4 ноября 2013");
+        let v = parse("понедельник 4 ноябрь 2013", PrimType::Date, &c, "ru").unwrap();
+        assert_eq!(v.to_canonical_string(), "2013-11-04");
+        // Other languages use the English names.
+        assert_eq!(format(&v, PrimType::Date, &c, "xx").unwrap(), "Monday 4 November 2013");
+    }
+
+    #[test]
     fn implicit_and_lax() {
         let lax = cal("", CheckPolicy::Lax);
-        let v = parse("2000-12-45", PrimType::Date, &lax).unwrap();
+        let v = parse("2000-12-45", PrimType::Date, &lax, "en").unwrap();
         assert_eq!(v.to_canonical_string(), "2001-01-14");
-        let v = parse("28:62:90+00:00", PrimType::Time, &lax).unwrap();
+        let v = parse("28:62:90+00:00", PrimType::Time, &lax, "en").unwrap();
         assert_eq!(v.to_canonical_string(), "05:03:30Z");
         let strict = cal("", CheckPolicy::Strict);
-        assert!(parse("13:99:50-0800", PrimType::Time, &strict).unwrap_err().contains("valid range"));
-        let v = parse("2013-01-31T23:12:30.5Z", PrimType::DateTime, &strict).unwrap();
+        assert!(parse("13:99:50-0800", PrimType::Time, &strict, "en").unwrap_err().contains("valid range"));
+        let v = parse("2013-01-31T23:12:30.5Z", PrimType::DateTime, &strict, "en").unwrap();
         assert_eq!(v.to_canonical_string(), "2013-01-31T23:12:30.5Z");
     }
 }

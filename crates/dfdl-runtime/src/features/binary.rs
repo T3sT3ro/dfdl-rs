@@ -406,7 +406,8 @@ fn parse_calendar(
             };
             let digits = tc.pattern.chars().filter(|c| c.is_ascii_alphabetic()).count();
             let text = format!("{:0>width$}", v.to_string(), width = digits);
-            crate::features::calendar::parse(&text, s.prim, tc).map_err(|m| st.pe_for(what, m))
+            // A packed calendar has only digits, so the language does not matter.
+            crate::features::calendar::parse(&text, s.prim, tc, "en").map_err(|m| st.pe_for(what, m))
         }
     }
 }
@@ -604,7 +605,8 @@ fn unparse_calendar(
             let Some(tc) = s.text.as_ref().and_then(|t| t.calendar.as_ref()) else {
                 return Err(st.sde(what, "A packed calendar needs dfdl:calendarPattern"));
             };
-            let text = crate::features::calendar::format(v, s.prim, tc).map_err(|m| st.ue_for(what, m))?;
+            // A packed calendar has only digits, so the language does not matter.
+            let text = crate::features::calendar::format(v, s.prim, tc, "en").map_err(|m| st.ue_for(what, m))?;
             if !text.bytes().all(|c| c.is_ascii_digit()) {
                 return Err(st.sde(
                     what,

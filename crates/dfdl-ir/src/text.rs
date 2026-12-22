@@ -98,6 +98,25 @@ pub struct TextCalendar {
     pub first_day_of_week: u8,
     pub days_in_first_week: u8,
     pub century_start: u8,
+    /// dfdl:calendarLanguage, for the names of months and days.
+    pub language: Prop<String>,
+}
+
+/// Checks the syntax of dfdl:calendarLanguage (spec 13.11):
+/// `([A-Za-z]{1,8}([\-_][A-Za-z0-9]{1,8})*)`.
+pub fn calendar_language(v: &str) -> Result<String, String> {
+    let mut parts = v.split(['-', '_']);
+    let first_ok =
+        parts.next().is_some_and(|p| (1..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphabetic()));
+    let rest_ok = parts.all(|p| (1..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()));
+    if first_ok && rest_ok {
+        Ok(v.to_string())
+    } else {
+        Err(format!(
+            "Syntax error in the dfdl:calendarLanguage property: '{v}' is not a language identifier, which must \
+             match ([A-Za-z]{{1,8}}([\\-_][A-Za-z0-9]{{1,8}})*)"
+        ))
+    }
 }
 
 /// Decodes the value of a property that holds plain text, such as textStandardExponentRep.

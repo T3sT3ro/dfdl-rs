@@ -98,7 +98,8 @@ pub fn convert(st: &PState<'_>, prim: PrimType, rep: &TextRep, text: &str, node:
         }
         p if p.is_calendar() => {
             let c = rep.calendar.as_ref().expect("text calendars have calendar properties");
-            calendar::parse(text, p, c).map_err(fail)
+            let language = calendar::language(st, c, Some(crate::expr_ctx::NodeRef::Real(node)), what)?;
+            calendar::parse(text, p, c, &language).map_err(fail)
         }
         other => Err(fail(format!("Text representation of {other} is not supported"))),
     }
@@ -126,7 +127,8 @@ pub fn format(st: &PState<'_>, prim: PrimType, rep: &TextRep, v: &Value, node: N
         }
         (p, v) if p.is_calendar() => {
             let c = rep.calendar.as_ref().expect("text calendars have calendar properties");
-            calendar::format(v, p, c).map_err(fail)
+            let language = calendar::language(st, c, Some(crate::expr_ctx::NodeRef::Real(node)), what)?;
+            calendar::format(v, p, c, &language).map_err(fail)
         }
         (_, v) => Ok(v.to_canonical_string()),
     }
