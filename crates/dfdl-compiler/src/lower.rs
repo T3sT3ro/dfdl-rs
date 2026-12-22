@@ -10,7 +10,7 @@ use crate::props::{ChainLink, PropSet};
 use crate::schema_set::{DocId, Global, SchemaSet};
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
-use dfdl_core::{Diagnostic, PrimType, QName};
+use dfdl_core::{Diagnostic, PrimType, QName, Value};
 use dfdl_ir::{Content, Element, ElementId, Facets, Schema, Term};
 use std::sync::Arc;
 
@@ -244,6 +244,14 @@ impl Lowerer {
         let has_rep = ivc.is_none();
         let (content, simple_info) = match ty {
             TypeInfo::Simple { prim, facets, .. } => {
+                // A constant number that does not fit the type is a Schema Definition Error.
+                // A string is converted from its lexical form when parsing, which can fail
+                // with a Parse Error.
+                if let Some(Ok(v)) = ivc.as_ref().and_then(|e| e.constant_result())
+                    && !matches!(v, Value::String(_))
+                {
+                    v.cast_to(prim).map_err(|m| ps.sde(format!("dfdl:inputValueCalc: {m}")))?;
+                }
                 let st = simple::lower(self, &ps, prim, facets, has_rep)?;
                 (None, Some(st))
             }
