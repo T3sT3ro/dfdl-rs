@@ -278,8 +278,8 @@ fn left_over(data: &[u8], consumed: u64) -> String {
     let head = &rest[..rest.len().min(16)];
     let more = if head.len() < rest.len() { " ..." } else { "" };
     let shown = match std::str::from_utf8(head) {
-        Ok(s) => format!("{s:?}{more}"),
-        Err(_) => format!("{}{more}", head.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")),
+        Ok(s) if !s.chars().any(char::is_control) => format!("\"{s}\"{more}"),
+        _ => format!("{}{more}", head.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ")),
     };
     format!("Left over data: {} byte(s) after byte {} were not parsed: {shown}", rest.len(), consumed / 8)
 }

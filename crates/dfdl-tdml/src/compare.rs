@@ -38,7 +38,9 @@ impl Cx<'_> {
                 return Err(format!("{path}: expected a complex element, found a simple one"));
             }
             for (i, (k, ek)) in kids.iter().zip(&e.children).enumerate() {
-                self.node(a, *k, ek, &format!("{path}/{}[{}]", ek.local, i + 1))?;
+                // The position among the siblings of the same name, as in XPath.
+                let n = e.children[..=i].iter().filter(|c| c.local == ek.local).count();
+                self.node(a, *k, ek, &format!("{path}/{}[{n}]", ek.local))?;
             }
             if kids.len() != e.children.len() {
                 let names = |v: Vec<String>| v.join(", ");

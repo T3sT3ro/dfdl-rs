@@ -8,7 +8,6 @@ license.workspace = true
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 dfdl.workspace = true
-dfdl-core.workspace = true
 dfdl-tdml.workspace = true
 
 [features]

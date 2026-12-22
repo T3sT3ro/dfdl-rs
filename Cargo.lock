@@ -192,7 +192,6 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "dfdl",
- "dfdl-core",
  "dfdl-tdml",
 ]
 
