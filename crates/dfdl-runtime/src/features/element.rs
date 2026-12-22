@@ -416,8 +416,9 @@ fn complex(
     tc: Option<&TextCtx>,
     nil: NilMode,
 ) -> PResult<()> {
-    let start = st.pos;
     let end = length::complex_end(st, e, node, tc)?;
+    // The content starts after the length prefix, if there is one.
+    let start = st.pos;
     if nil != NilMode::Never && nil::complex_can_be_nil(e) {
         let empty = match end {
             Some(end) => end == start,
@@ -437,6 +438,11 @@ fn complex(
     st.parent = Some(node);
     if let Some(end) = end {
         st.limit = end;
+        // A known length can be used by expressions in the content (dfdl:contentLength).
+        // The value length is the same until the content shows unused bits at the end.
+        let n = st.infoset.node_mut(node);
+        n.content_range = Some((start, end));
+        n.value_range = Some((start, end));
     }
     let r = parse_term(st, term, false);
     st.parent = saved_parent;
