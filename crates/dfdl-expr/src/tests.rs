@@ -478,7 +478,7 @@ fn date_time_functions() {
     assert_eq!(s("dfdl:timeZoneFromDateTime(../../ex:when)"), "-05:00");
     assert_eq!(s("dfdl:timeZoneFromDate(xs:date('1999-05-31'))"), "");
     assert_eq!(s("dfdl:timeZoneFromTime(xs:time('13:20:00Z'))"), "+00:00");
-    assert_eq!(err("fn:year-from-date(../../ex:when)").kind, ExprErrorKind::Dynamic);
+    assert_eq!(err("fn:year-from-date(../../ex:when)").kind, ExprErrorKind::RuntimeSde);
     assert_eq!(err("fn:year-from-date(xs:dateTime('2014-10-23T04:55:30'))").kind, ExprErrorKind::Static);
 }
 
