@@ -325,15 +325,10 @@ org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdm
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: packed7BitASCII_unparse3
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: xml_illegal_chars_01
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: xml_illegal_chars_02
-org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: alignmentStringErr
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: alignmentUnitsInvalid
-org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: encodingAlignmentUtf32be
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: fillByte_04
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: leadingSkip2
-org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: leftAndRightFramingArray01
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_0
-org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: trailingSkipDelimited02
-org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: trailingSkipDelimited04
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: DelimProp_06
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: DelimProp_10
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Infix
