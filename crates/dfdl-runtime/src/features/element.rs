@@ -310,7 +310,7 @@ fn simple(
                 if nil != NilMode::Never
                     && n.is_multiple_of(8)
                     && let Some(bytes) = st.input.read_bytes(start, n / 8, st.bit_order)
-                    && nil::bytes_are_nil(e, &bytes, tc.map(|t| t.charset))
+                    && nil::binary_is_nil(e, &bytes, tc.map(|t| t.charset))
                 {
                     st.pos = start + n;
                     st.infoset.node_mut(node).content_range = Some((start, st.pos));
