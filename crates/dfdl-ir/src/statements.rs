@@ -28,7 +28,7 @@ impl Statements {
 pub enum Test {
     Expr(Arc<CompiledExpr>),
     /// A regular expression that must match at the start of the term's data.
-    Pattern(String),
+    Pattern(crate::regex::DfdlRegex),
 }
 
 /// A dfdl:assert or dfdl:discriminator.

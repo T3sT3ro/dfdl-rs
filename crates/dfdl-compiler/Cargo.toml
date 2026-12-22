@@ -10,7 +10,6 @@ dfdl-core.workspace = true
 dfdl-expr.workspace = true
 dfdl-ir.workspace = true
 dfdl-io.workspace = true
-regex.workspace = true
 
 [lints]
 workspace = true

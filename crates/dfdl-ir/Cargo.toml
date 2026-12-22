@@ -9,6 +9,7 @@ license.workspace = true
 dfdl-core.workspace = true
 dfdl-expr.workspace = true
 dfdl-io.workspace = true
+fancy-regex.workspace = true
 
 [lints]
 workspace = true

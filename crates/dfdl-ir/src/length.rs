@@ -18,7 +18,7 @@ pub enum Length {
     /// dfdl:prefixLengthType type; it is not part of the infoset.
     Prefixed { prefix: ElementId, includes_prefix_length: bool, units: LengthUnits },
     /// The longest match of a regular expression at the current position.
-    Pattern { regex: String },
+    Pattern { regex: crate::regex::DfdlRegex },
     /// Ends where the enclosing element's content ends.
     EndOfParent,
 }

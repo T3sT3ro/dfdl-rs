@@ -7,6 +7,7 @@ use crate::schema_set::DocId;
 use dfdl_core::Diagnostic;
 use dfdl_core::props::{FailureType, TestKind};
 use dfdl_core::xml::XmlElement;
+use dfdl_ir::regex::DfdlRegex;
 use dfdl_ir::statements::{Assertion, NewVariableInstance, SetVariable, Test};
 use dfdl_ir::{Prop, Statements, VariableId};
 use std::sync::Arc;
@@ -36,8 +37,8 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, sources: &[(Arc<XmlElement>, DocId)]
                         }
                         TestKind::Pattern => {
                             let p = a.attr("testPattern").map(str::to_string).unwrap_or_else(|| a.text());
-                            regex::Regex::new(&p).map_err(|e| ps.sde(format!("Invalid testPattern: {e}")))?;
-                            Test::Pattern(p)
+                            let re = DfdlRegex::new(&p).map_err(|e| ps.sde(format!("Invalid testPattern: {e}")))?;
+                            Test::Pattern(re)
                         }
                     };
                     let message = match a.attr("message") {
