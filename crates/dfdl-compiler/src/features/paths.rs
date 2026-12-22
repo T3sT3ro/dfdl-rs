@@ -181,6 +181,13 @@ impl Checker<'_> {
             }
             if let Some(pred) = &step.predicate {
                 self.expr(pred)?;
+                // The self and parent axes select one node, so they never index an array.
+                if step.axis != Axis::Child {
+                    return Err(format!(
+                        "Indexing is only allowed on arrays. {step} selects one element, not an array (in the path \
+                         '{p}')"
+                    ));
+                }
                 // Like Daffodil, treat an optional element with occursCountKind 'parsed' or
                 // 'stopValue' as an array.
                 let repeats = |id: &ElementId| {

@@ -268,7 +268,9 @@ impl Func {
                     let only_up = !p.absolute
                         && p.steps
                             .iter()
-                            .all(|s| matches!(s.axis, Axis::SelfAxis | Axis::Parent) && s.test == NodeTest::AnyNode);
+                            .all(|s| matches!(s.axis, Axis::SelfAxis | Axis::Parent) && s.test == NodeTest::AnyNode)
+                        // The schema checks report a predicate on these steps.
+                        && p.steps.iter().all(|s| s.predicate.is_none());
                     if only_up {
                         return Err(ExprError::static_err(format!(
                             "The function {lexical} cannot be applied to the current element or one of its ancestors ('{}')",
