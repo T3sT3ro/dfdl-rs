@@ -6,6 +6,7 @@
 
 pub mod compare;
 pub mod document;
+pub mod layers;
 pub mod suite;
 
 use dfdl::{
@@ -61,11 +62,10 @@ impl Runner {
     /// `resource_roots` are the directories that absolute and classpath-like schema
     /// locations resolve against.
     pub fn new(resource_roots: Vec<PathBuf>) -> Self {
-        Runner {
-            resolver: FileResolver::new(resource_roots),
-            extensions: dfdl::extension_schemas(),
-            layers: dfdl::extension_layers(),
-        }
+        // The tests of Daffodil also use the layers that they define, with schemas in the tests.
+        let mut layers = dfdl::extension_layers();
+        layers.extend(layers::layers());
+        Runner { resolver: FileResolver::new(resource_roots), extensions: dfdl::extension_schemas(), layers }
     }
 
     /// Runs the test cases of a suite whose names `filter` accepts.
