@@ -182,6 +182,7 @@ dependencies = [
  "dfdl-expr",
  "dfdl-io",
  "dfdl-ir",
+ "dfdl-json",
  "dfdl-runtime",
  "dfdl-xml",
 ]
@@ -265,6 +266,13 @@ dependencies = [
  "dfdl-expr",
  "dfdl-io",
  "fancy-regex",
+]
+
+[[package]]
+name = "dfdl-json"
+version = "0.1.0"
+dependencies = [
+ "dfdl-core",
 ]
 
 [[package]]

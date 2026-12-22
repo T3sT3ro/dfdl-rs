@@ -292,6 +292,11 @@ impl Element {
         matches!(self.content, Content::Simple(_))
     }
 
+    /// True if this element can occur more than once.
+    pub fn is_array(&self) -> bool {
+        self.occurs.max != Some(0) && self.occurs.max != Some(1)
+    }
+
     /// True if this element is an array or an optional element.
     pub fn is_array_or_optional(&self) -> bool {
         self.occurs.min != 1 || self.occurs.max != Some(1)

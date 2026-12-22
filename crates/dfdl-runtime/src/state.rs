@@ -126,6 +126,8 @@ pub struct PState<'a> {
     pub buffers: &'a Buffers,
     /// Where the data of blobs comes from when unparsing.
     pub blobs: Option<std::sync::Arc<dyn dfdl_core::ports::BlobStore>>,
+    /// When unparsing, match the elements of the input by local name only.
+    pub match_local_names: bool,
     /// The current position in bits.
     pub pos: u64,
     /// The end of the current enclosing length, in bits.
@@ -178,6 +180,7 @@ impl<'a> PState<'a> {
             input,
             buffers,
             blobs: None,
+            match_local_names: false,
             pos: 0,
             limit: input.bit_len(),
             infoset: Infoset::new(),

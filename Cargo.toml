@@ -18,6 +18,7 @@ dfdl-ir = { path = "crates/dfdl-ir" }
 dfdl-compiler = { path = "crates/dfdl-compiler" }
 dfdl-runtime = { path = "crates/dfdl-runtime" }
 dfdl-xml = { path = "crates/dfdl-xml" }
+dfdl-json = { path = "crates/dfdl-json" }
 dfdl-tdml = { path = "crates/dfdl-tdml" }
 dfdl-codegen = { path = "crates/dfdl-codegen" }
 dfdl-daffodil = { path = "crates/dfdl-daffodil" }

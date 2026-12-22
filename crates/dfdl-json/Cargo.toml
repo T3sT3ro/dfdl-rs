@@ -1,0 +1,12 @@
+[package]
+name = "dfdl-json"
+description = "JSON adapters for DFDL: JSON infoset writer and reader, in the format of Apache Daffodil"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dfdl-core.workspace = true
+
+[lints]
+workspace = true

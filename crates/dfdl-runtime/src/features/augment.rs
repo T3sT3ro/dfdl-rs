@@ -21,7 +21,7 @@ fn infoset_err(c: &TermCommon, msg: impl Into<String>) -> PErr {
 /// Builds the augmented infoset for the root element `root`.
 pub fn build(st: &mut PState<'_>, root: ElementId, input: &InputElement) -> PResult<NodeId> {
     let e = st.schema.element(root);
-    if !matches(st.schema, root, input) {
+    if !matches(st, root, input) {
         return Err(infoset_err(
             &e.common,
             format!(
@@ -35,8 +35,9 @@ pub fn build(st: &mut PState<'_>, root: ElementId, input: &InputElement) -> PRes
 }
 
 /// True if the input element is an occurrence of the element declaration `id`.
-fn matches(schema: &Schema, id: ElementId, input: &InputElement) -> bool {
-    schema.element(id).name == input.name
+fn matches(st: &PState<'_>, id: ElementId, input: &InputElement) -> bool {
+    let name = &st.schema.element(id).name;
+    name.local == input.name.local && (st.match_local_names || name.ns == input.name.ns)
 }
 
 /// Adds one occurrence of an element, from the input or, without input, from its default.
@@ -162,7 +163,7 @@ fn occurrences(
     // Elements with dfdl:inputValueCalc are not written, but expressions can read the value
     // that the input gives them.
     if e.input_value_calc.is_some() {
-        while kids.get(*i).is_some_and(|k| matches(schema, id, k)) {
+        while kids.get(*i).is_some_and(|k| matches(st, id, k)) {
             element(st, Some(parent), id, Some(&kids[*i]))?;
             *i += 1;
         }
@@ -176,12 +177,12 @@ fn occurrences(
     };
     let mut n = 0u64;
     if !e.hidden {
-        while kids.get(*i).is_some_and(|k| matches(schema, id, k)) && max.is_none_or(|m| n < m) {
+        while kids.get(*i).is_some_and(|k| matches(st, id, k)) && max.is_none_or(|m| n < m) {
             element(st, Some(parent), id, Some(&kids[*i]))?;
             *i += 1;
             n += 1;
         }
-        if max.is_some_and(|m| m > 1 && n == m) && kids.get(*i).is_some_and(|k| matches(schema, id, k)) {
+        if max.is_some_and(|m| m > 1 && n == m) && kids.get(*i).is_some_and(|k| matches(st, id, k)) {
             return Err(infoset_err(
                 &e.common,
                 format!(
@@ -236,7 +237,7 @@ fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement]
             for (n, b) in c.branches.iter().enumerate() {
                 let mut first = Vec::new();
                 first_elements(schema, b, may_miss_calculated, &mut first);
-                if first.iter().any(|id| matches(schema, *id, k)) {
+                if first.iter().any(|id| matches(st, *id, k)) {
                     st.choice_branches.insert(key, n);
                     return term(st, b, parent, kids, i);
                 }
