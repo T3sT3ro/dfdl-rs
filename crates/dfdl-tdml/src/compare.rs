@@ -3,7 +3,7 @@
 use crate::suite::ENode;
 use dfdl_core::infoset::{Infoset, NodeId};
 use dfdl_core::value::parse_xsd_double;
-use dfdl_core::{PrimType, Value};
+use dfdl_core::{Calendar, PrimType, Value};
 use std::cmp::Ordering;
 
 /// Returns a description of the first difference.
@@ -75,6 +75,21 @@ fn values_equal(prim: PrimType, v: Option<&Value>, text: &str) -> bool {
             _ => false,
         },
         PrimType::HexBinary => v.to_canonical_string().eq_ignore_ascii_case(text.trim()),
+        // Like Daffodil's runner, times are compared to the millisecond.
+        PrimType::DateTime | PrimType::Time => {
+            let millis = |v: &Value| match v {
+                Value::DateTime(c) | Value::Time(c) => {
+                    let c = Calendar { nanos: c.nanos / 1_000_000 * 1_000_000, ..c.clone() };
+                    Some(if prim == PrimType::Time { Value::Time(c) } else { Value::DateTime(c) })
+                }
+                _ => None,
+            };
+            let expected = Value::parse_lexical(prim, text.trim()).ok();
+            match (expected.as_ref().and_then(millis), millis(v)) {
+                (Some(a), Some(b)) => a.compare(&b) == Some(Ordering::Equal),
+                _ => false,
+            }
+        }
         _ => Value::parse_lexical(prim, text.trim()).is_ok_and(|x| x.compare(v) == Some(Ordering::Equal)),
     }
 }
