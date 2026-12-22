@@ -116,16 +116,16 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 
 ```sh
 # All vendored Apache Daffodil suites, with a Markdown summary
-./target/release/dfdl test conformance/daffodil/resources --report report.md
+./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources --report report.md
 
 # The test cases in one directory whose name contains "csv", with the reason for each failure
-./target/release/dfdl test -v -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
+./target/release/dfdl test -I conformance/daffodil/resources -v -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
 
 # Fail only on test cases that conformance/baseline.txt does not list, as CI does
-./target/release/dfdl test conformance/daffodil/resources --baseline conformance/baseline.txt
+./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources --baseline conformance/baseline.txt
 
 # Update the baseline after fixing test cases
-./target/release/dfdl test conformance/daffodil/resources --write-baseline conformance/baseline.txt
+./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources --write-baseline conformance/baseline.txt
 ```
 
 Error messages are not part of the DFDL spec. A test case that expects an error passes when it gets an error of the expected kind, if the test case names one, that has most of the expected words and all of the expected numbers, even if the text differs. `--wording` lists these test cases.

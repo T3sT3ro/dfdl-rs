@@ -40,7 +40,7 @@ jobs:
       # Fails only on failing test cases that conformance/baseline.txt does not list.
       - name: Conformance
         run: >-
-          ./target/release/dfdl test conformance/daffodil/resources
+          ./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources
           --baseline conformance/baseline.txt --report conformance-report.md
       - name: Job summary
         if: always()

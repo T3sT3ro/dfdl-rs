@@ -1,6 +1,6 @@
 [package]
 name = "dfdl-daffodil"
-description = "Daffodil extensions for dfdl-rs: the layers of Apache Daffodil (dfdlx:layer)"
+description = "Daffodil extensions for dfdl-rs: the layers of Apache Daffodil (dfdlx:layer) and its DFDLGeneralFormat schemas"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

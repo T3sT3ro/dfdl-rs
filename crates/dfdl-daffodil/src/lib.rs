@@ -12,7 +12,8 @@
 //! * `fixedLength` gives the data a fixed length.
 //!
 //! A layer reads and sets variables in its namespace. A schema that uses a layer imports the
-//! schema that defines these variables; [`SCHEMAS`] holds them, at the locations where
+//! schema that defines these variables. [`SCHEMAS`] holds these schemas and the
+//! `DFDLGeneralFormat` schemas that many DFDL schemas include, at the locations where
 //! Daffodil has them.
 
 mod layers;
@@ -45,20 +46,21 @@ pub fn layers() -> Layers {
 }
 
 macro_rules! schema {
-    ($name:literal) => {
-        (
-            concat!("/org/apache/daffodil/layers/xsd/", $name),
-            include_str!(concat!("../schemas/org/apache/daffodil/layers/xsd/", $name)),
-        )
+    ($path:literal) => {
+        (concat!("/", $path), include_str!(concat!("../schemas/", $path)))
     };
 }
 
-/// The schemas that define the variables of the layers, by absolute schema location.
+/// The schemas of Daffodil by absolute schema location: the `DFDLGeneralFormat` schemas and
+/// the schemas that define the variables of the layers.
 pub const SCHEMAS: &[(&str, &str)] = &[
-    schema!("base64_MIMELayer.dfdl.xsd"),
-    schema!("boundaryMarkLayer.dfdl.xsd"),
-    schema!("byteSwapLayer.dfdl.xsd"),
-    schema!("fixedLengthLayer.dfdl.xsd"),
-    schema!("gzipLayer.dfdl.xsd"),
-    schema!("lineFoldedLayer.dfdl.xsd"),
+    schema!("org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"),
+    schema!("org/apache/daffodil/xsd/DFDLGeneralFormatBase.dfdl.xsd"),
+    schema!("org/apache/daffodil/xsd/DFDLGeneralFormatPortable.dfdl.xsd"),
+    schema!("org/apache/daffodil/layers/xsd/base64_MIMELayer.dfdl.xsd"),
+    schema!("org/apache/daffodil/layers/xsd/boundaryMarkLayer.dfdl.xsd"),
+    schema!("org/apache/daffodil/layers/xsd/byteSwapLayer.dfdl.xsd"),
+    schema!("org/apache/daffodil/layers/xsd/fixedLengthLayer.dfdl.xsd"),
+    schema!("org/apache/daffodil/layers/xsd/gzipLayer.dfdl.xsd"),
+    schema!("org/apache/daffodil/layers/xsd/lineFoldedLayer.dfdl.xsd"),
 ];
