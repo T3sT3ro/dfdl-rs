@@ -361,7 +361,12 @@ fn read_fields(text: &str, tokens: &[Token], c: &TextCalendar, strict: bool) -> 
                     if letter == 'x' && negative_zero {
                         return Err("the time zone offset -00:00 is not allowed".into());
                     }
-                    r.offset(true)
+                    // The implicit pattern of xs:time ends with a zone (spec 13.11, 'HH:mm:ssZ'),
+                    // and like ICU's lenient parsing, lax checking also reads GMT and UTC there.
+                    match r.offset(true) {
+                        None if !strict && letter == 'X' => r.zone(true, false),
+                        z => z,
+                    }
                 } else {
                     let z = r.zone(letter != 'x', matches!(letter, 'z' | 'v' | 'V'));
                     // ICU's ID of the unknown zone, which has offset 0.
