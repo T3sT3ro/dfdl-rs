@@ -138,6 +138,7 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
                             format!("The length of a {rep} number must be a multiple of 4 bits, but is {bits} bits"),
                         ));
                     }
+                    check_packed_length(st, rep, bits).map_err(|m| st.pe_for(what, m))?;
                     let nibbles = packed_nibbles(st, pos, bits, bit_order);
                     let v = decode_packed(rep, &nibbles, b).map_err(|m| st.pe_for(what, m))?;
                     if v.sign() == Sign::Minus && !b.decimal_signed {
@@ -167,6 +168,18 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
 
 /// Checks the length of a binary integer or decimal and returns whether it is read as a
 /// signed number. Daffodil reads a signed number of 1 bit as unsigned.
+/// A packed number must not be longer than the tunable maxBinaryNumberLengthInBits, as in
+/// Daffodil.
+fn check_packed_length(st: &PState<'_>, rep: BinaryNumberRep, bits: u64) -> Result<(), String> {
+    match st.schema.tunables.max_binary_number_length_in_bits {
+        Some(max) if bits > max => Err(format!(
+            "The length of a {rep} number must be less than or equal to {max} bits (tunable \
+             maxBinaryNumberLengthInBits), but was {bits} bits"
+        )),
+        _ => Ok(()),
+    }
+}
+
 fn check_number_length(
     st: &PState<'_>,
     b: &BinaryRep,
@@ -556,6 +569,9 @@ pub fn unparse(
             write_big_unsigned(st, &BigInt::from(d.to_bits()), 64, bo);
         }
         (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep != BinaryNumberRep::Binary => {
+            if let Some(n) = bits {
+                check_packed_length(st, b.number_rep, n).map_err(|m| st.ue_for(what, m))?;
+            }
             let int = scaled_integer(st, b, v, what)?;
             if int.sign() == Sign::Minus {
                 if b.number_rep == BinaryNumberRep::Bcd {

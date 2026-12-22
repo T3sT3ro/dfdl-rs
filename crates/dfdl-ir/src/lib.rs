@@ -91,7 +91,8 @@ pub struct Tunables {
     pub allow_expression_result_coercion: bool,
     /// A signed binary number of 1 bit is read as unsigned instead of being an error.
     pub allow_signed_integer_length_1_bit: bool,
-    /// The largest length in bits of binary xs:integer and xs:decimal values.
+    /// The largest length in bits of binary xs:integer and xs:decimal values, and of packed
+    /// numbers.
     pub max_binary_number_length_in_bits: Option<u64>,
     /// The largest number of occurrences of an array.
     pub max_occurs_bounds: u64,
