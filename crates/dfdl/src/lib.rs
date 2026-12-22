@@ -1,7 +1,9 @@
 //! dfdl-rs: compile DFDL schemas, and parse and unparse data with them.
 //!
 //! This crate wires the adapters (file-based schema loading, XML output) to the schema
-//! compiler and the runtime:
+//! compiler and the runtime. With the feature `daffodil`, which is on by default, it also
+//! adds the extensions of Apache Daffodil: its layers (`dfdlx:layer`) and their schemas.
+//!
 //!
 //! ```no_run
 //! let p = dfdl::Processor::compile_file("format.dfdl.xsd".as_ref(), &dfdl::Options::default()).unwrap();
@@ -24,15 +26,42 @@ pub use dfdl_expr::UnqualifiedPathStepPolicy;
 pub use dfdl_ir::Tunables;
 pub use dfdl_runtime::ExternalVariable;
 pub use dfdl_runtime::{ParseOptions, ParseOutcome, UnparseOptions, UnparseOutcome, ValidationMode};
-pub use dfdl_xml::{FileResolver, MemoryResolver};
+pub use dfdl_xml::{ChainResolver, EmbeddedResolver, FileResolver, MemoryResolver};
 
 /// Options for compiling a schema from files.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Options {
+    /// Compile options. By default, they have the [`extension_layers`].
     pub compile: CompileOptions,
     /// Directories that absolute schema locations (such as
     /// `/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`) are resolved against.
     pub resource_roots: Vec<PathBuf>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            compile: CompileOptions { layers: extension_layers(), ..Default::default() },
+            resource_roots: Vec::new(),
+        }
+    }
+}
+
+/// The layers of the enabled extensions: the layers of Daffodil with the feature `daffodil`.
+pub fn extension_layers() -> Layers {
+    #[cfg(feature = "daffodil")]
+    return dfdl_daffodil::layers();
+    #[cfg(not(feature = "daffodil"))]
+    return Layers::new();
+}
+
+/// The schemas of the enabled extensions, such as the schemas that define the variables of
+/// layers, by absolute schema location.
+pub fn extension_schemas() -> EmbeddedResolver {
+    #[cfg(feature = "daffodil")]
+    return EmbeddedResolver::new(dfdl_daffodil::SCHEMAS);
+    #[cfg(not(feature = "daffodil"))]
+    return EmbeddedResolver::new(&[]);
 }
 
 /// A compiled schema that is ready to parse data.
@@ -44,10 +73,13 @@ pub struct Processor {
 }
 
 impl Processor {
-    /// Compiles a schema file; includes and imports are loaded from the file system.
+    /// Compiles a schema file; includes and imports are loaded from the file system, and
+    /// from the [`extension_schemas`].
     pub fn compile_file(path: &Path, opts: &Options) -> Result<Processor, Diagnostics> {
-        let resolver = FileResolver::new(opts.resource_roots.clone());
-        let doc = resolver.resolve(&path.to_string_lossy(), None).map_err(|m| Diagnostics(vec![Diagnostic::sde(m)]))?;
+        let files = FileResolver::new(opts.resource_roots.clone());
+        let extensions = extension_schemas();
+        let resolver = ChainResolver(vec![&files, &extensions]);
+        let doc = files.resolve(&path.to_string_lossy(), None).map_err(|m| Diagnostics(vec![Diagnostic::sde(m)]))?;
         Self::compile(&resolver, doc, opts.compile.clone())
     }
 

@@ -8,14 +8,16 @@ dfdl-rs follows a hexagonal layout: the processor in the middle does no I/O, and
   │ dfdl-xml  FileResolver ──┼──►│ dfdl-compiler        │──►│ dfdl-ir       │
   │           XmlInfoset-    │   │   (SchemaResolver)   │   │ dfdl-core     │
   │           Writer      ◄──┼───│ dfdl-runtime         │◄──│ dfdl-expr     │
-  │ dfdl-tdml, dfdl-cli,     │   │   (InfosetOutputter) │   │ dfdl-io       │
+  │ dfdl-daffodil  layers ───┼──►│   (InfosetOutputter, │   │ dfdl-io       │
+  │ dfdl-tdml, dfdl-cli,     │   │    Layer)            │   │               │
   │ dfdl-wasm                │   │                      │   │               │
   └──────────────────────────┘   └──────────────────────┘   └───────────────┘
 ```
 
-- **Ports** are traits in `dfdl-core::ports`: `SchemaResolver` loads schema documents for the compiler, and `InfosetOutputter` receives the infoset. The compiler reads XML only as the neutral `XmlElement` tree from `dfdl-core::xml`.
+- **Ports** are traits in `dfdl-core::ports`: `SchemaResolver` loads schema documents for the compiler, `InfosetOutputter` receives the infoset, and `Layer` transforms the data of a sequence (`dfdlx:layer`, a Daffodil extension). The compiler reads XML only as the neutral `XmlElement` tree from `dfdl-core::xml`.
 - **The IR** (`dfdl-ir`) is the contract between the compiler and its consumers. Every DFDL property is resolved during compilation: a value is a constant or a compiled expression (`Prop<T>`), so consumers never deal with XML or property scoping.
 - **The runtime** (`dfdl-runtime`) interprets the IR with recursive descent. Points of uncertainty save and restore the parser state (position, infoset, variables).
+- **Daffodil extensions** that can be separated live in the adapter crate `dfdl-daffodil`: its layers implement the `Layer` port, and it holds the schemas that define their variables. The facade `dfdl` adds them with the cargo feature `daffodil`, which is on by default; the compiler and the runtime only know the port.
 - **Code generation** (planned, `dfdl-codegen`) will translate the same IR into Rust code. Generated code depends only on `dfdl-io`, which has no dependencies, so it stays small.
 
 ## Feature slices
@@ -32,3 +34,4 @@ Inside the compiler and the runtime, code is grouped by DFDL feature rather than
 | Nils | `nil.rs` | `nil.rs` | `nil.rs` |
 | Assertions, discriminators, variables | `statements.rs`, `variables.rs` | `statements.rs` | `statements.rs` |
 | Validation | `simple.rs` (facets) | `validation.rs` | `lib.rs` (`Facets`) |
+| Layers (Daffodil extension) | `layer.rs` | `layer.rs` | `group.rs` (`LayerUse`) |

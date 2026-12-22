@@ -11,6 +11,12 @@ dfdl.workspace = true
 dfdl-core.workspace = true
 dfdl-tdml.workspace = true
 
+[features]
+default = ["zlib"]
+# The gzip layer compresses with the C library zlib, as Daffodil does on Java, so that the
+# conformance tests get the same bytes.
+zlib = ["dfdl/zlib"]
+
 [lints]
 workspace = true
 

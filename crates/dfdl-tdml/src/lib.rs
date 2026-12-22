@@ -9,8 +9,8 @@ pub mod document;
 pub mod suite;
 
 use dfdl::{
-    CompileOptions, Diagnostic, FileResolver, Infoset, ParseOptions, Processor, SchemaResolver, UnparseOptions,
-    UnparseOutcome, ValidationMode,
+    ChainResolver, CompileOptions, Diagnostic, EmbeddedResolver, FileResolver, Infoset, Layers, ParseOptions,
+    Processor, SchemaResolver, UnparseOptions, UnparseOutcome, ValidationMode,
 };
 use dfdl_core::DiagKind;
 use dfdl_core::xml::XmlDocument;
@@ -47,6 +47,9 @@ pub struct TestResult {
 
 pub struct Runner {
     resolver: FileResolver,
+    /// The schemas of the extensions, after the files.
+    extensions: EmbeddedResolver,
+    layers: Layers,
 }
 
 type Compiled = Result<Arc<Processor>, Vec<Diagnostic>>;
@@ -58,7 +61,11 @@ impl Runner {
     /// `resource_roots` are the directories that absolute and classpath-like schema
     /// locations resolve against.
     pub fn new(resource_roots: Vec<PathBuf>) -> Self {
-        Runner { resolver: FileResolver::new(resource_roots) }
+        Runner {
+            resolver: FileResolver::new(resource_roots),
+            extensions: dfdl::extension_schemas(),
+            layers: dfdl::extension_layers(),
+        }
     }
 
     /// Runs the test cases of a suite whose names `filter` accepts.
@@ -105,12 +112,17 @@ impl Runner {
                 self.resolver.resolve(model, Some(&base))?
             }
         };
-        let mut opts = CompileOptions { root: t.root.clone().map(|r| (t.root_ns.clone(), r)), ..Default::default() };
+        let mut opts = CompileOptions {
+            root: t.root.clone().map(|r| (t.root_ns.clone(), r)),
+            layers: self.layers.clone(),
+            ..Default::default()
+        };
         opts.tunables = config.tunables.clone();
         if let Some(p) = config.unqualified_path_step_policy {
             opts.unqualified_path_step_policy = p;
         }
-        Ok(Processor::compile(&self.resolver, doc, opts).map(Arc::new).map_err(|d| d.0))
+        let resolver = ChainResolver(vec![&self.resolver, &self.extensions]);
+        Ok(Processor::compile(&resolver, doc, opts).map(Arc::new).map_err(|d| d.0))
     }
 
     fn run_test(&self, suite: &Suite, t: &TestCase, cache: &mut Cache) -> (Status, String) {

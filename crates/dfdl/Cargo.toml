@@ -12,6 +12,14 @@ dfdl-runtime.workspace = true
 dfdl-ir.workspace = true
 dfdl-expr.workspace = true
 dfdl-xml.workspace = true
+dfdl-daffodil = { workspace = true, optional = true }
+
+[features]
+default = ["daffodil"]
+# The extensions of Apache Daffodil: its layers (dfdlx:layer).
+daffodil = ["dep:dfdl-daffodil"]
+# The gzip layer compresses with the C library zlib, as Daffodil does on Java.
+zlib = ["daffodil", "dfdl-daffodil/zlib"]
 
 [lints]
 workspace = true
