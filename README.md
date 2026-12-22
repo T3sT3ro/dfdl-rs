@@ -128,6 +128,8 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 ./target/release/dfdl test conformance/daffodil/resources --write-baseline conformance/baseline.txt
 ```
 
+Error messages are not part of the DFDL spec. A test case that expects an error passes when it gets an error of the expected kind that has most of the expected words and all of the expected numbers, even if the text differs. `--wording` lists these test cases.
+
 ### Web visualizer
 
 A page that shows the schema, the infoset and the data side by side. Selecting an element highlights its bytes, and clicking a byte selects the element. The processor runs in the browser as WebAssembly; nothing is uploaded.

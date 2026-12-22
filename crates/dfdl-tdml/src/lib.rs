@@ -1,7 +1,8 @@
 //! A runner for TDML (Test Data Markup Language) files, the test format of Apache Daffodil.
 //!
 //! Parser and unparser test cases run, with the round trips that they ask for. Expected
-//! errors match as case-insensitive substrings of the diagnostics, as in Daffodil.
+//! errors match as case-insensitive substrings of the diagnostics, as in Daffodil. When
+//! only the kind of error matches, the result is [`Status::Wording`].
 
 pub mod compare;
 pub mod document;
@@ -11,6 +12,7 @@ use dfdl::{
     CompileOptions, Diagnostic, FileResolver, Infoset, ParseOptions, Processor, SchemaResolver, UnparseOptions,
     UnparseOutcome, ValidationMode,
 };
+use dfdl_core::DiagKind;
 use dfdl_core::xml::XmlDocument;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -21,8 +23,18 @@ use suite::{Config, ENode, RoundTrip, Suite, TestCase, TestKind};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Status {
     Pass,
+    /// The test case expects an error, and an error of the same kind occurred, which shares
+    /// most of the words of the expected text, but not the text itself. It counts as passing:
+    /// error messages are not part of the spec.
+    Wording,
     Fail,
     Skip,
+}
+
+impl Status {
+    pub fn passed(self) -> bool {
+        matches!(self, Status::Pass | Status::Wording)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -366,6 +378,103 @@ fn expect_errors(t: &TestCase, diags: &[Diagnostic], what: &str) -> (Status, Str
     }
     match match_strings(&t.errors, &errs) {
         Ok(()) => (Status::Pass, String::new()),
+        Err(m) if same_kind(&t.errors, &errs) && similar_text(&t.errors, &errs) => (Status::Wording, m),
         Err(m) => (Status::Fail, format!("wrong error: {m}")),
+    }
+}
+
+/// The kinds of error that TDML test cases name, most specific first.
+const KINDS: [(&str, &[DiagKind]); 4] = [
+    ("runtime schema definition error", &[DiagKind::RuntimeSchemaDefinitionError, DiagKind::SchemaDefinitionError]),
+    ("schema definition error", &[DiagKind::SchemaDefinitionError, DiagKind::RuntimeSchemaDefinitionError]),
+    ("unparse error", &[DiagKind::UnparseError]),
+    ("parse error", &[DiagKind::ParseError]),
+];
+
+/// Words that do not say much about the meaning of an error message.
+const COMMON_WORDS: [&str; 24] = [
+    "the", "and", "for", "not", "was", "with", "are", "has", "have", "but", "this", "that", "from", "into", "than",
+    "must", "may", "can", "cannot", "only", "its", "when", "which", "does",
+];
+
+/// True if the errors say much the same as the expected strings: at least half of the
+/// significant words of the expected strings occur in the messages or schema components of
+/// the errors, and so does every number. Words of three characters or more count, except
+/// common ones. Strings that name a kind of error or a file do not count, and neither do the
+/// file names and locations in the errors.
+fn similar_text(expected: &[String], errors: &[Diagnostic]) -> bool {
+    let all = errors
+        .iter()
+        .map(|d| format!("{} {}", d.message, d.component.as_deref().unwrap_or("")).to_lowercase())
+        .flat_map(|s| s.split_whitespace().map(str::to_string).collect::<Vec<_>>())
+        .filter(|w| !(w.contains(".xsd") || w.contains(".tdml")))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let numbers: Vec<&str> = all.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).collect();
+    let words: Vec<String> = expected
+        .iter()
+        .map(|e| e.trim().to_lowercase())
+        .filter(|e| !KINDS.iter().any(|(name, _)| e == name))
+        .filter(|e| !(e.ends_with(".xsd") || e.ends_with(".tdml")))
+        .flat_map(|e| {
+            e.split(|c: char| !(c.is_alphanumeric() || c == ':' || c == '_'))
+                .map(|w| w.trim_matches(':').to_string())
+                .filter(|w| !w.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if words.iter().any(|w| w.chars().all(|c| c.is_ascii_digit()) && !numbers.contains(&w.as_str())) {
+        return false;
+    }
+    let significant: Vec<&String> =
+        words.iter().filter(|w| w.chars().count() >= 3 && !COMMON_WORDS.contains(&w.as_str())).collect();
+    let found = significant.iter().filter(|w| all.contains(w.as_str())).count();
+    2 * found >= significant.len()
+}
+
+/// True if the expected strings name a kind of error, and one of the errors is of that kind.
+/// A schema definition error that is found while processing data counts as one that is found
+/// while compiling the schema, and the other way round.
+fn same_kind(expected: &[String], errors: &[Diagnostic]) -> bool {
+    let kinds: Vec<&[DiagKind]> = expected
+        .iter()
+        .filter_map(|e| {
+            let e = e.trim().to_lowercase();
+            KINDS.iter().find(|(name, _)| e.contains(name)).map(|(_, k)| *k)
+        })
+        .collect();
+    !kinds.is_empty() && kinds.iter().all(|k| errors.iter().any(|d| k.contains(&d.kind)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(s: &[&str]) -> Vec<String> {
+        s.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn same_kind_with_other_text_is_wording() {
+        let errs =
+            [Diagnostic::new(DiagKind::RuntimeSchemaDefinitionError, "a binary xs:float must be 32 bits long, not 64")];
+        let expected = strings(&["Schema Definition Error", "binary xs:float must be 32 bits. Length in bits was 64"]);
+        assert!(match_strings(&expected, &errs).is_err());
+        assert!(same_kind(&expected, &errs) && similar_text(&expected, &errs));
+    }
+
+    #[test]
+    fn other_kind_or_meaning_is_not_wording() {
+        let errs = [Diagnostic::new(DiagKind::ParseError, "insufficient bits in data. needed 16 bit(s)")];
+        assert!(!same_kind(&strings(&["Schema Definition Error"]), &errs));
+        assert!(!similar_text(&strings(&["Insufficient data", "20"]), &errs));
+        assert!(!similar_text(&strings(&["Invalid dfdl annotation", "xs:format"]), &errs));
+    }
+
+    #[test]
+    fn match_none_rejects_any_expected_string() {
+        let errs = [Diagnostic::new(DiagKind::ParseError, "Assertion failed: value was 3")];
+        assert!(no_strings(&strings(&["discriminator"]), &errs).is_ok());
+        assert!(no_strings(&strings(&["discriminator", "ASSERTION"]), &errs).is_err());
     }
 }
