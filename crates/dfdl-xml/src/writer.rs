@@ -41,7 +41,12 @@ pub struct XmlInfosetWriter {
     out: String,
     depth: usize,
     prefixes: BTreeMap<String, String>,
-    declared: bool,
+    /// Where the namespace declarations of the root element go, once it is started.
+    root_decls_at: Option<usize>,
+    /// The namespaces that the root element declares so far.
+    declared: Vec<String>,
+    /// Some element is nil, so the root must declare the xsi prefix.
+    uses_xsi: bool,
     has_children: Vec<bool>,
     pretty: bool,
 }
@@ -50,11 +55,41 @@ impl XmlInfosetWriter {
     /// `prefixes` maps namespace URIs to the prefixes to use; other namespaces get
     /// generated prefixes.
     pub fn new(prefixes: BTreeMap<String, String>, pretty: bool) -> Self {
-        XmlInfosetWriter { out: String::new(), depth: 0, prefixes, declared: false, has_children: Vec::new(), pretty }
+        XmlInfosetWriter {
+            out: String::new(),
+            depth: 0,
+            prefixes,
+            root_decls_at: None,
+            declared: Vec::new(),
+            uses_xsi: false,
+            has_children: Vec::new(),
+            pretty,
+        }
     }
 
-    pub fn finish(self) -> String {
+    /// Returns the XML. Namespaces that first appear below the root, and the xsi prefix
+    /// of nil elements, are declared on the root element.
+    pub fn finish(mut self) -> String {
+        if let Some(at) = self.root_decls_at {
+            let mut decls = self.namespace_decls();
+            if self.uses_xsi {
+                decls.push_str(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"");
+            }
+            self.out.insert_str(at, &decls);
+        }
         self.out
+    }
+
+    /// Declarations for the namespaces that the root element does not declare yet.
+    fn namespace_decls(&mut self) -> String {
+        let mut decls = String::new();
+        for (u, p) in &self.prefixes {
+            if !self.declared.contains(u) {
+                decls.push_str(&format!(" xmlns:{p}=\"{u}\""));
+                self.declared.push(u.clone());
+            }
+        }
+        decls
     }
 
     fn qname(&mut self, n: &QName) -> String {
@@ -87,17 +122,13 @@ impl InfosetOutputter for XmlInfosetWriter {
         let q = self.qname(name);
         self.out.push('<');
         self.out.push_str(&q);
-        if !self.declared {
-            self.declared = true;
-            let decls: Vec<_> = self.prefixes.iter().map(|(u, p)| format!(" xmlns:{p}=\"{u}\"")).collect();
-            for d in decls {
-                self.out.push_str(&d);
-            }
-            if nilled {
-                self.out.push_str(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"");
-            }
+        if self.root_decls_at.is_none() {
+            let decls = self.namespace_decls();
+            self.out.push_str(&decls);
+            self.root_decls_at = Some(self.out.len());
         }
         if nilled {
+            self.uses_xsi = true;
             self.out.push_str(" xsi:nil=\"true\"");
         }
         self.out.push('>');
@@ -148,4 +179,24 @@ pub fn infoset_to_xml(infoset: &Infoset, preferred: &BTreeMap<String, String>) -
     let mut w = XmlInfosetWriter::new(prefixes, true);
     infoset.walk(&mut w);
     w.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn root_declares_xsi_for_nil_children() {
+        let mut w = XmlInfosetWriter::new(BTreeMap::new(), false);
+        let root = QName::new("urn:x", "r");
+        let child = QName::new("", "e");
+        w.start_element(&root, false);
+        w.start_element(&child, true);
+        w.end_element(&child);
+        w.end_element(&root);
+        assert_eq!(
+            w.finish(),
+            r#"<ns1:r xmlns:ns1="urn:x" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><e xsi:nil="true"></e></ns1:r>"#
+        );
+    }
 }
