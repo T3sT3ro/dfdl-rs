@@ -236,5 +236,5 @@ impl SchemaSet {
 }
 
 fn duplicate(kind: &str, q: &QName, loc: &SchemaLoc) -> Diagnostic {
-    Diagnostic::sde(format!("Duplicate {kind} definition: {q}")).with_loc(Some(loc.clone()))
+    Diagnostic::sde(format!("More than one {kind} definition has the name {q}")).with_loc(Some(loc.clone()))
 }
