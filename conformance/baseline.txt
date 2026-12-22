@@ -442,9 +442,6 @@ org/apache/daffodil/section07/discriminators/multipleDiscriminators.tdml: multip
 org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nestedChoice3
 org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nestedChoice3b
 org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nestedChoice4
-org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario1_10
-org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario1_7
-org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario1_9
 org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario2_11_req_term
 org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario2_14_req_term
 org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario4_10_req_term
@@ -661,8 +658,6 @@ org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupSch
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: noContentComplexSDE
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: postfixTrailingGroupTwoDiscriminatorsCommitTwoChoices
 org/apache/daffodil/section14/sequence_groups/SequenceGroupDelimiters.tdml: delimiterScanning_03
-org/apache/daffodil/section14/sequence_groups/SequenceGroupDelimiters.tdml: separatorSuppressionPolicy_never
-org/apache/daffodil/section14/sequence_groups/SequenceGroupDelimiters.tdml: separatorSuppressionPolicy_never_optionalStringArray_2
 org/apache/daffodil/section14/sequence_groups/SequenceGroupInitiatedContent.tdml: sequenceExpressionOccursChildDoesNotDiscriminateAnything1
 org/apache/daffodil/section14/sequence_groups/SequenceGroupInitiatedContent.tdml: sequenceFixedOccursChildDoesNotDiscriminateAnything1
 org/apache/daffodil/section14/sequence_groups/SequenceGroupInitiatedContent.tdml: sequenceImplicitOccursLessThanMinOccursDoesNotDiscriminateAnything1
@@ -888,10 +883,6 @@ org/apache/daffodil/unparser/parseUnparseModeTest.tdml: unparse2
 org/apache/daffodil/usertests/SepTests.tdml: test_sep_evdp_1
 org/apache/daffodil/usertests/SepTests.tdml: test_sep_evdp_2
 org/apache/daffodil/usertests/SepTests.tdml: test_sep_parse_discriminated_group
-org/apache/daffodil/usertests/SepTests.tdml: test_sep_ssp_never_1
-org/apache/daffodil/usertests/SepTests.tdml: test_sep_ssp_never_12
-org/apache/daffodil/usertests/SepTests.tdml: test_sep_ssp_never_3
-org/apache/daffodil/usertests/SepTests.tdml: test_sep_ssp_never_7
 org/apache/daffodil/usertests/SepTests.tdml: test_treatAsAbsent_occursIndex
 org/apache/daffodil/usertests/UserSubmittedTests.tdml: test_DFDL_2586
 org/apache/daffodil/usertests/UserSubmittedTests.tdml: test_prefix_separator_as_variable

@@ -210,11 +210,12 @@ pub fn optional_item(
     let pou = st.pous.pop().expect("pushed above");
     let outcome = match r {
         Ok((start, end)) => {
-            let Some(s) = sep.as_ref() else { return Ok(Optional::Present) };
-            // An empty item is absent, unless a discriminator said it is there or
-            // separators are never suppressed.
-            let drop = !pou.resolved && (s.policy != SeparatorSuppressionPolicy::Never || item.empty_is_absent);
-            if start == end && drop {
+            if sep.is_none() {
+                return Ok(Optional::Present);
+            }
+            // An optional occurrence with the empty representation adds nothing to the
+            // infoset (spec 9.4.2), unless a discriminator said that it is there.
+            if start == end && !pou.resolved {
                 st.drop_nodes(&m);
                 Optional::Empty
             } else {
