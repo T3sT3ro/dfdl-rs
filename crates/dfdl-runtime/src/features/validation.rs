@@ -10,18 +10,24 @@ use std::cmp::Ordering;
 /// which says why the element is not valid. The words follow the XSD spec: a value that
 /// satisfies a facet is "facet-valid" with respect to it.
 pub fn check_node(st: &PState<'_>, id: NodeId) -> Result<(), String> {
-    let node = st.infoset.node(id);
-    let decl = st.schema.element(ElementId(node.decl));
-    let (Some(s), Some(v)) = (decl.simple(), node.value.as_ref()) else { return Ok(()) };
-    check_value(&s.facets, s.prim, v)
+    node_failures(st, id).into_iter().next().map_or(Ok(()), Err)
 }
 
-fn check_value(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
-    check_facets(f, prim, v)?;
-    if !f.union_members.is_empty() && !f.union_members.iter().any(|m| check_value(m, prim, v).is_ok()) {
-        return Err(format!("value '{}' is not valid for any member type of the union", v.to_canonical_string()));
+/// Every facet of one simple element that its value does not satisfy.
+fn node_failures(st: &PState<'_>, id: NodeId) -> Vec<String> {
+    let node = st.infoset.node(id);
+    let decl = st.schema.element(ElementId(node.decl));
+    let (Some(s), Some(v)) = (decl.simple(), node.value.as_ref()) else { return Vec::new() };
+    value_failures(&s.facets, s.prim, v)
+}
+
+fn value_failures(f: &Facets, prim: PrimType, v: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    facet_failures(f, prim, v, &mut out);
+    if !f.union_members.is_empty() && !f.union_members.iter().any(|m| value_failures(m, prim, v).is_empty()) {
+        out.push(format!("value '{}' is not valid for any member type of the union", v.to_canonical_string()));
     }
-    Ok(())
+    out
 }
 
 /// The description of a failed facet. `value` describes the value, such as "value 'abc'
@@ -30,7 +36,7 @@ fn failed(facet: &str, facet_value: impl std::fmt::Display, value: String) -> St
     format!("{value} is not facet-valid with respect to facet {facet} ({facet_value})")
 }
 
-fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
+fn facet_failures(f: &Facets, prim: PrimType, v: &Value, out: &mut Vec<String>) {
     let len = match v {
         Value::String(s) | Value::AnyUri(s) => Some(s.chars().count() as u64),
         Value::HexBinary(b) => Some(b.len() as u64),
@@ -40,19 +46,19 @@ fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
     if let Some(n) = len {
         let value = || format!("value '{text}' with length {n}");
         if let Some(l) = f.length.filter(|l| n != *l) {
-            return Err(failed("length", l, value()));
+            out.push(failed("length", l, value()));
         }
         if let Some(l) = f.min_length.filter(|l| n < *l) {
-            return Err(failed("minLength", l, value()));
+            out.push(failed("minLength", l, value()));
         }
         if let Some(l) = f.max_length.filter(|l| n > *l) {
-            return Err(failed("maxLength", l, value()));
+            out.push(failed("maxLength", l, value()));
         }
     }
     if !f.patterns.is_empty() {
         let ok = f.patterns.iter().any(|p| regex::Regex::new(&format!("^(?:{p})$")).is_ok_and(|re| re.is_match(&text)));
         if !ok {
-            return Err(failed("pattern", f.patterns.join("|"), format!("value '{text}'")));
+            out.push(failed("pattern", f.patterns.join("|"), format!("value '{text}'")));
         }
     }
     if !f.enumerations.is_empty() {
@@ -61,10 +67,10 @@ fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
             .iter()
             .any(|e| Value::parse_lexical(prim, e).is_ok_and(|x| x.compare(v) == Some(Ordering::Equal)));
         if !ok {
-            return Err(failed("enumeration", f.enumerations.join(", "), format!("value '{text}'")));
+            out.push(failed("enumeration", f.enumerations.join(", "), format!("value '{text}'")));
         }
     }
-    check_range(f, v)?;
+    range_failures(f, v, out);
     if f.total_digits.is_some() || f.fraction_digits.is_some() {
         let digits = text.trim_start_matches('-');
         let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
@@ -73,39 +79,38 @@ fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
         if let Some(t) = f.total_digits
             && (int.len() + frac.len()) as u32 > t
         {
-            return Err(failed(
-                "totalDigits",
-                t,
-                format!("value '{text}' with {} total digits", int.len() + frac.len()),
-            ));
+            out.push(failed("totalDigits", t, format!("value '{text}' with {} total digits", int.len() + frac.len())));
         }
         if let Some(fd) = f.fraction_digits
             && frac.len() as u32 > fd
         {
-            return Err(failed("fractionDigits", fd, format!("value '{text}' with {} fraction digits", frac.len())));
+            out.push(failed("fractionDigits", fd, format!("value '{text}' with {} fraction digits", frac.len())));
         }
     }
-    Ok(())
 }
 
 /// Checks the facets minInclusive, maxInclusive, minExclusive and maxExclusive.
 pub fn check_range(f: &Facets, v: &Value) -> Result<(), String> {
+    let mut out = Vec::new();
+    range_failures(f, v, &mut out);
+    out.into_iter().next().map_or(Ok(()), Err)
+}
+
+fn range_failures(f: &Facets, v: &Value, out: &mut Vec<String>) {
     let text = v.to_canonical_string();
-    let cmp = |b: &Option<Value>, ok: fn(Ordering) -> bool, name: &str| -> Result<(), String> {
-        if let Some(b) = b {
-            match v.compare(b) {
-                Some(o) if ok(o) => {}
-                _ => return Err(failed(name, b.to_canonical_string(), format!("value '{text}'"))),
-            }
+    let mut cmp = |b: &Option<Value>, ok: fn(Ordering) -> bool, name: &str| {
+        if let Some(b) = b
+            && !v.compare(b).is_some_and(ok)
+        {
+            out.push(failed(name, b.to_canonical_string(), format!("value '{text}'")));
         }
-        Ok(())
     };
     // The upper bounds come first, so that NaN, which fails all bounds, is reported as
     // above the range, as by other XSD validators.
-    cmp(&f.max_inclusive, |o| o != Ordering::Greater, "maxInclusive")?;
-    cmp(&f.max_exclusive, |o| o == Ordering::Less, "maxExclusive")?;
-    cmp(&f.min_inclusive, |o| o != Ordering::Less, "minInclusive")?;
-    cmp(&f.min_exclusive, |o| o == Ordering::Greater, "minExclusive")
+    cmp(&f.max_inclusive, |o| o != Ordering::Greater, "maxInclusive");
+    cmp(&f.max_exclusive, |o| o == Ordering::Less, "maxExclusive");
+    cmp(&f.min_inclusive, |o| o != Ordering::Less, "minInclusive");
+    cmp(&f.min_exclusive, |o| o == Ordering::Greater, "minExclusive");
 }
 
 /// Validates the whole infoset: facets of simple elements and the number of
@@ -122,7 +127,7 @@ fn walk(st: &PState<'_>, id: NodeId, out: &mut Vec<Diagnostic>) {
     let decl = st.schema.element(ElementId(node.decl));
     let err = |m: String| Diagnostic::new(DiagKind::ValidationError, m).with_component(decl.common.description.clone());
     let name = decl.common.description.strip_prefix("element ").unwrap_or(&decl.common.description);
-    if let Err(m) = check_node(st, id) {
+    for m in node_failures(st, id) {
         out.push(err(format!("Element {name} is not valid: {m}")));
     }
     if node.nilled && !decl.nillable {
