@@ -15,12 +15,20 @@ pub fn check_node(st: &PState<'_>, id: NodeId) -> Result<(), String> {
     check_value(&s.facets, s.prim, v)
 }
 
+fn check_value(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
+    check_facets(f, prim, v)?;
+    if !f.union_members.is_empty() && !f.union_members.iter().any(|m| check_value(m, prim, v).is_ok()) {
+        return Err(format!("due to: value '{}' is not one of the union members", v.to_canonical_string()));
+    }
+    Ok(())
+}
+
 /// The description of a failed facet.
 fn failed(facet: &str, facet_value: impl std::fmt::Display, detail: String) -> String {
     format!("due to: facet {facet} ({facet_value}): {detail}")
 }
 
-fn check_value(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
+fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
     let len = match v {
         Value::String(s) | Value::AnyUri(s) => Some(s.chars().count() as u64),
         Value::HexBinary(b) => Some(b.len() as u64),

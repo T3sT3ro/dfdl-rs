@@ -211,4 +211,7 @@ pub struct Facets {
     pub max_exclusive: Option<Value>,
     pub total_digits: Option<u32>,
     pub fraction_digits: Option<u32>,
+    /// For a type derived from an xs:union: the facets of each member type. A value must
+    /// satisfy those of at least one member.
+    pub union_members: Vec<Facets>,
 }
