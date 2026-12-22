@@ -6,9 +6,10 @@
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::{Diagnostic, SchemaLoc};
 use dfdl_expr::CompiledExpr;
-use dfdl_expr::ast::{Axis, Expr, NodeTest, Path, Step};
+use dfdl_expr::ast::{Axis, Expr, Func, NodeTest, Path, Step};
 use dfdl_ir::{Content, ElementId, Schema, Term};
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 /// An expression and the element that is the current element when it is evaluated.
@@ -22,13 +23,25 @@ pub struct ExprUse {
 /// Checks the paths of all expressions against the element tree of the schema.
 pub fn check(schema: &Schema, uses: &[ExprUse]) -> Result<(), Diagnostic> {
     let tree = Tree::new(schema);
-    for u in uses {
-        let c = Checker { schema, tree: &tree, u };
-        c.expr(&u.expr.ast)
-            .map_err(|m| Diagnostic::sde(m).with_component(u.what.clone()).with_loc(Some(u.loc.clone())))?;
+    let counts = RefCell::new(BTreeMap::new());
+    let sde = |u: &ExprUse, m: String| Diagnostic::sde(m).with_component(u.what.clone()).with_loc(Some(u.loc.clone()));
+    for (index, u) in uses.iter().enumerate() {
+        let c = Checker { schema, tree: &tree, u, index, counts: &counts };
+        c.expr(&u.expr.ast).map_err(|m| sde(u, m))?;
+    }
+    // An expression in a shared group has a use for each place of the group. Its fn:count
+    // argument must be an array or an optional element in at least one of them.
+    for ((.., arg), (repeats, index)) in counts.into_inner() {
+        if !repeats {
+            let m = format!("The argument of fn:count must be a path to an array or optional element, not '{arg}'");
+            return Err(sde(&uses[index], m));
+        }
     }
     Ok(())
 }
+
+/// A call of fn:count: where its expression is in the schema, and its argument.
+type CountKey = (String, u32, u32, String);
 
 /// Checks that every path of a dfdl:occursCount expression starts at the root or with an
 /// upward step. Other relative paths start at the element whose occurrences are counted,
@@ -96,6 +109,11 @@ struct Checker<'a> {
     schema: &'a Schema,
     tree: &'a Tree,
     u: &'a ExprUse,
+    /// The index of the use in the list of uses.
+    index: usize,
+    /// For each call of fn:count: whether its argument is an array or an optional element
+    /// in some use, and the first use.
+    counts: &'a RefCell<BTreeMap<CountKey, (bool, usize)>>,
 }
 
 impl Checker<'_> {
@@ -107,7 +125,13 @@ impl Checker<'_> {
                 self.expr(base)?;
                 self.expr(predicate)
             }
-            Expr::FunctionCall(f) => f.args.iter().try_for_each(|a| self.expr(a)),
+            Expr::FunctionCall(f) => {
+                f.args.iter().try_for_each(|a| self.expr(a))?;
+                if f.func == Func::Count {
+                    self.count_argument(&f.args[0])?;
+                }
+                Ok(())
+            }
             Expr::Unary { operand, .. } => self.expr(operand),
             Expr::Binary { left, right, .. } => {
                 self.expr(left)?;
@@ -119,6 +143,21 @@ impl Checker<'_> {
                 self.expr(else_branch)
             }
         }
+    }
+
+    /// Records whether the argument of fn:count is a path to an array or an optional
+    /// element (appendix B).
+    fn count_argument(&self, arg: &Expr) -> Result<(), String> {
+        let repeats = match arg {
+            Expr::Path(p) if p.steps.last().is_some_and(|s| s.predicate.is_none()) => {
+                self.path(p)?.iter().any(|id| self.schema.element(*id).is_array_or_optional())
+            }
+            _ => false,
+        };
+        let loc = &self.u.loc;
+        let key = (loc.doc.to_string(), loc.line, loc.column, arg.to_string());
+        self.counts.borrow_mut().entry(key).or_insert((false, self.index)).0 |= repeats;
+        Ok(())
     }
 
     /// The element declarations that a path can reach. `None` is the document node.

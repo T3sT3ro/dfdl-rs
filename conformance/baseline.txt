@@ -898,13 +898,7 @@ org/apache/daffodil/section23/dfdl_functions/Functions.tdml: ceil_08
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: contentLength_2
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: contentLength_4
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: contentLength_5
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_03
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_03b
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_13
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_15
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_16
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_17
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_18
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_20
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_21
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: count_21b
@@ -948,7 +942,6 @@ org/apache/daffodil/section23/dfdl_functions/Functions.tdml: local_name_07
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: long_constructor_04
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: more_count_0
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: more_count_1
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: more_count_1b
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: more_count_1b_2
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: more_count_2
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: namespace_uri_07
