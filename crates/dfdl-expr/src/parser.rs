@@ -47,6 +47,16 @@ const KIND_TESTS: &[&str] = &[
     "empty-sequence",
 ];
 
+fn unsupported_axis(axis: &str) -> ExprError {
+    ExprError::static_err(format!(
+        "Unsupported axis {axis}: DFDL expressions have only the child, self and parent axes"
+    ))
+}
+
+fn wildcard_error() -> ExprError {
+    ExprError::static_err("Wildcards ('*') are unsupported: the DFDL expression syntax has no wildcards")
+}
+
 const UNSUPPORTED_AXES: &[&str] = &[
     "ancestor",
     "ancestor-or-self",
@@ -326,9 +336,7 @@ impl<'t, 's> Parser<'t, 's> {
                 let steps = self.relative_steps()?;
                 Ok(Expr::Path(Path { absolute: true, steps }))
             }
-            Some(TokenKind::DoubleSlash) => {
-                Err(ExprError::static_err("The descendant axis ('//') is not supported in DFDL expressions"))
-            }
+            Some(TokenKind::DoubleSlash) => Err(self.double_slash_error()),
             _ if self.at_step_start() => {
                 let steps = self.relative_steps()?;
                 Ok(Expr::Path(Path { absolute: false, steps }))
@@ -350,6 +358,15 @@ impl<'t, 's> Parser<'t, 's> {
         }
     }
 
+    /// The error for `//`, which is short for the descendant-or-self axis. With a wildcard
+    /// after it, the wildcard is the error that matters more.
+    fn double_slash_error(&self) -> ExprError {
+        match self.toks.get(self.pos + 1).map(|t| &t.kind) {
+            Some(TokenKind::Star) => wildcard_error(),
+            _ => unsupported_axis("descendant-or-self ('//')"),
+        }
+    }
+
     /// `StepExpr ("/" StepExpr)*`
     fn relative_steps(&mut self) -> Result<Vec<Step>, ExprError> {
         let mut steps = vec![self.step()?];
@@ -359,11 +376,7 @@ impl<'t, 's> Parser<'t, 's> {
                     self.advance();
                     steps.push(self.step()?);
                 }
-                Some(TokenKind::DoubleSlash) => {
-                    return Err(ExprError::static_err(
-                        "The descendant axis ('//') is not supported in DFDL expressions",
-                    ));
-                }
+                Some(TokenKind::DoubleSlash) => return Err(self.double_slash_error()),
                 _ => return Ok(steps),
             }
         }
@@ -376,23 +389,15 @@ impl<'t, 's> Parser<'t, 's> {
         let (axis, test) = match &tok.kind {
             TokenKind::Dot => (Axis::SelfAxis, NodeTest::AnyNode),
             TokenKind::DotDot => (Axis::Parent, NodeTest::AnyNode),
-            TokenKind::At => {
-                return Err(ExprError::static_err("The attribute axis ('@') is not supported in DFDL expressions"));
-            }
-            TokenKind::Star => {
-                return Err(ExprError::static_err("Wildcards ('*') are not supported in DFDL path steps"));
-            }
+            TokenKind::At => return Err(unsupported_axis("attribute ('@')")),
+            TokenKind::Star => return Err(wildcard_error()),
             TokenKind::Name(None, axis_name) if self.peek_kind() == Some(&TokenKind::ColonColon) => {
                 self.advance();
                 let axis = match axis_name.as_str() {
                     "child" => Axis::Child,
                     "self" => Axis::SelfAxis,
                     "parent" => Axis::Parent,
-                    a if UNSUPPORTED_AXES.contains(&a) => {
-                        return Err(ExprError::static_err(format!(
-                            "The '{a}' axis is not supported in DFDL expressions; only child, self and parent are"
-                        )));
-                    }
+                    a if UNSUPPORTED_AXES.contains(&a) => return Err(unsupported_axis(&format!("'{a}'"))),
                     a => return Err(ExprError::static_err(format!("Syntax error: '{a}' is not an axis"))),
                 };
                 (axis, self.node_test()?)
