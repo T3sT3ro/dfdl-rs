@@ -331,6 +331,9 @@ pub enum Func {
 
     /// `dfdl:occursIndex()`
     OccursIndex,
+    /// `dfdlx:lookAhead(offset, bitSize)`: the unsigned integer in the `bitSize` bits that
+    /// start `offset` bits after the current position. The position does not change.
+    LookAhead,
     /// `dfdl:valueLength(node, units)`
     ValueLength,
     /// `dfdl:contentLength(node, units)`

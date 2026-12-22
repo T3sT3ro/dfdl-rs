@@ -628,3 +628,12 @@ fn ast_for_code_generation() {
     assert_eq!(compile_text("fn:count(../ex:a) + 1").unwrap().static_type(), Some(PrimType::Integer));
     assert_eq!(compile_text("1 lt 2").unwrap().static_type(), Some(PrimType::Boolean));
 }
+
+#[test]
+fn look_ahead_arguments() {
+    // The mock context has no data, so only the checks of the arguments can succeed.
+    assert_eq!(err("dfdlx:lookAhead(500, 13)").kind, ExprErrorKind::RuntimeSde);
+    assert!(err("dfdlx:lookAhead(500, 13)").message.contains("513 bits"));
+    assert_eq!(err("dfdlx:lookAhead(-1, 8)").kind, ExprErrorKind::RuntimeSde);
+    assert_eq!(err("dfdlx:lookAhead(0, 8)").kind, ExprErrorKind::Dynamic);
+}
