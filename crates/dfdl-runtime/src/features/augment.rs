@@ -240,7 +240,12 @@ fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement]
         }
     }
     let mut failure = None;
-    for (n, b) in c.branches.iter().enumerate() {
+    // Branches that defaults alone can fill come first, so that a branch with only
+    // dfdl:inputValueCalc elements, which writes nothing, is not chosen before them.
+    let mut order: Vec<usize> = (0..c.branches.len()).collect();
+    order.sort_by_key(|&n| !defaultable(schema, &c.branches[n]));
+    for n in order {
+        let b = &c.branches[n];
         let m = st.infoset.mark(Some(parent));
         let start = *i;
         match term(st, b, parent, kids, i) {
@@ -267,6 +272,25 @@ fn choice(st: &mut PState<'_>, c: &Choice, parent: NodeId, kids: &[InputElement]
         (None, Some(d)) => PErr::Parse(d),
         (None, None) => infoset_err(&c.common, "No choice branch could be selected"),
     })
+}
+
+/// Whether the default values algorithm (spec 9.7) can create a term without input elements.
+/// An element with dfdl:inputValueCalc does not count, because it has no default value.
+fn defaultable(schema: &Schema, t: &Term) -> bool {
+    match t {
+        Term::Element(id) => {
+            let e = schema.element(*id);
+            if e.occurs.min == 0 || e.output_value_calc.is_some() || e.default.is_some() || e.fixed.is_some() {
+                return true;
+            }
+            match &e.content {
+                Content::Complex(inner) => e.input_value_calc.is_none() && defaultable(schema, inner),
+                Content::Simple(_) => false,
+            }
+        }
+        Term::Sequence(s) => s.children.iter().all(|c| defaultable(schema, c)),
+        Term::Choice(c) => c.branches.iter().any(|b| defaultable(schema, b)),
+    }
 }
 
 /// Collects the element declarations that can come first in a term. Returns true if the
