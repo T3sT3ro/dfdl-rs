@@ -334,7 +334,6 @@ org/apache/daffodil/section05/simple_types/RuntimeCalendarLanguage.tdml: unparse
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: NonNegativeInteger
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: NonNegativeInteger_Fail
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: charEntity_padding3
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateBinBCD3
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateBinInvalid
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateBinPacked2
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateCalendarLanguage
@@ -625,17 +624,10 @@ org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_03
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_04
 org/apache/daffodil/section13/nillable/literal-value-nils.tdml: binary_01
 org/apache/daffodil/section13/nillable/nillable.tdml: litNil4b
-org/apache/daffodil/section13/packed/packed.tdml: IBM4690Charset05
-org/apache/daffodil/section13/packed/packed.tdml: IBM4690Charset06
-org/apache/daffodil/section13/packed/packed.tdml: IBM4690Charset07
-org/apache/daffodil/section13/packed/packed.tdml: bcdCharset05
-org/apache/daffodil/section13/packed/packed.tdml: bcdCharset06
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset07
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset08
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset09
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset10
-org/apache/daffodil/section13/packed/packed.tdml: packedCharset06
-org/apache/daffodil/section13/packed/packed.tdml: packedCharset07
 org/apache/daffodil/section13/packed/packed.tdml: packedIntTooLarge
 org/apache/daffodil/section13/packed/packed.tdml: runtimeLengthPackedCharset1
 org/apache/daffodil/section13/packed/packed.tdml: runtimeLengthPackedCharset2
@@ -658,10 +650,6 @@ org/apache/daffodil/section13/zoned/pv.tdml: vpattern_bad_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_double_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_float_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01
-org/apache/daffodil/section13/zoned/zoned.tdml: ZonedCARealiaModified03
-org/apache/daffodil/section13/zoned/zoned.tdml: ZonedStandard03
-org/apache/daffodil/section13/zoned/zoned.tdml: ZonedTandemModified03
-org/apache/daffodil/section13/zoned/zoned.tdml: ZonedTranslatedEBCDIC03
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_double_fail01
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_float_fail01
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail01
