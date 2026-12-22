@@ -276,7 +276,9 @@ pub struct Facets {
     pub length: Option<u64>,
     pub min_length: Option<u64>,
     pub max_length: Option<u64>,
-    pub patterns: Vec<String>,
+    /// The patterns of each restriction step. A value must match one pattern of every step
+    /// (XSD Part 2, 4.3.4).
+    pub patterns: Vec<Vec<String>>,
     pub enumerations: Vec<String>,
     pub min_inclusive: Option<Value>,
     pub max_inclusive: Option<Value>,

@@ -55,10 +55,10 @@ fn facet_failures(f: &Facets, prim: PrimType, v: &Value, out: &mut Vec<String>) 
             out.push(failed("maxLength", l, value()));
         }
     }
-    if !f.patterns.is_empty() {
-        let ok = f.patterns.iter().any(|p| regex::Regex::new(&format!("^(?:{p})$")).is_ok_and(|re| re.is_match(&text)));
+    for step in &f.patterns {
+        let ok = step.iter().any(|p| regex::Regex::new(&format!("^(?:{p})$")).is_ok_and(|re| re.is_match(&text)));
         if !ok {
-            out.push(failed("pattern", f.patterns.join("|"), format!("value '{text}'")));
+            out.push(failed("pattern", step.join("|"), format!("value '{text}'")));
         }
     }
     if !f.enumerations.is_empty() {

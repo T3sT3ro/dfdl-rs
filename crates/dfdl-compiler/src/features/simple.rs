@@ -50,6 +50,7 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
     // Apply from the base outwards so that derived types override.
     for r in levels.iter().rev() {
         let mut enums = Vec::new();
+        let mut step_patterns = Vec::new();
         let has = |name: &str| r.elements().any(|c| c.name.ns == ns::XSD && c.name.local == name);
         for (a, b) in [("max", "Max"), ("min", "Min")] {
             if has(&format!("{a}Inclusive")) && has(&format!("{a}Exclusive")) {
@@ -109,7 +110,7 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
                 "maxLength" => {
                     f.max_length = Some(narrow("maxLength", num(&v)?, f.max_length, |n, b| n <= b, "at most")?)
                 }
-                "pattern" => f.patterns.push(v),
+                "pattern" => step_patterns.push(v),
                 "enumeration" => enums.push(v),
                 "minInclusive" => f.min_inclusive = Some(val(&v)?),
                 "maxInclusive" => f.max_inclusive = Some(val(&v)?),
@@ -124,6 +125,9 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
                     );
                 }
             }
+        }
+        if !step_patterns.is_empty() {
+            f.patterns.push(step_patterns);
         }
         if !enums.is_empty() {
             // A restriction can only remove values of its base type (XSD Part 2, 4.3.5.4).

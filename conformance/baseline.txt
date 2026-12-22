@@ -143,8 +143,6 @@ org/apache/daffodil/section02/validation_errors/Validation.tdml: choice_errorNot
 org/apache/daffodil/section02/validation_errors/Validation.tdml: facetCombos_fail_limited_02
 org/apache/daffodil/section02/validation_errors/Validation.tdml: facetCombos_fail_on_02
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum08
-org/apache/daffodil/section05/facets/Facets.tdml: facetPattern03
-org/apache/daffodil/section05/facets/Facets.tdml: facetPattern05
 org/apache/daffodil/section05/facets/Facets.tdml: maxLength04
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx15
 org/apache/daffodil/section05/simple_types/BitOrder.tdml: bigEndianLeastFirst
