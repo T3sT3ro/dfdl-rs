@@ -8,6 +8,7 @@ use crate::annotations;
 use crate::features::{self, common, group, length, nil, occurs, paths, simple, statements};
 use crate::props::{ChainLink, PropSet};
 use crate::schema_set::{DocId, Global, SchemaSet};
+use dfdl_core::props::{LengthKind, LengthUnits};
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
 use dfdl_core::{Diagnostic, PrimType, QName, Value};
@@ -30,6 +31,9 @@ pub struct Lowerer {
     pub exprs: Vec<paths::ExprUse>,
     /// The elements that have dfdlx:parseUnparsePolicy, with its value.
     pub policies: Vec<features::policy::PolicyUse>,
+    /// The dfdl:lengthUnits of the length prefix that was lowered last, if its lengthKind is
+    /// 'implicit' or 'explicit'.
+    pub prefix_units: Option<LengthUnits>,
 }
 
 /// One use of an element declaration.
@@ -77,6 +81,7 @@ impl Lowerer {
             context: Vec::new(),
             exprs: Vec::new(),
             policies: Vec::new(),
+            prefix_units: None,
         }
     }
 
@@ -255,6 +260,11 @@ impl Lowerer {
             // The element is named after the type, as `_prefix_<type>`.
             let ty = self.display_name(&name).replacen("_prefix_", "", 1);
             check_prefix_properties(&ps, &stmts, &ty)?;
+            let kind = ps.get("lengthKind").and_then(|v| LengthKind::parse(v.value.trim()));
+            self.prefix_units = match kind {
+                Some(LengthKind::Implicit | LengthKind::Explicit) => ps.length_units().ok(),
+                _ => None,
+            };
         }
 
         let occurs = occurs::lower(self, &ps, u.reference.as_ref().map(|r| &*r.0).unwrap_or(&u.decl), u.global)?;

@@ -69,7 +69,22 @@ pub fn lower(
                 )));
             }
             let prefix = crate::features::simple::lower_prefix_element(l, &q, g)?;
-            Length::Prefixed { prefix, includes_prefix_length: ps.yes_no("prefixIncludesPrefixLength", false)?, units }
+            let includes_prefix_length = ps.yes_no("prefixIncludesPrefixLength", false)?;
+            // Spec 12.3.5.1: when the prefix counts its own length, it is in the units of the
+            // element.
+            if includes_prefix_length
+                && let Some(prefix_units) = l.prefix_units.take()
+                && prefix_units != units
+            {
+                return Err(ps.sde(format!(
+                    "With dfdl:prefixIncludesPrefixLength=\"yes\", the dfdl:lengthUnits of the \
+                     dfdl:prefixLengthType {} ('{}') must be the same as those of the element ('{}')",
+                    v.value.trim(),
+                    prefix_units.as_str(),
+                    units.as_str()
+                )));
+            }
+            Length::Prefixed { prefix, includes_prefix_length, units }
         }
     })
 }

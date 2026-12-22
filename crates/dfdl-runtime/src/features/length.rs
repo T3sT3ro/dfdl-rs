@@ -58,13 +58,24 @@ pub fn simple_region(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<
     }
 }
 
+/// The error for a complex element whose length is in characters of a variable-width
+/// encoding: the number of bits is not known.
+pub fn characters_of_complex(e: &Element, tc: Option<&TextCtx>) -> String {
+    let kind = if matches!(e.length, Length::Prefixed { .. }) { "prefixed" } else { "explicit" };
+    let encoding = tc.map(|t| t.charset.name()).unwrap_or("of the element");
+    format!(
+        "dfdl:lengthUnits 'characters' with dfdl:lengthKind '{kind}' needs a fixed-width encoding for a complex \
+         element, not the variable-width encoding {encoding}"
+    )
+}
+
 /// The end of a complex element's content, if its length is known in advance.
 pub fn complex_end(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>) -> PResult<Option<u64>> {
     let what = e.common.description.as_str();
     let bits = match simple_or_complex_bits(st, e, node, tc)? {
         Some(Region::Bits(n)) => n,
         Some(Region::Chars(_)) => {
-            return Err(st.sde(what, "lengthUnits 'characters' needs a fixed-width encoding for complex elements"));
+            return Err(st.sde(what, characters_of_complex(e, tc)));
         }
         Some(Region::Delimited) | None => return Ok(None),
     };
