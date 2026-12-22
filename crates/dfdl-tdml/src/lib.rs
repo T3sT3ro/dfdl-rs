@@ -6,12 +6,13 @@
 
 pub mod compare;
 pub mod document;
+pub mod functions;
 pub mod layers;
 pub mod suite;
 
 use dfdl::{
-    ChainResolver, CompileOptions, Diagnostic, EmbeddedResolver, FileResolver, Infoset, Layers, ParseOptions,
-    Processor, SchemaResolver, UnparseOptions, UnparseOutcome, ValidationMode,
+    ChainResolver, CompileOptions, Diagnostic, EmbeddedResolver, FileResolver, Functions, Infoset, Layers,
+    ParseOptions, Processor, SchemaResolver, UnparseOptions, UnparseOutcome, ValidationMode,
 };
 use dfdl_core::DiagKind;
 use dfdl_core::xml::XmlDocument;
@@ -51,6 +52,7 @@ pub struct Runner {
     /// The schemas of the extensions, after the files.
     extensions: EmbeddedResolver,
     layers: Layers,
+    functions: Functions,
 }
 
 type Compiled = Result<Arc<Processor>, Vec<Diagnostic>>;
@@ -62,10 +64,15 @@ impl Runner {
     /// `resource_roots` are the directories that absolute and classpath-like schema
     /// locations resolve against.
     pub fn new(resource_roots: Vec<PathBuf>) -> Self {
-        // The tests of Daffodil also use the layers that they define, with schemas in the tests.
+        // The tests of Daffodil also use the layers and functions that they define.
         let mut layers = dfdl::extension_layers();
         layers.extend(layers::layers());
-        Runner { resolver: FileResolver::new(resource_roots), extensions: dfdl::extension_schemas(), layers }
+        Runner {
+            resolver: FileResolver::new(resource_roots),
+            extensions: dfdl::extension_schemas(),
+            layers,
+            functions: functions::functions(),
+        }
     }
 
     /// Runs the test cases of a suite whose names `filter` accepts.
@@ -115,6 +122,7 @@ impl Runner {
         let mut opts = CompileOptions {
             root: t.root.clone().map(|r| (t.root_ns.clone(), r)),
             layers: self.layers.clone(),
+            functions: self.functions.clone(),
             ..Default::default()
         };
         opts.tunables = config.tunables.clone();
