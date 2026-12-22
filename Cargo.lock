@@ -228,6 +228,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dfdl-wasm"
+version = "0.1.0"
+dependencies = [
+ "dfdl",
+ "dfdl-core",
+ "dfdl-ir",
+ "dfdl-xml",
+]
+
+[[package]]
 name = "dfdl-xml"
 version = "0.1.0"
 dependencies = [
