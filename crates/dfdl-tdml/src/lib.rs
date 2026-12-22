@@ -426,7 +426,7 @@ fn similar(expected: &[String], errors: &[Diagnostic]) -> bool {
 
 /// True if the errors say much the same as the expected strings: at least half of the
 /// significant words of the expected strings occur in the messages or schema components of
-/// the errors, and so does every number. Words of three characters or more count, except
+/// the errors, apart from their endings, and so does every number. Words of three characters or more count, except
 /// common ones. Strings that name a kind of error or a file do not count, and neither do the
 /// file names and locations in the errors.
 fn similar_text(expected: &[String], errors: &[Diagnostic], allow_no_words: bool) -> bool {
@@ -459,8 +459,21 @@ fn similar_text(expected: &[String], errors: &[Diagnostic], allow_no_words: bool
     if significant.is_empty() && !words.iter().any(is_number) {
         return allow_no_words;
     }
-    let found = significant.iter().filter(|w| all.contains(w.as_str())).count();
+    let found = significant.iter().filter(|w| all.contains(stem(w))).count();
     2 * found >= significant.len()
+}
+
+/// A word without the ending of a plural, a past tense or a gerund, so that "elements"
+/// matches "element" and "failed" matches "fails".
+fn stem(w: &str) -> &str {
+    for end in ["ing", "ed", "es", "s"] {
+        if let Some(s) = w.strip_suffix(end)
+            && s.chars().count() >= 4
+        {
+            return s;
+        }
+    }
+    w
 }
 
 /// Whether an error is of each kind that the expected strings name, or `None` if they name
