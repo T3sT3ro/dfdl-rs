@@ -117,7 +117,14 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
 /// Creates the hidden element that describes a length prefix (dfdl:prefixLengthType).
 pub fn lower_prefix_element(l: &mut Lowerer, q: &QName, g: Global) -> Result<ElementId, Diagnostic> {
     let id = lower_type_element(l, &format!("_prefix_{}", q.local), g, Ctx { hidden: true, prefix: true })?;
+    let q = l.display_name(q);
     let e = l.elements[id.0 as usize].as_ref().unwrap();
+    if matches!(e.length, dfdl_ir::Length::Prefixed { .. }) {
+        return Err(Diagnostic::sde(format!(
+            "dfdl:prefixLengthType {q} has dfdl:lengthKind 'prefixed', but nested length prefixes are not supported"
+        ))
+        .with_loc(Some(e.common.loc.clone())));
+    }
     if !matches!(e.length, dfdl_ir::Length::Explicit { length: dfdl_ir::Prop::Const(_), .. }) {
         return Err(Diagnostic::sde(format!("dfdl:prefixLengthType {q} must have a fixed length"))
             .with_loc(Some(e.common.loc.clone())));
