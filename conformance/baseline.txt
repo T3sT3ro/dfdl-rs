@@ -335,7 +335,6 @@ org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: NonNegativeInteger
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: NonNegativeInteger_Fail
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: charEntity_padding3
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateBinInvalid
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateBinPacked2
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateCalendarLanguage
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateCalendarLanguage2
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateCalendarLanguage4
@@ -348,7 +347,6 @@ org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin15
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin18
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin19
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin20
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin25
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin3
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin8
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBinPacked3
