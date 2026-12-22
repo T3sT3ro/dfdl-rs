@@ -274,7 +274,6 @@ org/apache/daffodil/section13/text_number_props/TextPad.tdml: long_form_pad_char
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: short_form_pad_char
 org/apache/daffodil/section13/text_number_props/TextStandardBase.tdml: non_base_10_unparse_out_of_range
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01
-org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSignBadDigit
 org/apache/daffodil/section14/occursCountKind/ockImplicit.tdml: ockImplicit12
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: emptySequenceSDE
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupIgnoredProps
