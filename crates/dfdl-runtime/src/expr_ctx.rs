@@ -145,6 +145,10 @@ impl Context for ExprCtx<'_, '_> {
     }
 
     /// Reads the bits as a big-endian number in the current bit order.
+    fn current_position(&self) -> Result<u64, ExprError> {
+        Ok(self.st.pos)
+    }
+
     fn look_ahead(&self, offset: u64, bits: u64) -> Result<BigInt, ExprError> {
         let pos = self.st.pos + offset;
         let bytes = self.st.input.read_unsigned_le_bytes(pos, bits, ByteOrder::BigEndian, self.st.bit_order);

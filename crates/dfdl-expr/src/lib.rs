@@ -136,6 +136,12 @@ pub trait Context {
         Err(ExprError::dynamic("dfdlx:lookAhead can only be used while parsing"))
     }
 
+    /// `dfdlx:currentPosition`: the number of bits that the parser or unparser has read or
+    /// written.
+    fn current_position(&self) -> Result<u64, ExprError> {
+        Err(ExprError::dynamic("dfdlx:currentPosition can only be used while parsing or unparsing"))
+    }
+
     /// The declared XSD type of a simple element, if known.
     ///
     /// The functions that depend on the width of an integer type use it: the `dfdlx:` bit
