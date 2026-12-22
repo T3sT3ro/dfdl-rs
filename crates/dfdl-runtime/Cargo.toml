@@ -13,6 +13,7 @@ dfdl-io.workspace = true
 num-bigint.workspace = true
 bigdecimal.workspace = true
 regex.workspace = true
+typed-arena.workspace = true
 
 [lints]
 workspace = true

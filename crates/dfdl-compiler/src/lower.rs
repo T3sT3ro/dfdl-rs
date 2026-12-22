@@ -22,6 +22,8 @@ pub struct Lowerer {
     pub warnings: Vec<Diagnostic>,
     /// Names of the variables in the order of `Schema::variables`.
     pub variable_ids: Vec<QName>,
+    /// Types of the variables in the order of `Schema::variables`.
+    pub variable_prims: Vec<dfdl_core::PrimType>,
     /// Global components that are being lowered, to detect recursion.
     stack: Vec<String>,
     /// The elements that are being lowered, innermost last. Expressions of an element and
@@ -79,6 +81,7 @@ impl Lowerer {
             elements: Vec::new(),
             warnings: Vec::new(),
             variable_ids: Vec::new(),
+            variable_prims: Vec::new(),
             stack: Vec::new(),
             context: Vec::new(),
             exprs: Vec::new(),

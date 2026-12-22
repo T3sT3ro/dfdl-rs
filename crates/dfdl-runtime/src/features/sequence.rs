@@ -3,7 +3,7 @@
 use crate::expr_ctx::NodeRef;
 use crate::features::element::parse_element;
 use crate::features::markup::{self, TextCtx, text_ctx};
-use crate::features::{occurs, parse_term, statements, unparse_term};
+use crate::features::{layer, occurs, parse_term, statements, unparse_term};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
 use dfdl_ir::literals::Literal;
@@ -469,7 +469,10 @@ pub fn parse(st: &mut PState<'_>, s: &Sequence, initiated: bool) -> PResult<()> 
             return Err(e.with_loc(&s.common.loc));
         }
     };
-    let r = body(st, s, tc.as_ref(), cur, initiated, owns_pous);
+    let r = match &s.layer {
+        Some(l) => layer::parse(st, l, &s.common.description, |st| body(st, s, tc.as_ref(), cur, initiated, owns_pous)),
+        None => body(st, s, tc.as_ref(), cur, initiated, owns_pous),
+    };
     let r = group_statements(st, &s.common, cur, r);
     statements::after_group(st, &s.common.statements);
     r.map_err(|e| e.with_loc(&s.common.loc))
@@ -588,7 +591,26 @@ pub fn unparse(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize) -> PResult
 }
 
 fn unparse_body(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, cur: Option<NodeRef>) -> PResult<()> {
-    let tc = unparse_group_start(st, &s.common, cur)?;
+    let Some(l) = &s.layer else {
+        let tc = unparse_group_start(st, &s.common, cur)?;
+        return unparse_content(st, s, cursor, cur, tc);
+    };
+    // The markup of a layered sequence is part of the data of the layer, as when parsing.
+    let tc = unparse_group_prefix(st, &s.common, cur)?;
+    layer::unparse(st, l, &s.common.description, |st| {
+        unparse_initiator(st, &s.common, tc.as_ref(), cur)?;
+        unparse_content(st, s, cursor, cur, tc)
+    })
+}
+
+/// Writes the terminator frame, the members and the end of a sequence (unparsing).
+fn unparse_content(
+    st: &mut PState<'_>,
+    s: &Sequence,
+    cursor: &mut usize,
+    cur: Option<NodeRef>,
+    tc: Option<TextCtx>,
+) -> PResult<()> {
     let terminator = unparse_terminator_frame(st, &s.common, tc.as_ref(), cur)?;
     let r = unparse_members(st, s, cursor, cur, tc);
     if terminator.is_some() {
@@ -708,6 +730,14 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
 /// Writes the alignment, leading skip and initiator of a group, and runs its variable
 /// statements (unparsing). Returns the text context of the group.
 pub fn unparse_group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>) -> PResult<Option<TextCtx>> {
+    let tc = unparse_group_prefix(st, c, cur)?;
+    unparse_initiator(st, c, tc.as_ref(), cur)?;
+    Ok(tc)
+}
+
+/// Writes the alignment and leading skip of a group, and runs its variable statements
+/// (unparsing). Returns the text context of the group.
+fn unparse_group_prefix(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>) -> PResult<Option<TextCtx>> {
     let what = c.description.as_str();
     st.use_bit_order(c.bit_order, what)?;
     st.write_fill(c.leading_skip_bits, c.fill_byte, what)?;
@@ -717,13 +747,19 @@ pub fn unparse_group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<Node
         None => None,
     };
     statements::enter_group(st, &c.statements, cur)?;
+    Ok(tc)
+}
+
+/// Writes the initiator of a group (unparsing).
+fn unparse_initiator(st: &mut PState<'_>, c: &TermCommon, tc: Option<&TextCtx>, cur: Option<NodeRef>) -> PResult<()> {
+    let what = c.description.as_str();
     if let Some(p) = &c.markup.initiator {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         let list = markup::delims(st, p, cur, what)?;
         let nl = markup::new_line(st, &c.markup.output_new_line, cur, what)?;
-        markup::write_delim(st, &tc, &list, &nl, what)?;
+        markup::write_delim(st, tc, &list, &nl, what)?;
     }
-    Ok(tc)
+    Ok(())
 }
 
 /// Evaluates the terminator of a group and makes it an in-scope delimiter (unparsing).

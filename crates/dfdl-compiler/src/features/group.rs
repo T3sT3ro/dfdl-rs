@@ -1,7 +1,7 @@
 //! Sequences and choices (spec 14, 15).
 
 use crate::annotations;
-use crate::features::{common, statements};
+use crate::features::{common, layer, statements};
 use crate::lower::{BranchKey, Ctx, Lowerer};
 use crate::props::{ChainLink, PropSet, parse_u64};
 use crate::schema_set::DocId;
@@ -72,6 +72,7 @@ pub fn lower_model_group(
         if seq_kind == SequenceKind::Unordered {
             check_unordered(l, &ps, &children)?;
         }
+        let layer = layer::lower(l, &ps, separator.is_some())?;
         let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
         let initiated_content = ps.yes_no("initiatedContent", false)?;
         if initiated_content {
@@ -85,6 +86,7 @@ pub fn lower_model_group(
             children: children.into_iter().map(|(t, _)| t).collect(),
             initiated_content,
             hidden,
+            layer,
         })))
     } else {
         if children.is_empty() {

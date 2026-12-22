@@ -59,7 +59,8 @@ pub struct ParseOutcome {
 
 /// Parses `bit_len` bits of `data` as an instance of the root element `root`.
 pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: &ParseOptions) -> ParseOutcome {
-    let mut st = PState::new(schema, BitReader::with_bit_len(data, bit_len));
+    let buffers = state::Buffers::new();
+    let mut st = PState::new(schema, BitReader::with_bit_len(data, bit_len), &buffers);
     let r = supports(schema, ParseUnparsePolicy::UnparseOnly, "parse")
         .and_then(|()| bind_variables(&mut st, &opts.variables))
         .and_then(|()| features::element::parse_element(&mut st, root, false));
@@ -95,7 +96,8 @@ pub struct UnparseOutcome {
 
 /// Unparses the infoset `input`, an instance of the root element `root`.
 pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &UnparseOptions) -> UnparseOutcome {
-    let mut st = PState::new(schema, BitReader::new(&[]));
+    let buffers = state::Buffers::new();
+    let mut st = PState::new(schema, BitReader::new(&[]), &buffers);
     st.limit = u64::MAX;
     st.unparsing = true;
     let r = supports(schema, ParseUnparsePolicy::ParseOnly, "unparse")

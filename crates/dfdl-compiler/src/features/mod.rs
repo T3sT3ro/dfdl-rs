@@ -4,6 +4,7 @@
 pub mod binary;
 pub mod common;
 pub mod group;
+pub mod layer;
 pub mod length;
 pub mod nil;
 pub mod occurs;
