@@ -50,6 +50,8 @@ pub struct NumberPattern {
     /// Digits between the last two grouping separators (0 if there is only one).
     pub secondary_grouping: u32,
     pub min_int: u32,
+    /// The digits ('#' and '0') of the integer part.
+    pub max_int: u32,
     pub min_frac: u32,
     pub max_frac: u32,
     pub has_decimal_point: bool,
@@ -218,6 +220,7 @@ impl Parser<'_> {
             grouping: 0,
             secondary_grouping: 0,
             min_int: 0,
+            max_int: 0,
             min_frac: 0,
             max_frac: 0,
             has_decimal_point: false,
@@ -283,6 +286,7 @@ impl Parser<'_> {
             }
             self.i += 1;
         }
+        np.max_int = digits - np.virtual_decimals;
         if let Some(g) = since_group {
             np.grouping = g;
             np.secondary_grouping = groups.last().copied().unwrap_or(0);

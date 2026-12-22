@@ -522,9 +522,14 @@ fn format_decimal(
         x = shift(&x, scale);
     }
     let (mut mantissa, mut exponent) = (x, 0i64);
+    // As in ICU: if an exponent pattern allows more integer digits than it requires, and
+    // more than one, the exponent is a multiple of that number (engineering notation), at
+    // least one integer digit is shown, and the mantissa has as many significant digits
+    // as the minimum integer digits and the maximum fraction digits together.
+    let grouped = p.has_exponent && p.max_int > p.min_int && p.max_int > 1;
     if p.has_exponent && mantissa.sign() != num_bigint::Sign::NoSign {
         let digits = mantissa.with_scale(0).to_string().trim_start_matches('0').len() as i64;
-        let int_digits = p.min_int.max(1) as i64;
+        let int_digits = if grouped { 1 } else { p.min_int.max(1) as i64 };
         exponent = if digits > 0 {
             digits - int_digits
         } else {
@@ -532,9 +537,19 @@ fn format_decimal(
             let frac = s.split('.').nth(1).unwrap_or("");
             -((frac.len() - frac.trim_start_matches('0').len()) as i64 + 1) - (int_digits - 1)
         };
+        if grouped {
+            exponent = exponent.div_euclid(p.max_int as i64) * p.max_int as i64;
+        }
         mantissa = shift(&mantissa, -exponent);
     }
-    let max_frac = if p.virtual_decimals > 0 || p.leading_p > 0 || p.trailing_p > 0 { 0 } else { p.max_frac };
+    let max_frac = if p.virtual_decimals > 0 || p.leading_p > 0 || p.trailing_p > 0 {
+        0
+    } else if grouped {
+        let int_len = mantissa.with_scale(0).to_string().trim_start_matches('0').len().max(1) as u32;
+        (p.min_int.max(1) + p.max_frac).saturating_sub(int_len)
+    } else {
+        p.max_frac
+    };
     let mode = match rounding {
         Some((m, _)) => rounding_mode(m),
         None => bigdecimal::RoundingMode::HalfEven,
@@ -560,7 +575,8 @@ fn format_decimal(
         frac.push('0');
     }
     let mut int_digits = int_part.trim_start_matches('0').to_string();
-    while int_digits.len() < p.min_int.max(1) as usize {
+    let min_int = if grouped { 1 } else { p.min_int.max(1) };
+    while int_digits.len() < min_int as usize {
         int_digits.insert(0, '0');
     }
     let mut body = group(&int_digits, p, sym.grouping);
@@ -713,5 +729,21 @@ mod tests {
         assert_eq!(unpunch_ebcdic('{'), Some(('0', false)));
         assert_eq!(unpunch_ebcdic('§'), Some(('5', true)));
         assert_eq!(unpunch_ebcdic('a'), None);
+    }
+
+    #[test]
+    fn engineering_notation() {
+        let sym = Symbols { decimal: Some('.'), grouping: Some(','), exponent: Some("E".into()) };
+        let f = |pattern: &str, v: &str| {
+            let v = Value::Decimal(BigDecimal::from_str(v).unwrap());
+            format(&v, PrimType::Decimal, &tn(pattern, CheckPolicy::Strict), &sym).unwrap()
+        };
+        // The examples of the ICU DecimalFormat documentation.
+        assert_eq!(f("##0.#####E0", "12345"), "12.345E3");
+        assert_eq!(f("##0.#####E0", "123456"), "123.456E3");
+        assert_eq!(f("##0.##E0", "12345"), "12.3E3");
+        // At least one integer digit is shown, even with "00".
+        assert_eq!(f("#00.##E00", "5000"), "5E03");
+        assert_eq!(f("0.0E0", "80000"), "8.0E4");
     }
 }
