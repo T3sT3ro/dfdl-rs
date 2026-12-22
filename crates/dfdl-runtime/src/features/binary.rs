@@ -26,6 +26,21 @@ fn read_big_unsigned(st: &PState<'_>, pos: u64, bits: u64, bo: ByteOrder, bit_or
     Some(BigInt::from_bytes_le(Sign::Plus, &le))
 }
 
+/// The length of an xs:hexBinary value must not exceed the tunable maxHexBinaryLengthInBytes.
+fn check_hex_binary_length(st: &PState<'_>, bytes: u64, what: &str) -> PResult<()> {
+    let max = st.schema.tunables.max_hex_binary_length_in_bytes;
+    if bytes > max {
+        return Err(st.limit(
+            what,
+            format!(
+                "The length of the xs:hexBinary value is {bytes} bytes, which is more than the maximum of {max} bytes \
+                 (tunable maxHexBinaryLengthInBytes)"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn is_signed(prim: PrimType) -> bool {
     !prim.is_unsigned()
 }
@@ -38,6 +53,9 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
     // The length is checked before the data, so that a wrong length is reported as such.
     let number = (s.prim.is_integer() || s.prim == PrimType::Decimal) && b.number_rep == BinaryNumberRep::Binary;
     let length_check = if number { Some(check_number_length(st, b, s.prim, bits, what)?) } else { None };
+    if s.prim == PrimType::HexBinary {
+        check_hex_binary_length(st, bits.div_ceil(8), what)?;
+    }
     if bits > st.remaining() {
         return Err(st.pe_for(
             what,
@@ -461,6 +479,7 @@ pub fn unparse(
         |st: &PState<'_>| bits.ok_or_else(|| st.sde(what, format!("The length of a binary {} is not known", s.prim)));
     match (s.prim, v) {
         (PrimType::HexBinary, Value::HexBinary(bytes)) => {
+            check_hex_binary_length(st, bytes.len() as u64, what)?;
             let len = bytes.len() as u64 * 8;
             // Without a specified length, the data is filled up to the minLength facet.
             let bits = bits.or_else(|| s.facets.min_length.map(|m| (m * 8).max(len)));

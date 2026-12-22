@@ -13,7 +13,8 @@ use std::collections::{HashMap, HashSet};
 pub enum PErr {
     /// A processing error: the data does not match. Points of uncertainty catch it.
     Parse(Diagnostic),
-    /// A schema definition error found at runtime. It always ends the parse.
+    /// An error that always ends the parse: a schema definition error found at runtime, or
+    /// data that exceeds a limit of the tunables.
     Sde(Diagnostic),
 }
 
@@ -233,6 +234,13 @@ impl<'a> PState<'a> {
 
     pub fn pe_for(&self, what: &str, msg: impl Into<String>) -> PErr {
         PErr::Parse(Diagnostic::parse_error(msg).with_component(what.to_string()).at_bit(self.pos))
+    }
+
+    /// Data that exceeds a limit of the tunables. Points of uncertainty do not catch this
+    /// error.
+    pub fn limit(&self, what: &str, msg: impl Into<String>) -> PErr {
+        let kind = if self.unparsing { dfdl_core::DiagKind::UnparseError } else { dfdl_core::DiagKind::ParseError };
+        PErr::Sde(Diagnostic::new(kind, msg).with_component(what.to_string()).at_bit(self.pos))
     }
 
     pub fn sde(&self, what: &str, msg: impl Into<String>) -> PErr {

@@ -79,19 +79,57 @@ pub struct Schema {
     pub parse_unparse_policy: dfdl_core::props::ParseUnparsePolicy,
 }
 
-/// Daffodil tunables that change how data is processed.
+/// Daffodil tunables that change how schemas are compiled and data is processed. The
+/// defaults are those of Daffodil.
 #[derive(Clone, Debug)]
 pub struct Tunables {
     /// A signed binary number of 1 bit is read as unsigned instead of being an error.
     pub allow_signed_integer_length_1_bit: bool,
     /// The largest length in bits of binary xs:integer and xs:decimal values.
     pub max_binary_number_length_in_bits: Option<u64>,
+    /// The largest number of occurrences of an array.
+    pub max_occurs_bounds: u64,
+    /// The largest length of an xs:hexBinary value in bytes.
+    pub max_hex_binary_length_in_bytes: u64,
+    /// The range of dfdl:binaryDecimalVirtualPoint.
+    pub min_binary_decimal_virtual_point: i32,
+    pub max_binary_decimal_virtual_point: i32,
+    /// Whether dfdl:textBidi, dfdl:floating and dfdl:encodingErrorPolicy must be defined.
+    /// If they are not required, a missing property means 'no', 'no' and 'replace'.
+    pub require_text_bidi_property: bool,
+    pub require_floating_property: bool,
+    pub require_encoding_error_policy_property: bool,
+    /// What to do with a pattern facet on a type that is not a string, which DFDL does not
+    /// allow (spec 5.2).
+    pub invalid_restriction_policy: InvalidRestrictionPolicy,
 }
 
 impl Default for Tunables {
     fn default() -> Self {
-        Tunables { allow_signed_integer_length_1_bit: true, max_binary_number_length_in_bits: None }
+        Tunables {
+            allow_signed_integer_length_1_bit: true,
+            max_binary_number_length_in_bits: None,
+            max_occurs_bounds: i32::MAX as u64,
+            max_hex_binary_length_in_bytes: (1 << 30) - 1,
+            min_binary_decimal_virtual_point: -200,
+            max_binary_decimal_virtual_point: 200,
+            require_text_bidi_property: false,
+            require_floating_property: false,
+            require_encoding_error_policy_property: false,
+            invalid_restriction_policy: InvalidRestrictionPolicy::Error,
+        }
     }
+}
+
+/// Daffodil's tunable `invalidRestrictionPolicy`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InvalidRestrictionPolicy {
+    /// The restriction is a schema definition error, as the spec says.
+    Error,
+    /// The restriction is not used.
+    Ignore,
+    /// The restriction is used for validation.
+    Validate,
 }
 
 impl Schema {

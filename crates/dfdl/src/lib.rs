@@ -23,7 +23,7 @@ pub use dfdl_core::infoset::{Infoset, InputElement};
 pub use dfdl_core::ports::{Function, Functions, Layer, Layers, SchemaResolver};
 pub use dfdl_core::{DiagKind, Diagnostic};
 pub use dfdl_expr::UnqualifiedPathStepPolicy;
-pub use dfdl_ir::Tunables;
+pub use dfdl_ir::{InvalidRestrictionPolicy, Tunables};
 pub use dfdl_runtime::ExternalVariable;
 pub use dfdl_runtime::{ParseOptions, ParseOutcome, UnparseOptions, UnparseOutcome, ValidationMode};
 pub use dfdl_xml::{ChainResolver, EmbeddedResolver, FileResolver, MemoryResolver};

@@ -78,6 +78,18 @@ fn occurrences(
             }
         }
         i += 1;
+        let bound = st.schema.tunables.max_occurs_bounds;
+        if i > bound {
+            let what = &st.schema.element(id).common.description;
+            let name = what.strip_prefix("element ").unwrap_or(what);
+            return Err(st.limit(
+                what,
+                format!(
+                    "Tunable Limit Exceeded: the array {name} has more than {bound} occurrences, and the tunable \
+                     maxOccursBounds allows at most {bound}"
+                ),
+            ));
+        }
     }
     Ok(())
 }
