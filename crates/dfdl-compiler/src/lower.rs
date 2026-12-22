@@ -604,11 +604,20 @@ impl Lowerer {
                     let key = format!("group {q}");
                     self.enter(key, x)?;
                     let inner = group_model(&g.xml)?;
-                    let outer = ChainLink {
-                        doc,
-                        props: without(annotations::component_props(x, "sequence", doc)?, "hiddenGroupRef"),
-                        what: "sequence (hidden group reference)".into(),
-                    };
+                    let props = without(annotations::component_props(x, "sequence", doc)?, "hiddenGroupRef");
+                    // Spec 14.5: the sequence cannot have other DFDL properties.
+                    if !props.is_empty() {
+                        let names: Vec<String> = props
+                            .keys()
+                            .map(|k| if k.contains(':') { k.clone() } else { format!("dfdl:{k}") })
+                            .collect();
+                        return Err(Diagnostic::sde(format!(
+                            "A sequence with dfdl:hiddenGroupRef cannot have other DFDL properties, but it has {}",
+                            names.join(", ")
+                        ))
+                        .with_loc(Some(x.loc.clone())));
+                    }
+                    let outer = ChainLink { doc, props, what: "sequence (hidden group reference)".into() };
                     let t = group::lower_model_group(
                         self,
                         inner,
