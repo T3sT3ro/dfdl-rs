@@ -9,3 +9,5 @@ TDML test suites and base schemas from [Apache Daffodil](https://github.com/apac
 - `daffodil-core/src/main/resources/IBMdefined/`, the IBM DFDL formats that some suites include
 
 The files are unmodified. To update them, run `scripts/fetch-daffodil-tests.sh <tag>`.
+
+`ignored.txt` lists the test cases that Daffodil's tests mark `@Ignore`, so that its build does not run them. `scripts/daffodil-ignored-tests.py` reads them from `daffodil-test/src/test/scala`.
