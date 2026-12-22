@@ -337,7 +337,7 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
 fn unparse_content(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
     match &e.content {
         Content::Simple(s) => unparse_simple(st, e, s, node, tc),
-        Content::Complex(t) => unparse_complex(st, e, t, node),
+        Content::Complex(t) => unparse_complex(st, e, t, node, tc),
     }
 }
 
@@ -584,7 +584,7 @@ fn too_long(st: &PState<'_>, what: &str, have: u64, room: u64, units: &str) -> c
     )
 }
 
-fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId) -> PResult<()> {
+fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
     let what = e.common.description.as_str();
     let start = st.pos;
     if !st.infoset.node(node).nilled {
@@ -600,7 +600,7 @@ fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId) 
         }
     }
     st.infoset.node_mut(node).value_range = Some((start, st.pos));
-    if let Some(region) = unparse_region(st, e, node, None)? {
+    if let Some(region) = unparse_region(st, e, node, tc)? {
         let Region::Bits(bits) = region else {
             return Err(st.sde(what, "lengthUnits 'characters' needs a fixed-width encoding for complex elements"));
         };
