@@ -111,7 +111,11 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
                 (BinaryFloatRep::Ibm390Hex, _) => Value::Double(ibm_hex_to_f64(raw, 64)),
             }
         }
-        p if p.is_calendar() => parse_calendar(st, b, s, bits, bo, what)?,
+        p if p.is_calendar() => {
+            let v = parse_calendar(st, b, s, bits, bo, what)?;
+            crate::features::calendar::check_year(st, &v, what)?;
+            v
+        }
         p if p.is_integer() || p == PrimType::Decimal => {
             let (int, scale) = match b.number_rep {
                 BinaryNumberRep::Binary => {

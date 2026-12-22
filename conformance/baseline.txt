@@ -27,14 +27,9 @@ org/apache/daffodil/section05/simple_types/BitOrder.tdml: bitOrderChangeInvalid2
 org/apache/daffodil/section05/simple_types/BitOrderInvalid.tdml: bitOrderChangeInvalid
 org/apache/daffodil/section05/simple_types/Blobs.tdml: blob_01_insufficient_complex
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin11
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin12
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin13
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin14
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin15
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin19
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin8
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeImplicitPatternFail5
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeImplicitPatternFail6
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: hexBinary_Delimited_04
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: restrictionBaseEmbeddedLeadingSpace
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: restrictionBaseEmbeddedTrailingSpace
