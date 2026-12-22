@@ -387,9 +387,10 @@ pub fn potentially_empty(schema: &Schema, t: &Term) -> bool {
 /// Alignment, leading skip, text context and the statements that run before a group's content.
 pub fn group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>) -> PResult<Option<TextCtx>> {
     let what = c.description.as_str();
-    st.use_bit_order(c.bit_order, what)?;
-    st.skip(c.leading_skip_bits)?;
-    st.align(c.alignment_bits)?;
+    st.with_bit_order(c.bit_order, what, |st| {
+        st.skip(c.leading_skip_bits)?;
+        st.align(c.alignment_bits)
+    })?;
     let tc = match &c.encoding {
         Some(_) => Some(text_ctx(st, c, cur)?),
         None => None,
@@ -739,9 +740,10 @@ pub fn unparse_group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<Node
 /// (unparsing). Returns the text context of the group.
 fn unparse_group_prefix(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>) -> PResult<Option<TextCtx>> {
     let what = c.description.as_str();
-    st.use_bit_order(c.bit_order, what)?;
-    st.write_fill(c.leading_skip_bits, c.fill_byte, what)?;
-    st.write_align(c.alignment_bits, c.fill_byte, what)?;
+    st.with_bit_order(c.bit_order, what, |st| {
+        st.write_fill(c.leading_skip_bits, c.fill_byte, what)?;
+        st.write_align(c.alignment_bits, c.fill_byte, what)
+    })?;
     let tc = match &c.encoding {
         Some(_) => Some(text_ctx(st, c, cur)?),
         None => None,

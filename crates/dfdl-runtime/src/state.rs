@@ -333,6 +333,22 @@ impl<'a> PState<'a> {
         )
     }
 
+    /// Runs `framing`, the leading skip and alignment of a term, and uses the bit order of
+    /// the term. The bit order changes before the framing on a byte boundary, and otherwise
+    /// after it, where the alignment can have reached a byte boundary.
+    pub fn with_bit_order(
+        &mut self,
+        bo: BitOrder,
+        what: &str,
+        framing: impl FnOnce(&mut Self) -> PResult<()>,
+    ) -> PResult<()> {
+        if self.pos.is_multiple_of(8) {
+            self.use_bit_order(bo, what)?;
+        }
+        framing(self)?;
+        self.use_bit_order(bo, what)
+    }
+
     /// Uses a bit order; a change of bit order must happen on a byte boundary.
     pub fn use_bit_order(&mut self, bo: BitOrder, what: &str) -> PResult<()> {
         if bo != self.bit_order {
