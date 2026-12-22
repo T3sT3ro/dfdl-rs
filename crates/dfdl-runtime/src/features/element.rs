@@ -215,7 +215,18 @@ fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Op
             }
         }
         Representation::Binary => match region {
-            Region::Bits(n) => binary::parse(st, s, n, NodeRef::Real(node), what)?,
+            Region::Bits(n) => {
+                if n.is_multiple_of(8)
+                    && let Some(bytes) = st.input.read_bytes(start, n / 8, st.bit_order)
+                    && nil::bytes_are_nil(e, &bytes, tc.map(|t| t.charset))
+                {
+                    st.pos = start + n;
+                    st.infoset.node_mut(node).content_range = Some((start, st.pos));
+                    st.infoset.node_mut(node).nilled = true;
+                    return Ok(());
+                }
+                binary::parse(st, s, n, NodeRef::Real(node), what)?
+            }
             Region::Chars(_) => return Err(st.sde(what, "lengthUnits 'characters' is not allowed for binary data")),
             Region::Delimited => delimited_binary(st, e, s, node, tc)?,
         },
