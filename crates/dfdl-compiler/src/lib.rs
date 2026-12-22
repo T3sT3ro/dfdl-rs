@@ -51,7 +51,30 @@ pub fn compile(
 ) -> Result<Compiled, Diagnostics> {
     let one = |d: Diagnostic| Diagnostics(vec![d]);
     let set = schema_set::SchemaSet::load(resolver, main).map_err(one)?;
-    let root_name = pick_root(&set, &opts).map_err(one)?;
+    let root_name = match pick_root(&set, &opts) {
+        Ok(q) => q,
+        Err(missing) => {
+            // Errors in the global elements of the main document say more about the schema
+            // than a root that is not there, so they are reported with it.
+            let globals: Vec<QName> = set
+                .element_order
+                .iter()
+                .filter(|q| set.elements.get(*q).is_some_and(|g| g.doc == 0))
+                .cloned()
+                .collect();
+            let mut l = lower::Lowerer::new(set, opts);
+            features::variables::lower(&mut l).map_err(one)?;
+            let mut errors = Vec::new();
+            for q in &globals {
+                if let Err(d) = l.lower_root(q) {
+                    errors.push(d);
+                }
+                l.clear_stack();
+            }
+            errors.push(missing);
+            return Err(Diagnostics(errors));
+        }
+    };
     let mut l = lower::Lowerer::new(set, opts);
     let variables = features::variables::lower(&mut l).map_err(one)?;
     let root = l.lower_root(&root_name).map_err(one)?;
