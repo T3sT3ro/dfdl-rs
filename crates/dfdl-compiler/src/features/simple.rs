@@ -126,6 +126,21 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
             }
         }
         if !enums.is_empty() {
+            // A restriction can only remove values of its base type (XSD Part 2, 4.3.5.4).
+            let same = |a: &str, b: &str| match (Value::parse_lexical(prim, a), Value::parse_lexical(prim, b)) {
+                (Ok(x), Ok(y)) => x.compare(&y) == Some(std::cmp::Ordering::Equal),
+                _ => a == b,
+            };
+            if let Some(v) =
+                enums.iter().find(|v| !f.enumerations.is_empty() && !f.enumerations.iter().any(|b| same(v, b)))
+            {
+                return Err(Diagnostic::sde(format!(
+                    "The enumeration values of a restriction must be a subset of those of its base type, but '{v}' \
+                     is not one of {} (XSD constraint enumeration-valid-restriction)",
+                    f.enumerations.join(", ")
+                ))
+                .with_loc(Some(r.loc.clone())));
+            }
             f.enumerations = enums;
         }
     }
