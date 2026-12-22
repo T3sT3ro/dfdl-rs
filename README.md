@@ -79,9 +79,10 @@ Other options:
 - `-o FILE` writes the infoset to a file. `-` stands for stdin or stdout.
 - `-D NAME=VALUE` sets an external variable, and `-T NAME=VALUE` sets a Daffodil tunable such as `maxOccursBounds`.
 - `--validate` checks facets and occurrence counts.
+- `--stream` parses again where each parse ends, until the data ends, for data that holds many records. NUL characters separate the infosets. `dfdl unparse --stream` reads such infosets and writes their data one after the other.
 - `--resources DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in.
 
-`dfdl parse --help` lists all options. The exit status is 0 on success, 1 if the schema or the data has errors, and 2 for wrong arguments and files that cannot be read.
+`dfdl parse --help` lists all options. The exit status is 0 on success, 1 if the schema or the data has errors (validation errors included), and 2 for wrong arguments and files that cannot be read.
 
 ### Unparse an infoset
 
