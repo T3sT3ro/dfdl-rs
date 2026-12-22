@@ -241,7 +241,11 @@ fn embedded_schema(text: &str, n: Node<'_, '_>, tdml_path: &Path, name: &str) ->
             decls.push((p.to_string(), u.to_string()));
         }
     };
-    if use_default {
+    // A default namespace that the schema text itself has in scope, such as XSD for
+    // unprefixed xs:element, applies to the copied elements, so it wins over the target
+    // namespace.
+    let own_default = n.namespaces().any(|ns| ns.name().is_none() && ns.uri() != TDML_NS);
+    if use_default && !own_default {
         add("", tns);
     }
     for ns in n.namespaces() {
