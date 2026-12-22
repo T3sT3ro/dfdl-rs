@@ -30,6 +30,17 @@ impl Default for Markup {
     }
 }
 
+/// The error for an initiator that can match zero-length data in a group with
+/// dfdl:initiatedContent 'yes' (spec 12.2), if the list has such a literal.
+pub fn zero_length_initiator(list: &[Literal]) -> Option<String> {
+    list.iter().find(|l| l.can_match_empty()).map(|l| {
+        format!(
+            "dfdl:initiatedContent is 'yes', but initiator '{l}' can match zero-length data; \
+             it must have a non-zero length"
+        )
+    })
+}
+
 /// The separator of a sequence.
 #[derive(Clone, Debug)]
 pub struct Separator {

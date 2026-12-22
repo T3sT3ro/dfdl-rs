@@ -8,6 +8,7 @@ use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
 use dfdl_ir::length::Length;
 use dfdl_ir::literals::Literal;
+use dfdl_ir::markup::zero_length_initiator;
 use dfdl_ir::{ElementId, Schema, Sequence, Term, TermCommon};
 
 /// The separator of the sequence that is being parsed.
@@ -383,6 +384,9 @@ pub fn group_markup(
     if let Some(p) = &c.markup.initiator {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         let list = markup::delims(st, p, cur, what)?;
+        if initiated && let Some(m) = zero_length_initiator(&list) {
+            return Err(st.sde(what, m));
+        }
         if !markup::parse_markup(st, tc, &list)? {
             return Err(st.pe_for(what, markup::not_found("Initiator", &list)));
         }

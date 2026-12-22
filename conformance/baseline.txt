@@ -597,13 +597,7 @@ org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: Req
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Postfix
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Prefix
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: delims_ignorecase_02
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: emptyInitiator1
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: emptyInitiator2
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: emptyInitiator3
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: emptyInitiator4
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: multiplePossibleZeroLenEntitiesWithInitiatedContentYes
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: percentTerminator
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: possibleZeroLenEntityWithInitiatedContentYes
 org/apache/daffodil/section12/lengthKind/AB.tdml: AB004
 org/apache/daffodil/section12/lengthKind/AB.tdml: AB005_parse
 org/apache/daffodil/section12/lengthKind/DelimitedTests.tdml: NumSeq_10
@@ -769,9 +763,6 @@ org/apache/daffodil/section14/unordered_sequences/UnorderedSequences.tdml: test_
 org/apache/daffodil/section14/unordered_sequences/UnorderedSequences.tdml: test_simple_invalid_path_to_branch
 org/apache/daffodil/section14/unordered_sequences/UnorderedSequences.tdml: test_simple_nil
 org/apache/daffodil/section15/choice_groups/ChoiceBranches.tdml: choiceBranch_e6
-org/apache/daffodil/section15/choice_groups/ChoiceGroupInitiatedContent.tdml: initiatedContentChoice10
-org/apache/daffodil/section15/choice_groups/ChoiceGroupInitiatedContent.tdml: initiatedContentChoice5
-org/apache/daffodil/section15/choice_groups/ChoiceGroupInitiatedContent.tdml: initiatedContentChoice9
 org/apache/daffodil/section15/choice_groups/ChoiceGroupInitiatedContent.tdml: parsedArrayMin1InitiatedContentDiscriminatesChoice
 org/apache/daffodil/section15/choice_groups/HiddenChoices.tdml: unparseIVCinHiddenContext
 org/apache/daffodil/section15/choice_groups/choice-unparse2.tdml: choice_with_presence_bits_followed_by_array
