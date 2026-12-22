@@ -50,6 +50,23 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
     // Apply from the base outwards so that derived types override.
     for r in levels.iter().rev() {
         let mut enums = Vec::new();
+        let has = |name: &str| r.elements().any(|c| c.name.ns == ns::XSD && c.name.local == name);
+        for (a, b) in [("max", "Max"), ("min", "Min")] {
+            if has(&format!("{a}Inclusive")) && has(&format!("{a}Exclusive")) {
+                return Err(Diagnostic::sde(format!(
+                    "{b}Inclusive and {b}Exclusive cannot be specified for the same simple type"
+                ))
+                .with_loc(Some(r.loc.clone())));
+            }
+        }
+        if !matches!(prim, PrimType::String | PrimType::HexBinary | PrimType::AnyUri)
+            && ["length", "minLength", "maxLength"].iter().any(|f| has(f))
+        {
+            return Err(Diagnostic::sde(format!(
+                "Facets length, minLength and maxLength are not allowed on types derived from type {prim}"
+            ))
+            .with_loc(Some(r.loc.clone())));
+        }
         for c in r.elements() {
             if c.name.ns != ns::XSD {
                 continue;

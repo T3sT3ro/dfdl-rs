@@ -277,9 +277,7 @@ org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_test
 org/apache/daffodil/section05/dfdl_xsdl_subset/DFDLSubset.tdml: badSeq
 org/apache/daffodil/section05/facets/Facets.tdml: arraysOccursOutOfRange_01
 org/apache/daffodil/section05/facets/Facets.tdml: checkMaxInclusive_Fail_MaxInt
-org/apache/daffodil/section05/facets/Facets.tdml: checkMaxLength_Fail_NotString
 org/apache/daffodil/section05/facets/Facets.tdml: checkMinInclusive_Fail_MinInt
-org/apache/daffodil/section05/facets/Facets.tdml: checkMinLength_Fail_NotString
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum06
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum08
 org/apache/daffodil/section05/facets/Facets.tdml: facetPattern03
@@ -291,10 +289,7 @@ org/apache/daffodil/section05/facets/Facets.tdml: maxLength04
 org/apache/daffodil/section05/facets/Facets.tdml: maxLength07
 org/apache/daffodil/section05/facets/Facets.tdml: maxLength08
 org/apache/daffodil/section05/facets/Facets.tdml: maxLength09
-org/apache/daffodil/section05/facets/Facets.tdml: maxLength10
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxDoNotMatch
-org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx05
-org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx06
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx08
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx08b
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx10
