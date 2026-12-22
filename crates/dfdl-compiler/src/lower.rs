@@ -528,6 +528,19 @@ impl Lowerer {
             }
         }
         match groups.as_slice() {
+            // To XML Schema, the sequence is empty, and an empty sequence cannot be the content
+            // model of a complex type (spec 14.4).
+            [g] if g.is(ns::XSD, "sequence")
+                && let Some(h) =
+                    g.attr_ns(ns::DFDL, "hiddenGroupRef").map(str::to_string).or_else(|| hidden_ref_long_form(g)) =>
+            {
+                self.qname_at(doc, g, &h)?;
+                Err(Diagnostic::sde(
+                    "A sequence with dfdl:hiddenGroupRef cannot be the content model of a complex type, because it \
+                     has no children. Put it in a sequence with other children",
+                )
+                .with_loc(Some(g.loc.clone())))
+            }
             [g] => Ok(self.lower_term(g, doc, ctx)?.0),
             [] => Err(Diagnostic::sde("A complex type must contain a sequence, choice or group reference")
                 .with_loc(Some(ct.loc.clone()))),
