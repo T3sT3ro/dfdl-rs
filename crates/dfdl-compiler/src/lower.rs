@@ -364,7 +364,13 @@ impl Lowerer {
 
     /// Follows xs:restriction bases down to a built-in type, collecting facets.
     pub fn simple_type_chain(&mut self, st: Arc<XmlElement>, doc: DocId) -> Result<TypeInfo, Diagnostic> {
+        self.simple_type_chain_at(st, doc, 0)
+    }
+
+    /// `simple_type_chain` for a type that is `depth` union members deep.
+    fn simple_type_chain_at(&mut self, st: Arc<XmlElement>, doc: DocId, depth: usize) -> Result<TypeInfo, Diagnostic> {
         let mut chain = Vec::new();
+        let mut union_members = Vec::new();
         let mut cur = (st, doc);
         let mut facet_levels = Vec::new();
         let prim = loop {
@@ -375,10 +381,10 @@ impl Lowerer {
             }
             chain.push(cur.clone());
             let (t, d) = cur.clone();
-            if t.first(ns::XSD, "union").is_some() {
-                return Err(
-                    Diagnostic::sde("xs:union simple types are not supported yet").with_loc(Some(t.loc.clone()))
-                );
+            if let Some(u) = t.first(ns::XSD, "union") {
+                let (prim, members) = self.union_members(u, d, depth)?;
+                union_members = members;
+                break prim;
             }
             if t.first(ns::XSD, "list").is_some() {
                 return Err(Diagnostic::sde("xs:list is not allowed in DFDL schemas").with_loc(Some(t.loc.clone())));
@@ -405,8 +411,52 @@ impl Lowerer {
                 return Err(Diagnostic::sde("xs:restriction needs a base").with_loc(Some(r.loc.clone())));
             }
         };
-        let facets = simple::collect_facets(&facet_levels, prim)?;
+        let mut facets = simple::collect_facets(&facet_levels, prim)?;
+        facets.union_members = union_members;
         Ok(TypeInfo::Simple { prim, chain, facets })
+    }
+
+    /// The built-in type of a union and the facets of its members. The members must derive
+    /// from the same built-in type (spec 5.1).
+    fn union_members(
+        &mut self,
+        u: &XmlElement,
+        doc: DocId,
+        depth: usize,
+    ) -> Result<(PrimType, Vec<Facets>), Diagnostic> {
+        if depth > 16 {
+            return Err(
+                Diagnostic::sde("Union member types are nested too deep or circular").with_loc(Some(u.loc.clone()))
+            );
+        }
+        let mut members = Vec::new();
+        for name in u.attr("memberTypes").unwrap_or("").split_whitespace() {
+            let q = self.qname_at(doc, u, name)?;
+            members.push(if q.ns == ns::XSD {
+                self.named_type(&q, u)?
+            } else {
+                let g: Global = self.set.simple_types.get(&q).cloned().ok_or_else(|| {
+                    Diagnostic::sde(format!("Simple type {q} was not found")).with_loc(Some(u.loc.clone()))
+                })?;
+                self.simple_type_chain_at(g.xml, g.doc, depth + 1)?
+            });
+        }
+        for st in u.elements_named(ns::XSD, "simpleType") {
+            members.push(self.simple_type_chain_at(Arc::new(st.clone()), doc, depth + 1)?);
+        }
+        let mut prim = None;
+        let mut facets = Vec::new();
+        for m in members {
+            let TypeInfo::Simple { prim: p, facets: f, .. } = m else { unreachable!("union members are simple types") };
+            if prim.is_some_and(|q| q != p) {
+                return Err(Diagnostic::sde("The member types of a union must derive from the same simple type")
+                    .with_loc(Some(u.loc.clone())));
+            }
+            prim = Some(p);
+            facets.push(f);
+        }
+        let prim = prim.ok_or_else(|| Diagnostic::sde("A union needs member types").with_loc(Some(u.loc.clone())))?;
+        Ok((prim, facets))
     }
 
     fn lower_complex_type(&mut self, ct: &XmlElement, doc: DocId, ctx: Ctx) -> Result<Term, Diagnostic> {
