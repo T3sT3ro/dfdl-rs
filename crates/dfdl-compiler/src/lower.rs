@@ -128,7 +128,7 @@ impl Lowerer {
 
     fn enter(&mut self, key: String, e: &XmlElement) -> Result<(), Diagnostic> {
         if self.stack.contains(&key) {
-            return Err(Diagnostic::sde(format!("Recursive definition through {key}; DFDL does not allow recursion"))
+            return Err(Diagnostic::sde(format!("Circular definition through {key}: DFDL does not allow recursion"))
                 .with_loc(Some(e.loc.clone())));
         }
         self.stack.push(key);
@@ -380,7 +380,7 @@ impl Lowerer {
     fn element_type(&mut self, u: &ElemUse) -> Result<TypeInfo, Diagnostic> {
         if let Some(t) = u.decl.attr("type") {
             let q = self.qname_at(u.decl_doc, &u.decl, t)?;
-            return self.named_type(&q, &u.decl);
+            return self.named_type(&q, t, &u.decl);
         }
         if let Some(st) = u.decl.first(ns::XSD, "simpleType") {
             return self.simple_type_chain(Arc::new(st.clone()), u.decl_doc);
@@ -392,11 +392,11 @@ impl Lowerer {
             .with_loc(Some(u.decl.loc.clone())))
     }
 
-    fn named_type(&mut self, q: &QName, at: &XmlElement) -> Result<TypeInfo, Diagnostic> {
+    /// The type that `q`, written as `lexical`, names.
+    fn named_type(&mut self, q: &QName, lexical: &str, at: &XmlElement) -> Result<TypeInfo, Diagnostic> {
         if q.ns == ns::XSD {
-            let prim = PrimType::from_xsd_name(&q.local).ok_or_else(|| {
-                Diagnostic::sde(format!("Type xs:{} is not supported by DFDL", q.local)).with_loc(Some(at.loc.clone()))
-            })?;
+            let prim = PrimType::from_xsd_name(&q.local)
+                .ok_or_else(|| unsupported_xsd_type(q, lexical).with_loc(Some(at.loc.clone())))?;
             return Ok(TypeInfo::Simple { prim, chain: Vec::new(), facets: Facets::default() });
         }
         if let Some(g) = self.set.simple_types.get(q).cloned() {
@@ -405,7 +405,8 @@ impl Lowerer {
         if let Some(g) = self.set.complex_types.get(q).cloned() {
             return Ok(TypeInfo::Complex { def: g.xml, doc: g.doc });
         }
-        Err(Diagnostic::sde(format!("Type {q} was not found")).with_loc(Some(at.loc.clone())))
+        Err(Diagnostic::sde(format!("No type definition was found for '{}' ({q})", lexical.trim()))
+            .with_loc(Some(at.loc.clone())))
     }
 
     /// Follows xs:restriction bases down to a built-in type, collecting facets.
@@ -442,13 +443,12 @@ impl Lowerer {
             if let Some(base) = r.attr("base") {
                 let q = self.qname_at(d, r, base)?;
                 if q.ns == ns::XSD {
-                    break PrimType::from_xsd_name(&q.local).ok_or_else(|| {
-                        Diagnostic::sde(format!("Type xs:{} is not supported by DFDL", q.local))
-                            .with_loc(Some(r.loc.clone()))
-                    })?;
+                    break PrimType::from_xsd_name(&q.local)
+                        .ok_or_else(|| unsupported_xsd_type(&q, base).with_loc(Some(r.loc.clone())))?;
                 }
                 let g: Global = self.set.simple_types.get(&q).cloned().ok_or_else(|| {
-                    Diagnostic::sde(format!("Simple type {q} was not found")).with_loc(Some(r.loc.clone()))
+                    Diagnostic::sde(format!("No simple type definition was found for '{}' ({q})", base.trim()))
+                        .with_loc(Some(r.loc.clone()))
                 })?;
                 cur = (g.xml, g.doc);
             } else if let Some(inner) = r.first(ns::XSD, "simpleType") {
@@ -479,10 +479,11 @@ impl Lowerer {
         for name in u.attr("memberTypes").unwrap_or("").split_whitespace() {
             let q = self.qname_at(doc, u, name)?;
             members.push(if q.ns == ns::XSD {
-                self.named_type(&q, u)?
+                self.named_type(&q, name, u)?
             } else {
                 let g: Global = self.set.simple_types.get(&q).cloned().ok_or_else(|| {
-                    Diagnostic::sde(format!("Simple type {q} was not found")).with_loc(Some(u.loc.clone()))
+                    Diagnostic::sde(format!("No simple type definition was found for '{name}' ({q})"))
+                        .with_loc(Some(u.loc.clone()))
                 })?;
                 self.simple_type_chain_at(g.xml, g.doc, depth + 1)?
             });
@@ -620,11 +621,9 @@ impl Lowerer {
     }
 
     fn global_group(&self, q: &QName, at: &XmlElement) -> Result<Global, Diagnostic> {
-        self.set
-            .groups
-            .get(q)
-            .cloned()
-            .ok_or_else(|| Diagnostic::sde(format!("Group {q} was not found")).with_loc(Some(at.loc.clone())))
+        self.set.groups.get(q).cloned().ok_or_else(|| {
+            Diagnostic::sde(format!("The referenced group definition {q} was not found")).with_loc(Some(at.loc.clone()))
+        })
     }
 }
 
@@ -752,4 +751,13 @@ fn check_result_type(ps: &PropSet, e: &dfdl_expr::CompiledExpr, prim: PrimType) 
          Cast the result, for example with xs:{to}(...)",
         e.source.trim()
     )))
+}
+
+/// The error for a name in the XML Schema namespace that is not a built-in type of DFDL.
+fn unsupported_xsd_type(q: &QName, lexical: &str) -> Diagnostic {
+    Diagnostic::sde(format!(
+        "No type definition was found for '{}': xs:{} is not a built-in type that DFDL supports",
+        lexical.trim(),
+        q.local
+    ))
 }

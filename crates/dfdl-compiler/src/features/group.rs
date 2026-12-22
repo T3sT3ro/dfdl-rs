@@ -277,7 +277,7 @@ fn branch_keys(
         }
         for key in b.keys.iter().flat_map(|k| k.split_whitespace()) {
             if keys.iter().any(|(k, _)| k == key) {
-                return Err(ps.sde(format!("dfdl:choiceBranchKey '{key}' is used by more than one branch")));
+                return Err(ps.sde(format!("dfdl:choiceBranchKey '{key}' is not unique: more than one branch uses it")));
             }
             keys.push((key.to_string(), i));
         }

@@ -915,9 +915,11 @@ impl<C: Context> Args<'_, '_, C> {
                     return Err(self.err(format!("'{t}' contains characters that are not base-{radix} digits")));
                 }
                 if digits.len() > max_digits {
-                    return Err(
-                        self.err(format!("'{t}' has more than {max_digits} digits, which is too many for {ty}"))
-                    );
+                    let base = if radix == 16 { "hex" } else { "binary" };
+                    return Err(self.err(format!(
+                        "'{t}' violates the maximum of {max_digits} {base} digits for {ty}: it has {}",
+                        digits.len()
+                    )));
                 }
                 let i = BigInt::parse_bytes(digits.as_bytes(), radix).expect("validated digits");
                 check_integer_range(ty, &i).map_err(|m| self.err(m))?;

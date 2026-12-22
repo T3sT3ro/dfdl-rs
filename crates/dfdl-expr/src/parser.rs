@@ -428,7 +428,9 @@ impl<'t, 's> Parser<'t, 's> {
                     self.pos += 2;
                     Ok(NodeTest::AnyNode)
                 } else {
-                    Err(ExprError::static_err(format!("The kind test '{kind}()' is not supported in DFDL expressions")))
+                    Err(ExprError::static_err(format!(
+                        "Use of the kind test '{kind}()' is unsupported in DFDL expressions"
+                    )))
                 }
             }
             TokenKind::Name(prefix, local) => Ok(NodeTest::Name(self.name_test(prefix.as_deref(), local)?)),
@@ -538,7 +540,7 @@ impl<'t, 's> Parser<'t, 's> {
         };
         if prefix.is_none() && KIND_TESTS.contains(&local) {
             return Err(ExprError::static_err(format!(
-                "The kind test '{local}()' is not supported in DFDL expressions"
+                "Use of the kind test '{local}()' is unsupported in DFDL expressions"
             )));
         }
         let uri = match prefix {

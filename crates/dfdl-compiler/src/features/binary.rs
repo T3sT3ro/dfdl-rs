@@ -47,7 +47,8 @@ pub fn check_calendar_length(ps: &PropSet, s: &SimpleType, length: &Length) -> R
         if bits.is_some_and(|b| b != need) {
             let rep = s.binary.as_ref().and_then(|b| b.calendar_rep).expect("matched above");
             return Err(ps.sde(format!(
-                "binaryCalendarRep='{rep}' needs a length of exactly {} bytes, not {n} {units}",
+                "A binary xs:{} with binaryCalendarRep='{rep}' must be {need} bits ({} bytes) long, not {n} {units}",
+                s.prim.xsd_name(),
                 need / 8
             )));
         }
@@ -59,7 +60,14 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep
     let needs_order = prim != PrimType::HexBinary;
     let byte_order = if needs_order {
         let v = ps.req("byteOrder")?;
-        ps.prop(v, |s| ByteOrder::parse(s).ok_or_else(|| format!("Invalid byteOrder '{}'", s.trim())))?
+        ps.prop(v, |s| {
+            ByteOrder::parse(s).ok_or_else(|| {
+                format!(
+                    "Unknown value for the byteOrder property: '{}'. It must be 'bigEndian' or 'littleEndian'",
+                    s.trim()
+                )
+            })
+        })?
     } else {
         Prop::Const(ByteOrder::BigEndian)
     };
