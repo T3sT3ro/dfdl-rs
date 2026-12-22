@@ -148,7 +148,7 @@ See [docs/architecture.md](docs/architecture.md) for how they fit together.
 
 ## Conformance
 
-The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Both parser and unparser test cases run.
+The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Both parser and unparser test cases run. CI fails when a test case fails that [conformance/baseline.txt](conformance/baseline.txt) does not list.
 
 ## Roadmap
 
