@@ -102,6 +102,10 @@ struct TestArgs {
     #[arg(short = 'v', long = "verbose")]
     verbose: bool,
 
+    /// List each test case that reports the expected kind of error, but with other text
+    #[arg(long = "wording")]
+    wording: bool,
+
     /// TDML files or directories to run
     #[arg(required = true)]
     paths: Vec<PathBuf>,
@@ -282,7 +286,7 @@ fn test(args: TestArgs) -> Result<ExitCode, String> {
     });
     let mut done = done.into_inner().unwrap();
     done.sort_by(|a, b| a.path.cmp(&b.path));
-    let (mut pass, mut fail, mut skip) = (0, 0, 0);
+    let (mut pass, mut wording, mut fail, mut skip) = (0, 0, 0, 0);
     let stdout = std::io::stdout();
     let mut o = stdout.lock();
     for s in &done {
@@ -292,24 +296,36 @@ fn test(args: TestArgs) -> Result<ExitCode, String> {
             }
             Ok(rs) => {
                 let c = |st| rs.iter().filter(|r| r.status == st).count();
-                let (p, f, k) = (c(Status::Pass), c(Status::Fail), c(Status::Skip));
+                let (w, f, k) = (c(Status::Wording), c(Status::Fail), c(Status::Skip));
+                let p = c(Status::Pass) + w;
                 pass += p;
+                wording += w;
                 fail += f;
                 skip += k;
                 if rs.is_empty() {
                     continue;
                 }
                 let _ = writeln!(o, "{}: {p} passed, {f} failed, {k} skipped", s.path.display());
-                if args.verbose {
-                    for r in rs.iter().filter(|r| r.status == Status::Fail) {
-                        let msg = r.message.replace('\n', " ");
-                        let _ = writeln!(o, "  FAIL {}: {msg}", r.name);
-                    }
+                for r in rs {
+                    let label = match r.status {
+                        Status::Fail if args.verbose => "FAIL",
+                        Status::Wording if args.wording => "WORDING",
+                        _ => continue,
+                    };
+                    let msg = r.message.replace('\n', " ");
+                    let _ = writeln!(o, "  {label} {}: {msg}", r.name);
                 }
             }
         }
     }
     let _ = writeln!(o, "\nTotal: {pass} passed, {fail} failed, {skip} skipped");
+    if wording > 0 {
+        let _ = writeln!(
+            o,
+            "{wording} of the passed test cases report the expected kind of error, but with other text \
+             (list them with --wording)"
+        );
+    }
     let (failures, passing) = case_names(&done, &resources);
     let failing: BTreeSet<String> = failures.keys().cloned().collect();
     if let Some(f) = &args.write_baseline {
@@ -366,7 +382,7 @@ fn case_names(done: &[SuiteResult], roots: &[PathBuf]) -> (BTreeMap<String, Stri
                         Status::Fail => {
                             failing.insert(case, r.message.replace('\n', " "));
                         }
-                        Status::Pass => {
+                        Status::Pass | Status::Wording => {
                             passing.insert(case);
                         }
                         Status::Skip => {}
@@ -382,28 +398,32 @@ fn case_names(done: &[SuiteResult], roots: &[PathBuf]) -> (BTreeMap<String, Stri
 }
 
 fn report(done: &[SuiteResult], roots: &[PathBuf], comparison: Option<&baseline::Comparison>) -> String {
-    let mut table = String::from("| Suite | Passed | Failed | Skipped |\n|---|---:|---:|---:|\n");
+    let mut table =
+        String::from("| Suite | Passed | Other error text | Failed | Skipped |\n|---|---:|---:|---:|---:|\n");
     let s = &mut table;
-    let (mut tp, mut tf, mut tk) = (0, 0, 0);
+    let (mut tp, mut tw, mut tf, mut tk) = (0, 0, 0, 0);
     for d in done {
         let name = suite_name(&d.path, roots);
         match &d.results {
             Ok(rs) if !rs.is_empty() => {
                 let c = |st| rs.iter().filter(|r| r.status == st).count();
-                let (p, f, k) = (c(Status::Pass), c(Status::Fail), c(Status::Skip));
+                let (w, f, k) = (c(Status::Wording), c(Status::Fail), c(Status::Skip));
+                let p = c(Status::Pass) + w;
                 tp += p;
+                tw += w;
                 tf += f;
                 tk += k;
-                s.push_str(&format!("| {name} | {p} | {f} | {k} |\n"));
+                s.push_str(&format!("| {name} | {p} | {w} | {f} | {k} |\n"));
             }
             Ok(_) => {}
-            Err(_) => s.push_str(&format!("| {name} | cannot load | | |\n")),
+            Err(_) => s.push_str(&format!("| {name} | cannot load | | | |\n")),
         }
     }
-    s.push_str(&format!("| **Total** | **{tp}** | **{tf}** | **{tk}** |\n"));
+    s.push_str(&format!("| **Total** | **{tp}** | **{tw}** | **{tf}** | **{tk}** |\n"));
     let mut out = format!(
         "# Conformance report\n\nResults of the Apache Daffodil TDML suites: \
-         **{tp} passed, {tf} failed, {tk} skipped**.\n\n"
+         **{tp} passed, {tf} failed, {tk} skipped**. {tw} of the passed test cases report the \
+         expected kind of error, but with other text than the test case expects.\n\n"
     );
     if let Some(c) = comparison {
         let mut list = |title: &str, cases: &[String], none: &str| {
