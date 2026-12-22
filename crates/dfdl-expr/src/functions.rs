@@ -126,7 +126,9 @@ impl Func {
             Concat => (2, None),
             Substring => (2, Some(3)),
             RoundHalfToEven => (1, Some(2)),
-            StringLength | String | LocalName | Name | NamespaceUri => (0, Some(1)),
+            // DFDL has only the form of fn:string-length with an argument (spec 18.5.3).
+            StringLength => (1, Some(1)),
+            String | LocalName | Name | NamespaceUri => (0, Some(1)),
             Contains | StartsWith | EndsWith | SubstringBefore | SubstringAfter | DateTime | Trace | ValueLength
             | ContentLength | TestBit | LeftShift | RightShift | BitAnd | BitOr | BitXor | Pow | LookAhead => {
                 (2, Some(2))
@@ -150,7 +152,7 @@ impl Func {
         match self {
             OccursIndex | ValueLength | ContentLength | CheckConstraints | CheckRangeInclusive
             | CheckRangeExclusive | Nilled | Trace | Error | LookAhead => true,
-            StringLength | String | LocalName | Name | NamespaceUri => nargs == 0,
+            String | LocalName | Name | NamespaceUri => nargs == 0,
             _ => false,
         }
     }

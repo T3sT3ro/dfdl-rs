@@ -583,7 +583,7 @@ fn constant_folding() {
     assert_eq!(constant("../ex:a"), None);
     assert_eq!(constant("$ex:v"), None);
     assert_eq!(constant("dfdl:occursIndex()"), None);
-    assert_eq!(constant("fn:string-length()"), None);
+    assert_eq!(constant("fn:local-name()"), None);
     assert_eq!(constant("dfdlx:trace(1, 'x')"), None);
     assert_eq!(constant("1 div 0"), None);
     let c = compile_text("dfdl:byte(208)").unwrap();
