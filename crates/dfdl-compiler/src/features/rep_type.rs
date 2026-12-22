@@ -21,6 +21,7 @@ pub fn lower(
 ) -> Result<Option<RepType>, Diagnostic> {
     let Some(v) = ps.get("dfdlx:repType").cloned() else { return Ok(None) };
     let name = v.value.trim().to_string();
+    check_lists(chain)?;
     if ps.get("outputValueCalc").is_some() {
         return Err(ps.sde("dfdl:outputValueCalc and dfdlx:repType cannot be defined on the same element"));
     }
@@ -60,6 +61,11 @@ pub fn lower(
     )?;
     let rep_prim = l.elements[element.0 as usize].as_ref().and_then(|e| e.simple()).map(|s| s.prim);
     let rep_prim = rep_prim.ok_or_else(|| ps.sde(format!("dfdlx:repType {name} must be a simple type")))?;
+    if !rep_prim.is_integer() {
+        return Err(
+            ps.sde(format!("dfdlx:repType {name} must be derived from xs:integer, not xs:{}", rep_prim.xsd_name()))
+        );
+    }
 
     let mut out = Vec::new();
     for c in enums {
@@ -77,6 +83,11 @@ pub fn lower(
         };
         let rep_values = rep("repValues")?;
         let bounds = rep("repValueRanges")?;
+        if rep_values.is_empty() && bounds.is_empty() {
+            return Err(sde(format!(
+                "dfdlx:repType {name} is used, so all enumerations must define dfdlx:repValues or dfdlx:repValueRanges"
+            )));
+        }
         if bounds.len() % 2 != 0 {
             return Err(sde("dfdlx:repValueRanges must have an even number of values".to_string()));
         }
@@ -96,6 +107,24 @@ pub fn lower(
     }
     check_overlaps(ps, &out)?;
     Ok(Some(RepType { element, enums: out }))
+}
+
+/// The representation values of an enumeration must not be an empty list.
+fn check_lists(chain: &[(Arc<XmlElement>, DocId)]) -> Result<(), Diagnostic> {
+    let restrictions = chain.iter().filter_map(|(t, _)| t.first(ns::XSD, "restriction"));
+    for c in restrictions.flat_map(|r| r.elements_named(ns::XSD, "enumeration")) {
+        for prop in ["repValues", "repValueRanges"] {
+            if let Some(raw) = c.attr_ns(ns::DFDLX, prop).or(c.attr_ns(ns::DAF, prop))
+                && raw.trim().is_empty()
+            {
+                return Err(Diagnostic::sde(format!(
+                    "dfdlx:{prop} '{raw}' is not a valid value: it must be a non-empty list of integers"
+                ))
+                .with_loc(Some(c.loc.clone())));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A representation value must select only one enumeration.
