@@ -87,6 +87,18 @@ pub fn lower_model_group(
         if children.is_empty() {
             return Err(ps.sde("A choice must have at least one branch"));
         }
+        // The root of a branch must not be optional (spec 15).
+        for (t, _) in &children {
+            if let Term::Element(id) = t
+                && let Some(Some(e)) = l.elements.get(id.0 as usize)
+                && e.occurs.min == 0
+            {
+                return Err(ps.sde(format!(
+                    "Branch of choice {} has minOccurs 0, but the root of a branch must be non-optional",
+                    e.name.local
+                )));
+            }
+        }
         let common = common::lower_term_common(l, &ps, what, stmts, true, false)?;
         let dispatch = match ps.get("choiceDispatchKey") {
             Some(v) => {

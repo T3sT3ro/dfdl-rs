@@ -644,6 +644,7 @@ org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSi
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICTrailingOverpunchedSign
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICTrailingOverpunchedSignBadDigit
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICTrailingOverpunchedSign_B2
+org/apache/daffodil/section14/occursCountKind/ockImplicit.tdml: ockImplicit12
 org/apache/daffodil/section14/occursCountKind/ockImplicit.tdml: ockImplicit8
 org/apache/daffodil/section14/sequence_groups/HiddenSequences.tdml: ComplexTypeWithHiddenGroupRefSequence1
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: AS000
@@ -693,9 +694,6 @@ org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_11
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_13
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_14
 org/apache/daffodil/section15/choice_groups/choice.tdml: nestedChoice2
-org/apache/daffodil/section15/choice_groups/choice.tdml: optionalChoice03
-org/apache/daffodil/section15/choice_groups/choice.tdml: optionalChoice04
-org/apache/daffodil/section15/choice_groups/choice.tdml: optionalChoice05
 org/apache/daffodil/section15/choice_groups/choice1773.tdml: queryStyle1
 org/apache/daffodil/section15/choice_groups/choice2736.tdml: choiceAmbiguousUPA
 org/apache/daffodil/section15/choice_groups/testSharedGroups.tdml: badElement
