@@ -58,7 +58,10 @@ fn node(a: &Infoset, id: NodeId, e: &ENode, path: &str) -> Result<(), String> {
         Some(v) => v.to_canonical_string().chars().map(dfdl_xml::to_xml_char).collect(),
         None => String::new(),
     };
-    if actual == e.text || values_equal(prim, n.value.as_ref(), &e.text) {
+    // An XML reader turns CR and CRLF into LF, so an infoset that is written as XML and read
+    // back has LF where the data had CR.
+    let read_back = actual.replace("\r\n", "\n").replace('\r', "\n");
+    if actual == e.text || read_back == e.text || values_equal(prim, n.value.as_ref(), &e.text) {
         return Ok(());
     }
     Err(format!("{path}: expected '{}', found '{actual}'", e.text))
