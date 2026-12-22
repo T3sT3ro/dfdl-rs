@@ -86,6 +86,9 @@ struct Fields {
     /// Hour of the half day ('h' and 'K'), combined with `pm`.
     half_day_hour: Option<i64>,
     pm: Option<bool>,
+    /// Whether 'h', 'K' or 'a' came after the last 'H' or 'k'. Like ICU, the fields that
+    /// were read last give the hour.
+    half_day_last: bool,
     minute: Option<i64>,
     second: Option<i64>,
     nanos: Option<u32>,
@@ -320,14 +323,27 @@ fn read_fields(
                 let i = r.name(["AD", "BC", "Anno Domini", "Before Christ"]).ok_or_else(|| unexpected(&r, "an era"))?;
                 f.bc = i % 2 == 1;
             }
-            'a' => f.pm = Some(r.name(["AM", "PM"]).ok_or_else(|| unexpected(&r, "AM or PM"))? == 1),
-            'H' => f.hour = Some(range("hour", num(&mut r, "an hour")?, 0, 23, strict)?),
-            'k' => f.hour = Some(range("hour", num(&mut r, "an hour")?, 0, 24, strict)? % 24),
+            'a' => {
+                f.pm = Some(r.name(["AM", "PM"]).ok_or_else(|| unexpected(&r, "AM or PM"))? == 1);
+                f.half_day_last = true;
+            }
+            'H' => {
+                f.hour = Some(range("hour", num(&mut r, "an hour")?, 0, 23, strict)?);
+                f.half_day_last = false;
+            }
+            'k' => {
+                f.hour = Some(range("hour", num(&mut r, "an hour")?, 0, 24, strict)? % 24);
+                f.half_day_last = false;
+            }
             'h' => {
                 let h = range("hour", num(&mut r, "an hour")?, 0, 12, strict)?;
                 f.half_day_hour = Some(if h == 12 { 0 } else { h });
+                f.half_day_last = true;
             }
-            'K' => f.half_day_hour = Some(range("hour", num(&mut r, "an hour")?, 0, 11, strict)?),
+            'K' => {
+                f.half_day_hour = Some(range("hour", num(&mut r, "an hour")?, 0, 11, strict)?);
+                f.half_day_last = true;
+            }
             'm' => f.minute = Some(range("minute", num(&mut r, "a minute")?, 0, 59, strict)?),
             's' => f.second = Some(range("second", num(&mut r, "a second")?, 0, 59, strict)?),
             'S' => {
@@ -441,9 +457,10 @@ fn resolve(f: &Fields, c: &TextCalendar, prim: PrimType, strict: bool) -> Result
     } else {
         first_of_month
     };
-    let hour = match f.half_day_hour {
-        Some(h) => h + if f.pm == Some(true) { 12 } else { 0 },
-        None => f.hour.unwrap_or(0),
+    let hour = if f.half_day_last {
+        f.half_day_hour.unwrap_or(0) + if f.pm == Some(true) { 12 } else { 0 }
+    } else {
+        f.hour.unwrap_or(0)
     };
     let secs = hour * 3600 + f.minute.unwrap_or(0) * 60 + f.second.unwrap_or(0);
     let days = if prim == PrimType::Time { days } else { days + secs.div_euclid(86_400) };
