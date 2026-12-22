@@ -33,6 +33,15 @@ impl Literal {
         self.parts.is_empty()
     }
 
+    /// The entity of a literal that can match zero characters: `%ES;` or `%WSP*;` on its own.
+    pub fn zero_length_entity(&self) -> Option<&'static str> {
+        match self.parts.as_slice() {
+            [] => Some("ES"),
+            [LiteralPart::WspStar] => Some("WSP*"),
+            _ => None,
+        }
+    }
+
     /// The character class entities in the literal, for properties that do not allow them.
     pub fn class_names(&self) -> Vec<&'static str> {
         let mut names: Vec<&'static str> = self
@@ -128,6 +137,18 @@ pub fn named_entity(name: &str) -> Option<char> {
         "LS" => '\u{2028}',
         _ => return None,
     })
+}
+
+/// Checks the dfdl:terminator of an element whose length is found by scanning for
+/// delimiters. `%ES;` or `%WSP*;` on its own matches zero characters, so it could not end the
+/// content (spec 12.2).
+pub fn check_delimited_terminator(list: &[Literal]) -> Result<(), String> {
+    match list.iter().find_map(Literal::zero_length_entity) {
+        Some(entity) => Err(format!(
+            "In dfdl:terminator, the {entity} entity cannot appear on its own when dfdl:lengthKind=\"delimited\""
+        )),
+        None => Ok(()),
+    }
 }
 
 /// True for the characters that `%WSP;` matches (spec Table 5).

@@ -115,16 +115,6 @@ pub fn lower(
     {
         c.alignment_bits = implicit_binary_alignment(b.0, b.1);
     }
-    // %WSP*; alone matches zero characters, so it cannot end content that is found by
-    // scanning for delimiters (spec 12.3.2, dfdl:terminator).
-    if delimited
-        && let Some(Prop::Const(list)) = &c.markup.terminator
-        && list.iter().any(|l| matches!(l.parts.as_slice(), [LiteralPart::WspStar]))
-    {
-        return Err(ps.sde(
-            "dfdl:terminator contains %WSP*; on its own, which is not allowed when dfdl:lengthKind is 'delimited'",
-        ));
-    }
     // The terminator ends the region that dfdl:trailingSkip follows (spec 12.1, Table 14).
     if c.trailing_skip_bits > 0
         && c.markup.terminator.is_none()

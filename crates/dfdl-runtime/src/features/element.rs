@@ -199,6 +199,11 @@ fn framed(
         Some(p) if f.terminator => Some(markup::delims(st, p, cur, what)?),
         _ => None,
     };
+    if let (Some(dfdl_ir::Prop::Expr(_)), Some(l), Length::Delimited) =
+        (&e.common.markup.terminator, &terminator, &e.length)
+    {
+        dfdl_ir::literals::check_delimited_terminator(l).map_err(|m| st.sde(what, m))?;
+    }
     if let (Some(l), Some(tc)) = (&terminator, tc) {
         markup::push_frame(st, DelimKind::Terminator, l.clone(), tc);
     }
@@ -512,6 +517,11 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
         Some(p) => Some(markup::delims(st, p, cur, what)?),
         None => None,
     };
+    if let (Some(dfdl_ir::Prop::Expr(_)), Some(l), Length::Delimited) =
+        (&e.common.markup.terminator, &terminator, &e.length)
+    {
+        dfdl_ir::literals::check_delimited_terminator(l).map_err(|m| st.sde(what, m))?;
+    }
     if let (Some(l), Some(tc)) = (&terminator, &tc) {
         markup::push_frame(st, DelimKind::Terminator, l.clone(), tc);
     }
