@@ -24,6 +24,7 @@ dfdl-daffodil = { path = "crates/dfdl-daffodil" }
 dfdl = { path = "crates/dfdl" }
 
 # third party
+clap = { version = "4.6.10", features = ["derive"] }
 num-bigint = "0.4"
 num-traits = "0.2"
 num-integer = "0.1"

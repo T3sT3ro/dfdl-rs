@@ -1,6 +1,6 @@
-//! A baseline of failing TDML test cases. With a baseline, `dfdl test` fails only when a
-//! case fails that the baseline does not list, so CI can catch regressions while many cases
-//! still fail.
+//! A baseline of failing TDML test cases. With a baseline, a run fails only when a case
+//! fails that the baseline does not list, so CI can catch regressions while many cases still
+//! fail.
 
 use std::collections::BTreeSet;
 
@@ -20,8 +20,8 @@ pub fn read(text: &str) -> BTreeSet<String> {
 /// Writes the failing cases as a baseline.
 pub fn write(failing: &BTreeSet<String>) -> String {
     let mut s = String::from(
-        "# TDML test cases that fail. `dfdl test --baseline` fails only on cases that are not listed here.\n\
-         # Update this file with `dfdl test --write-baseline <FILE>`.\n",
+        "# TDML test cases that fail. A run with --baseline fails only on cases that are not listed here.\n\
+         # Update this file with `cargo run --release -p dfdl-conformance -- --write-baseline conformance/baseline.txt`.\n",
     );
     for f in failing {
         s.push_str(f);

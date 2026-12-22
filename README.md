@@ -128,20 +128,11 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 # Two test cases of one suite
 ./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources/org/apache/daffodil/usertests/test-csv.tdml csv_02 csv_03
 
-# All vendored Apache Daffodil suites, with a Markdown summary
-./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources --report report.md
-
 # The test cases in one directory whose name contains "csv"
 ./target/release/dfdl test -I conformance/daffodil/resources -n csv conformance/daffodil/resources/org/apache/daffodil/usertests
-
-# Fail only on test cases that conformance/baseline.txt does not list, as CI does
-./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources --baseline conformance/baseline.txt
-
-# Update the baseline after fixing test cases
-./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources --write-baseline conformance/baseline.txt
 ```
 
-Error messages are not part of the DFDL spec. A test case that expects an error passes when it gets an error of the expected kind, if the test case names one, that has most of the expected words and all of the expected numbers, even if the text differs. `--wording` lists these test cases.
+Error messages are not part of the DFDL spec. A test case that expects an error passes when it gets an error of the expected kind, if the test case names one, that has most of the expected words and all of the expected numbers, even if the text differs. `-v` lists these test cases.
 
 ### Web visualizer
 
@@ -164,8 +155,9 @@ python3 -m http.server -d web    # then open http://localhost:8000
 | `dfdl-compiler` | DFDL schema (XSD) to IR |
 | `dfdl-runtime` | Parser and unparser that interpret the IR |
 | `dfdl-xml` | Adapters: reading schema files, writing XML infosets |
-| `dfdl-daffodil` | Extensions of Apache Daffodil: its layers (`dfdlx:layer`), such as gzip and base64 |
+| `dfdl-daffodil` | Extensions of Apache Daffodil: its layers (`dfdlx:layer`), such as gzip and base64, and its `DFDLGeneralFormat` schemas |
 | `dfdl-tdml` | Runner for TDML test files |
+| `dfdl-conformance` | Development binary that runs Daffodil's TDML suites against a baseline |
 | `dfdl` | Library facade: compile a schema, parse and unparse data |
 | `dfdl-cli` | The `dfdl` command |
 | `dfdl-wasm` | WebAssembly interface for the [web visualizer](web) |
@@ -176,6 +168,21 @@ See [docs/architecture.md](docs/architecture.md) for how they fit together.
 ## Conformance
 
 The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Both parser and unparser test cases run. CI fails when a test case fails that [conformance/baseline.txt](conformance/baseline.txt) does not list.
+
+The development binary `conformance` runs them, with the layers, functions and character sets that Daffodil's tests define. Run it in the repository root:
+
+```sh
+# All suites; fail only on test cases that the baseline does not list, as CI does
+cargo run --release -p dfdl-conformance -- --baseline conformance/baseline.txt
+
+# The failing test cases of one directory with the reasons, and a Markdown summary
+cargo run --release -p dfdl-conformance -- -v --report report.md conformance/daffodil/resources/org/apache/daffodil/usertests
+
+# Update the baseline after fixing test cases
+cargo run --release -p dfdl-conformance -- --write-baseline conformance/baseline.txt
+```
+
+`--wording` lists the test cases that get the expected kind of error with other text.
 
 ## Roadmap
 

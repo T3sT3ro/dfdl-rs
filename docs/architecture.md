@@ -10,7 +10,8 @@ dfdl-rs follows a hexagonal layout: the processor in the middle does no I/O, and
   │           Writer      ◄──┼───│ dfdl-runtime         │◄──│ dfdl-expr     │
   │ dfdl-daffodil  layers ───┼──►│   (InfosetOutputter, │   │ dfdl-io       │
   │ dfdl-tdml, dfdl-cli,     │   │    Layer)            │   │               │
-  │ dfdl-wasm                │   │                      │   │               │
+  │ dfdl-wasm,               │   │                      │   │               │
+  │ dfdl-conformance         │   │                      │   │               │
   └──────────────────────────┘   └──────────────────────┘   └───────────────┘
 ```
 

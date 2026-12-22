@@ -36,11 +36,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
-      - run: cargo build --release -p dfdl-cli
       # Fails only on failing test cases that conformance/baseline.txt does not list.
       - name: Conformance
         run: >-
-          ./target/release/dfdl test -I conformance/daffodil/resources conformance/daffodil/resources
+          cargo run --release -p dfdl-conformance --
           --baseline conformance/baseline.txt --report conformance-report.md
       - name: Job summary
         if: always()

@@ -6,14 +6,13 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-clap = { version = "4.6.10", features = ["derive"] }
+clap.workspace = true
 dfdl.workspace = true
 dfdl-tdml.workspace = true
 
 [features]
-default = ["zlib"]
-# The gzip layer compresses with the C library zlib, as Daffodil does on Java, so that the
-# conformance tests get the same bytes.
+# The gzip layer compresses with the C library zlib, as Daffodil does on Java, so that it
+# writes the same bytes as Daffodil. Without it, the gzip layer uses Rust code only.
 zlib = ["dfdl/zlib"]
 
 [lints]
