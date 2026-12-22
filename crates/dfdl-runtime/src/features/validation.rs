@@ -6,12 +6,18 @@ use dfdl_core::{DiagKind, Diagnostic, PrimType, Value};
 use dfdl_ir::{Content, ElementId, Facets, Term};
 use std::cmp::Ordering;
 
-/// Checks the facets of one simple element. Returns a description of the first violation.
+/// Checks the facets of one simple element. Returns a description of the first violation,
+/// which follows "failed facet checks".
 pub fn check_node(st: &PState<'_>, id: NodeId) -> Result<(), String> {
     let node = st.infoset.node(id);
     let decl = st.schema.element(ElementId(node.decl));
     let (Some(s), Some(v)) = (decl.simple(), node.value.as_ref()) else { return Ok(()) };
     check_value(&s.facets, s.prim, v)
+}
+
+/// The description of a failed facet.
+fn failed(facet: &str, facet_value: impl std::fmt::Display, detail: String) -> String {
+    format!("due to: facet {facet} ({facet_value}): {detail}")
 }
 
 fn check_value(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
@@ -21,21 +27,21 @@ fn check_value(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
         _ => None,
     };
     if let Some(n) = len {
-        if f.length.is_some_and(|l| n != l) {
-            return Err(format!("length {n} is not {}", f.length.unwrap_or(0)));
+        if let Some(l) = f.length.filter(|l| n != *l) {
+            return Err(failed("length", l, format!("the length is {n}")));
         }
-        if f.min_length.is_some_and(|l| n < l) {
-            return Err(format!("length {n} is less than minLength {}", f.min_length.unwrap_or(0)));
+        if let Some(l) = f.min_length.filter(|l| n < *l) {
+            return Err(failed("minLength", l, format!("the length is {n}")));
         }
-        if f.max_length.is_some_and(|l| n > l) {
-            return Err(format!("length {n} is greater than maxLength {}", f.max_length.unwrap_or(0)));
+        if let Some(l) = f.max_length.filter(|l| n > *l) {
+            return Err(failed("maxLength", l, format!("the length is {n}")));
         }
     }
     let text = v.to_canonical_string();
     if !f.patterns.is_empty() {
         let ok = f.patterns.iter().any(|p| regex::Regex::new(&format!("^(?:{p})$")).is_ok_and(|re| re.is_match(&text)));
         if !ok {
-            return Err(format!("value '{text}' does not match the pattern facets"));
+            return Err(failed("pattern", f.patterns.join("|"), format!("value '{text}' does not match")));
         }
     }
     if !f.enumerations.is_empty() {
@@ -44,14 +50,18 @@ fn check_value(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
             .iter()
             .any(|e| Value::parse_lexical(prim, e).is_ok_and(|x| x.compare(v) == Some(Ordering::Equal)));
         if !ok {
-            return Err(format!("value '{text}' is not one of the enumeration values"));
+            return Err(failed(
+                "enumeration",
+                f.enumerations.join(", "),
+                format!("value '{text}' is not one of the enumeration values"),
+            ));
         }
     }
     let cmp = |b: &Option<Value>, ok: fn(Ordering) -> bool, name: &str| -> Result<(), String> {
         if let Some(b) = b {
             match v.compare(b) {
                 Some(o) if ok(o) => {}
-                _ => return Err(format!("value '{text}' violates {name} {}", b.to_canonical_string())),
+                _ => return Err(failed(name, b.to_canonical_string(), format!("value '{text}' is out of range"))),
             }
         }
         Ok(())
@@ -68,12 +78,12 @@ fn check_value(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
         if let Some(t) = f.total_digits
             && (int.len() + frac.len()) as u32 > t
         {
-            return Err(format!("value '{text}' has more than {t} total digits"));
+            return Err(failed("totalDigits", t, format!("value '{text}' has more digits")));
         }
         if let Some(fd) = f.fraction_digits
             && frac.len() as u32 > fd
         {
-            return Err(format!("value '{text}' has more than {fd} fraction digits"));
+            return Err(failed("fractionDigits", fd, format!("value '{text}' has more fraction digits")));
         }
     }
     Ok(())
@@ -92,8 +102,9 @@ fn walk(st: &PState<'_>, id: NodeId, out: &mut Vec<Diagnostic>) {
     let node = st.infoset.node(id);
     let decl = st.schema.element(ElementId(node.decl));
     let err = |m: String| Diagnostic::new(DiagKind::ValidationError, m).with_component(decl.common.description.clone());
+    let name = decl.common.description.strip_prefix("element ").unwrap_or(&decl.common.description);
     if let Err(m) = check_node(st, id) {
-        out.push(err(format!("Element {} failed facet checks: {m}", node.name)));
+        out.push(err(format!("Element {name} failed facet checks {m}")));
     }
     if node.nilled && !decl.nillable {
         out.push(err(format!("Element {} is nilled but not nillable", node.name)));
