@@ -1,7 +1,8 @@
 //! Static checks of the paths in expressions (spec 18 and the list of Schema Definition
 //! Errors in appendix B): every step must name an element that the schema can have at
 //! that place, a relative path must not go above the root, a predicate can only index an
-//! array, and a path where one value is expected must not go to an array without an index.
+//! array, a path where one value is expected must not go to an array without an index, and
+//! a path whose value is used must not lead to a complex element.
 
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::{Diagnostic, SchemaLoc};
@@ -105,6 +106,17 @@ fn collect(t: &Term, out: &mut Vec<ElementId>) {
     }
 }
 
+/// How the result of an expression is used.
+#[derive(Clone, Copy, PartialEq)]
+enum Want {
+    /// At most one item, such as the result of a whole expression.
+    One,
+    /// At most one atomic value, such as an operand of an arithmetic operator.
+    Value,
+    /// Any sequence, such as the argument of fn:count or an effective boolean value.
+    Nodes,
+}
+
 struct Checker<'a> {
     schema: &'a Schema,
     tree: &'a Tree,
@@ -119,51 +131,79 @@ struct Checker<'a> {
 impl Checker<'_> {
     /// Checks an expression whose paths must each return at most one element.
     fn expr(&self, e: &Expr) -> Result<(), String> {
-        self.expr_in(e, false)
+        self.expr_in(e, Want::One)
     }
 
-    /// Checks an expression. With `many`, a path may return several elements.
-    fn expr_in(&self, e: &Expr, many: bool) -> Result<(), String> {
+    /// Checks an expression whose result is used as `want` says.
+    fn expr_in(&self, e: &Expr, want: Want) -> Result<(), String> {
         match e {
             Expr::Literal(_) | Expr::Variable(_) => Ok(()),
             Expr::Path(p) => {
-                let (_, array) = self.walk(p)?;
+                let (ids, array) = self.walk(p)?;
                 match array {
                     // Spec 18.3: one value is expected, not a sequence of several.
-                    Some(step) if !many => Err(format!(
-                        "Query-style paths are not supported where one value is expected: the path '{p}' can \
-                         return more than one element, because {step} is an array and has no index"
-                    )),
-                    _ => Ok(()),
+                    Some(step) if want != Want::Nodes => {
+                        return Err(format!(
+                            "Query-style paths are not supported where one value is expected: the path '{p}' can \
+                             return more than one element, because {step} is an array and has no index"
+                        ));
+                    }
+                    _ => {}
                 }
+                let complex = |id: &ElementId| matches!(self.schema.element(*id).content, Content::Complex(_));
+                if want == Want::Value && !ids.is_empty() && ids.iter().all(complex) {
+                    let name = p.steps.last().map(|s| s.message_name()).unwrap_or_else(|| p.to_string());
+                    return Err(format!(
+                        "The path '{p}' leads to the complex element {name}, which has no value and cannot be \
+                         converted to an atomic value (in the expression '{}')",
+                        self.u.expr.source.trim()
+                    ));
+                }
+                Ok(())
             }
             Expr::Filter { base, predicate } => {
-                self.expr_in(base, many)?;
-                self.expr(predicate)
+                self.expr_in(base, want)?;
+                self.expr_in(predicate, Want::Value)
             }
             Expr::FunctionCall(f) => {
-                // These functions take a sequence, or its effective boolean value.
-                let many = matches!(
-                    f.func,
-                    Func::Count | Func::Exists | Func::Empty | Func::ExactlyOne | Func::Not | Func::Boolean
-                );
-                f.args.iter().try_for_each(|a| self.expr_in(a, many))?;
+                let want = match f.func {
+                    // These functions take a sequence, or its effective boolean value.
+                    Func::Count | Func::Exists | Func::Empty | Func::ExactlyOne | Func::Not | Func::Boolean => {
+                        Want::Nodes
+                    }
+                    // These functions take an element, which can be complex.
+                    Func::LocalName
+                    | Func::Name
+                    | Func::NamespaceUri
+                    | Func::Nilled
+                    | Func::ValueLength
+                    | Func::ContentLength
+                    | Func::CheckConstraints
+                    | Func::CheckRangeInclusive
+                    | Func::CheckRangeExclusive
+                    | Func::String
+                    | Func::Data
+                    | Func::Trace
+                    | Func::Error => Want::One,
+                    _ => Want::Value,
+                };
+                f.args.iter().try_for_each(|a| self.expr_in(a, want))?;
                 if f.func == Func::Count {
                     self.count_argument(&f.args[0])?;
                 }
                 Ok(())
             }
-            Expr::Unary { operand, .. } => self.expr(operand),
+            Expr::Unary { operand, .. } => self.expr_in(operand, Want::Value),
             Expr::Binary { op, left, right } => {
                 // The operands of 'and' and 'or' are effective boolean values.
-                let many = matches!(op, BinaryOp::And | BinaryOp::Or);
-                self.expr_in(left, many)?;
-                self.expr_in(right, many)
+                let want = if matches!(op, BinaryOp::And | BinaryOp::Or) { Want::Nodes } else { Want::Value };
+                self.expr_in(left, want)?;
+                self.expr_in(right, want)
             }
             Expr::If { condition, then_branch, else_branch } => {
-                self.expr_in(condition, true)?;
-                self.expr_in(then_branch, many)?;
-                self.expr_in(else_branch, many)
+                self.expr_in(condition, Want::Nodes)?;
+                self.expr_in(then_branch, want)?;
+                self.expr_in(else_branch, want)
             }
         }
     }
