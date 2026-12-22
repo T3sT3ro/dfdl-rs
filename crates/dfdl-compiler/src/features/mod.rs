@@ -2,6 +2,7 @@
 //! feature from a [`PropSet`](crate::props::PropSet) and produces its part of the IR.
 
 pub mod binary;
+pub mod charsets;
 pub mod common;
 pub mod group;
 pub mod layer;

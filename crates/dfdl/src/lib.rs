@@ -26,6 +26,7 @@ pub use dfdl_core::infoset::{Infoset, InputElement};
 pub use dfdl_core::ports::{BlobStore, Function, Functions, Layer, Layers, SchemaResolver};
 pub use dfdl_core::{DiagKind, Diagnostic};
 pub use dfdl_expr::UnqualifiedPathStepPolicy;
+pub use dfdl_io::{CharTable, Charset, Charsets};
 pub use dfdl_ir::{InvalidRestrictionPolicy, Tunables};
 pub use dfdl_runtime::ExternalVariable;
 pub use dfdl_runtime::{Blobs, ParseOptions, ParseOutcome, UnparseOptions, UnparseOutcome, ValidationMode};

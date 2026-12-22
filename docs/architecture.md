@@ -35,3 +35,4 @@ Inside the compiler and the runtime, code is grouped by DFDL feature rather than
 | Assertions, discriminators, variables | `statements.rs`, `variables.rs` | `statements.rs` | `statements.rs` |
 | Validation | `simple.rs` (facets) | `validation.rs` | `lib.rs` (`Facets`) |
 | Layers (Daffodil extension) | `layer.rs` | `layer.rs` | `group.rs` (`LayerUse`) |
+| Defined character sets (Daffodil extension) | `charsets.rs` | `markup.rs` (`text_ctx`) | `lib.rs` (`Schema::charsets`) |

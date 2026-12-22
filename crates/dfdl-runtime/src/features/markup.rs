@@ -27,7 +27,7 @@ pub struct TextCtx {
 pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PResult<TextCtx> {
     let charset = match &c.encoding {
         Some(p) => expr_ctx::prop(st, p, current, &c.description, |v| {
-            Charset::from_name(&v.to_canonical_string()).ok_or_else(|| format!("Unsupported encoding '{v}'"))
+            st.schema.charsets.lookup(&v.to_canonical_string()).ok_or_else(|| format!("Unsupported encoding '{v}'"))
         })?,
         None => return Err(st.sde(&c.description, "Property encoding is not defined.")),
     };

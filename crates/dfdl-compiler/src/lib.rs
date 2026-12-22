@@ -37,6 +37,8 @@ pub struct CompileOptions {
     pub layers: Layers,
     /// The functions that expressions can call in addition to the functions of DFDL.
     pub functions: Functions,
+    /// The character sets that dfdl:encoding can name in addition to the predefined ones.
+    pub charsets: dfdl_io::Charsets,
 }
 
 /// A successful compilation.
@@ -54,7 +56,8 @@ pub fn compile(
     opts: CompileOptions,
 ) -> Result<Compiled, Diagnostics> {
     let one = |d: Diagnostic| Diagnostics(vec![d]);
-    let set = schema_set::SchemaSet::load(resolver, main).map_err(one)?;
+    let mut set = schema_set::SchemaSet::load(resolver, main).map_err(one)?;
+    set.charsets = features::charsets::define(&set, &opts.charsets).map_err(one)?;
     let root_name = match pick_root(&set, &opts) {
         Ok(q) => q,
         Err(missing) => {

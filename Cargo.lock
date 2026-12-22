@@ -180,6 +180,7 @@ dependencies = [
  "dfdl-core",
  "dfdl-daffodil",
  "dfdl-expr",
+ "dfdl-io",
  "dfdl-ir",
  "dfdl-runtime",
  "dfdl-xml",

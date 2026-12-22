@@ -73,6 +73,8 @@ pub struct Schema {
     pub roots: Vec<ElementId>,
     pub variables: Vec<VariableDef>,
     pub tunables: Tunables,
+    /// The character sets that the schema defines (dfdlx:defineCharacterSet).
+    pub charsets: dfdl_io::Charsets,
     /// The prefixes that the schema documents bind to their target namespaces, by namespace.
     pub prefixes: BTreeMap<String, String>,
     /// dfdlx:parseUnparsePolicy of the root: whether the schema can parse, unparse or both.

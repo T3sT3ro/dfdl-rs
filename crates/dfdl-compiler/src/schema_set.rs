@@ -45,6 +45,10 @@ pub struct SchemaSet {
     pub formats: HashMap<QName, Global>,
     pub escape_schemes: HashMap<QName, Global>,
     pub variables: Vec<(QName, Global)>,
+    /// The dfdlx:defineCharacterSet annotations.
+    pub charset_defs: Vec<Global>,
+    /// The character sets that they define, once they are checked.
+    pub charsets: dfdl_io::Charsets,
     /// Resolved default formats per document (cached).
     default_formats: HashMap<DocId, Arc<PropMap>>,
 }
@@ -169,6 +173,10 @@ impl SchemaSet {
                     (ns::XSD, "annotation") => {
                         for appinfo in annotations::dfdl_appinfos(child) {
                             for a in appinfo.elements() {
+                                if a.is(ns::DFDLX, "defineCharacterSet") {
+                                    self.charset_defs.push(Global { doc: id, xml: Arc::new(a.clone()) });
+                                    continue;
+                                }
                                 if a.name.ns != ns::DFDL {
                                     continue;
                                 }

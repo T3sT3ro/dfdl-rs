@@ -1,13 +1,5 @@
 # TDML test cases that fail. `dfdl test --baseline` fails only on cases that are not listed here.
 # Update this file with `dfdl test --write-baseline <FILE>`.
-org/apache/daffodil/charsets/DefineCharacterSet.tdml: ascii6BitUser
-org/apache/daffodil/charsets/DefineCharacterSet.tdml: badDecodeStringError
-org/apache/daffodil/charsets/DefineCharacterSet.tdml: largeCodePoints
-org/apache/daffodil/charsets/DefineCharacterSet.tdml: replacement
-org/apache/daffodil/charsets/DefineCharacterSet.tdml: shadowBuiltinError
-org/apache/daffodil/charsets/DefineCharacterSet.tdml: sixBitUser
-org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: parse_charsets
-org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: unparse_charsets
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_01_a
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_01_b
 org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_04

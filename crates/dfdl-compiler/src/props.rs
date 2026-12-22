@@ -21,6 +21,8 @@ pub struct PropSet {
     pub loc: SchemaLoc,
     pub policy: UnqualifiedPathStepPolicy,
     pub functions: Functions,
+    /// The character sets that the schema defines.
+    pub charsets: dfdl_io::Charsets,
     /// The expressions compiled so far, with the location of their property. The lowerer
     /// collects them to check their paths once the element tree is complete.
     pub compiled: RefCell<Vec<(Arc<CompiledExpr>, SchemaLoc)>>,
@@ -71,6 +73,7 @@ impl PropSet {
             loc,
             policy: opts.unqualified_path_step_policy,
             functions: opts.functions.clone(),
+            charsets: set.charsets.clone(),
             compiled: RefCell::new(Vec::new()),
         })
     }
