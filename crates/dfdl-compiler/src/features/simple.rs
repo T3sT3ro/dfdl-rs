@@ -106,12 +106,38 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
             f.enumerations = enums;
         }
     }
+    check_facet_bounds(&f).map_err(|m| Diagnostic::sde(m).with_loc(levels.first().map(|r| r.loc.clone())))?;
+    Ok(f)
+}
+
+/// The lower bounds of the facets must not be greater than the upper bounds (XSD Part 2,
+/// 4.3).
+fn check_facet_bounds(f: &Facets) -> Result<(), String> {
+    let order = |lo: String, lo_name: &str, hi: String, hi_name: &str| {
+        format!("The facet {lo_name} ({lo}) must be less than or equal to the facet {hi_name} ({hi})")
+    };
     if let (Some(min), Some(max)) = (f.min_length, f.max_length)
         && min > max
     {
-        return Err(Diagnostic::sde("minLength is greater than maxLength"));
+        return Err(order(min.to_string(), "minLength", max.to_string(), "maxLength"));
     }
-    Ok(f)
+    if let (Some(fd), Some(td)) = (f.fraction_digits, f.total_digits)
+        && fd > td
+    {
+        return Err(format!("The facet fractionDigits ({fd}) must not exceed the facet totalDigits ({td})"));
+    }
+    let lows = [(&f.min_inclusive, "minInclusive"), (&f.min_exclusive, "minExclusive")];
+    let highs = [(&f.max_inclusive, "maxInclusive"), (&f.max_exclusive, "maxExclusive")];
+    for (lo, lo_name) in lows {
+        for (hi, hi_name) in highs {
+            if let (Some(lo), Some(hi)) = (lo, hi)
+                && lo.compare(hi) == Some(std::cmp::Ordering::Greater)
+            {
+                return Err(order(lo.to_canonical_string(), lo_name, hi.to_canonical_string(), hi_name));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Creates the hidden element that describes a length prefix (dfdl:prefixLengthType).
