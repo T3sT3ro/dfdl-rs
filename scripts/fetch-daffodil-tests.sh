@@ -11,11 +11,13 @@ trap 'rm -rf "$tmp"' EXIT
 git clone --quiet --depth 1 --branch "$tag" --filter=blob:none --sparse \
   https://github.com/apache/daffodil.git "$tmp/daffodil"
 git -C "$tmp/daffodil" sparse-checkout set \
-  daffodil-test/src/test/resources daffodil-core/src/main/resources/org/apache/daffodil/xsd
+  daffodil-test/src/test/resources daffodil-core/src/main/resources/org/apache/daffodil/xsd \
+  daffodil-core/src/main/resources/IBMdefined
 
 rm -rf "$dest/resources"
 mkdir -p "$dest/resources/org/apache/daffodil/xsd"
 cp -r "$tmp/daffodil/daffodil-test/src/test/resources/." "$dest/resources/"
 cp "$tmp/daffodil/daffodil-core/src/main/resources/org/apache/daffodil/xsd/"* "$dest/resources/org/apache/daffodil/xsd/"
+cp -r "$tmp/daffodil/daffodil-core/src/main/resources/IBMdefined" "$dest/resources/"
 cp "$tmp/daffodil/LICENSE" "$tmp/daffodil/NOTICE" "$dest/"
 echo "Fetched Daffodil $tag ($(git -C "$tmp/daffodil" rev-parse --short HEAD)). Update the version in $dest/README.md."
