@@ -1,7 +1,7 @@
 //! The `dfdl` command: parse and unparse data with a DFDL schema, or run TDML test suites.
 
 use clap::{Args, Parser, Subcommand};
-use dfdl::{ExternalVariable, FileBlobs, Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
+use dfdl::{DiagKind, ExternalVariable, FileBlobs, Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
 use dfdl_tdml::Runner;
 use dfdl_tdml::run::{Listing, find_files, write_results};
 use std::collections::BTreeSet;
@@ -74,6 +74,10 @@ struct ParseArgs {
     #[arg(long)]
     validate: bool,
 
+    /// Parse again where each parse ends, until the data ends; NUL characters separate the infosets
+    #[arg(long)]
+    stream: bool,
+
     /// Where to write the data of blobs (dfdlx:objectKind='bytes')
     /// [default: dfdl-blobs in the temporary directory]
     #[arg(long = "blob-dir", value_name = "DIR")]
@@ -99,6 +103,10 @@ struct UnparseArgs {
     /// The format of the infoset; JSON has the format of Daffodil, without namespaces
     #[arg(short = 'I', long = "infoset-type", value_name = "TYPE", default_value = "xml")]
     infoset_type: InfosetType,
+
+    /// Unparse each of the infosets that NUL characters separate, one after the other
+    #[arg(long)]
+    stream: bool,
 
     /// Infoset to unparse (default: stdin)
     infoset_file: Option<PathBuf>,
@@ -199,14 +207,32 @@ fn read_input(file: Option<&Path>) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Writes to a file, or to stdout without one or for `-`.
-fn write_output(file: Option<&Path>, data: &[u8]) -> Result<(), String> {
-    match file.filter(|f| *f != Path::new("-")) {
-        Some(f) => std::fs::write(f, data).map_err(|e| format!("{}: {e}", f.display())),
-        None => {
-            let mut o = std::io::stdout().lock();
-            o.write_all(data).and_then(|()| o.flush()).map_err(|e| format!("stdout: {e}"))
-        }
+/// Where a command writes its output: a file, or stdout without one or for `-`. The file is
+/// created when the first bytes are written, so that a command that fails at once leaves no
+/// file behind.
+struct Output<'a> {
+    file: Option<&'a Path>,
+    writer: Option<Box<dyn Write>>,
+}
+
+impl<'a> Output<'a> {
+    fn new(file: Option<&'a Path>) -> Self {
+        Output { file: file.filter(|f| *f != Path::new("-")), writer: None }
+    }
+
+    /// Writes and flushes `data`, so that the parts of a stream appear when they are ready.
+    fn write(&mut self, data: &[u8]) -> Result<(), String> {
+        let name = self.file.map_or("stdout".to_string(), |f| f.display().to_string());
+        let writer = match &mut self.writer {
+            Some(w) => w,
+            None => self.writer.insert(match self.file {
+                Some(f) => {
+                    Box::new(std::io::BufWriter::new(std::fs::File::create(f).map_err(|e| format!("{name}: {e}"))?))
+                }
+                None => Box::new(std::io::stdout().lock()),
+            }),
+        };
+        writer.write_all(data).and_then(|()| writer.flush()).map_err(|e| format!("{name}: {e}"))
     }
 }
 
@@ -216,26 +242,41 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
     let validation = if args.validate { ValidationMode::Limited } else { ValidationMode::Off };
     let dir = args.blob_dir.unwrap_or_else(|| std::env::temp_dir().join("dfdl-blobs"));
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(dir))));
-    let out =
-        p.parse(&data, &ParseOptions { validation, variables: variables(&args.schema), blobs, ..Default::default() });
-    for d in &out.diagnostics {
-        eprintln!("{d}");
+    let mut opts = ParseOptions { validation, variables: variables(&args.schema), blobs, start_bit: 0 };
+    let total = data.len() as u64 * 8;
+    let mut output = Output::new(args.output.as_deref());
+    loop {
+        let out = p.parse(&data, &opts);
+        for d in &out.diagnostics {
+            eprintln!("{d}");
+        }
+        if let Some(e) = &out.error {
+            eprintln!("{e}");
+            return Ok(ExitCode::FAILURE);
+        }
+        let infoset = match args.infoset_type {
+            InfosetType::Xml => p.to_xml(&out.infoset),
+            InfosetType::Json => p.to_json(&out.infoset),
+        };
+        output.write(format!("{infoset}\n").as_bytes())?;
+        if out.diagnostics.iter().any(|d| d.kind == DiagKind::ValidationError) {
+            return Ok(ExitCode::FAILURE);
+        }
+        let end = out.bits_consumed;
+        if end >= total {
+            return Ok(ExitCode::SUCCESS);
+        }
+        if !args.stream {
+            eprintln!("{}", left_over(&data, end));
+            return Ok(ExitCode::FAILURE);
+        }
+        if end == opts.start_bit {
+            eprintln!("The parse at bit {end} used no data, so the stream stops. {}", left_over(&data, end));
+            return Ok(ExitCode::FAILURE);
+        }
+        output.write(b"\0")?;
+        opts.start_bit = end;
     }
-    if let Some(e) = &out.error {
-        eprintln!("{e}");
-        return Ok(ExitCode::FAILURE);
-    }
-    let infoset = match args.infoset_type {
-        InfosetType::Xml => p.to_xml(&out.infoset),
-        InfosetType::Json => p.to_json(&out.infoset),
-    };
-    write_output(args.output.as_deref(), format!("{infoset}\n").as_bytes())?;
-    let left = data.len() as u64 * 8 - out.bits_consumed;
-    if left > 0 {
-        eprintln!("{}", left_over(&data, out.bits_consumed));
-        return Ok(ExitCode::FAILURE);
-    }
-    Ok(ExitCode::SUCCESS)
 }
 
 fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
@@ -243,32 +284,52 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
     let bytes = read_input(args.infoset_file.as_deref())?;
     let text = String::from_utf8(bytes).map_err(|e| format!("{source}: the infoset is not UTF-8: {e}"))?;
     let json = args.infoset_type == InfosetType::Json;
-    let input = if json { dfdl::from_json(&text) } else { dfdl::from_xml(&text) };
-    let input = input.map_err(|e| format!("{source}: {e}"))?;
+    let texts: Vec<&str> = match args.stream {
+        true => text.split('\0').filter(|t| !t.trim().is_empty()).collect(),
+        false => vec![&text],
+    };
+    let read = |n: usize| {
+        let input = if json { dfdl::from_json(texts[n]) } else { dfdl::from_xml(texts[n]) };
+        let which = if args.stream { format!("{source}: infoset {}", n + 1) } else { source.clone() };
+        input.map_err(|e| format!("{which}: {e}"))
+    };
+    if texts.is_empty() {
+        return Err(format!("{source}: there is no infoset"));
+    }
+    let first = read(0)?;
     let root = match &args.root {
         Some(r) => qualified(r),
         // A JSON infoset has no namespaces.
-        None => ((!json).then(|| input.name.ns.clone()), input.name.local.clone()),
+        None => ((!json).then(|| first.name.ns.clone()), first.name.local.clone()),
     };
     let Some(p) = compile(&args.schema, Some(root))? else { return Ok(ExitCode::FAILURE) };
     // Relative blob URIs are relative to the current directory.
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(std::env::temp_dir()))));
     let opts = UnparseOptions { variables: variables(&args.schema), match_local_names: json, blobs };
-    let out = p.unparse(&input, &opts);
-    for d in &out.diagnostics {
-        eprintln!("{d}");
-    }
-    if let Some(e) = &out.error {
-        eprintln!("{e}");
-        return Ok(ExitCode::FAILURE);
-    }
-    write_output(args.output.as_deref(), &out.data)?;
-    if !out.bit_len.is_multiple_of(8) {
-        eprintln!(
-            "The data is {} bits long, so the last {} bits of the last byte are not used",
-            out.bit_len,
-            8 - out.bit_len % 8
-        );
+    let mut output = Output::new(args.output.as_deref());
+    let mut first = Some(first);
+    for n in 0..texts.len() {
+        let input = match first.take() {
+            Some(f) => f,
+            None => read(n)?,
+        };
+        let out = p.unparse(&input, &opts);
+        for d in &out.diagnostics {
+            eprintln!("{d}");
+        }
+        if let Some(e) = &out.error {
+            eprintln!("{e}");
+            return Ok(ExitCode::FAILURE);
+        }
+        output.write(&out.data)?;
+        if !out.bit_len.is_multiple_of(8) {
+            let which = if args.stream { format!("The data of infoset {}", n + 1) } else { "The data".to_string() };
+            eprintln!(
+                "{which} is {} bits long, so the last {} bits of its last byte are not used",
+                out.bit_len,
+                8 - out.bit_len % 8
+            );
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
