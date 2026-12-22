@@ -178,8 +178,8 @@ fn literals_and_precedence() {
     assert_eq!(ok("- -2"), Value::int(2));
     assert_eq!(ok("10 idiv 3"), Value::int(3));
     assert_eq!(ok("10 mod 3"), Value::int(1));
-    assert_eq!(ok("1 + 2 = 3 and 4 lt 5"), Value::Boolean(true));
-    assert_eq!(ok("1 = 2 or 3 = 3 and 4 = 5"), Value::Boolean(false));
+    assert_eq!(ok("1 + 2 eq 3 and 4 lt 5"), Value::Boolean(true));
+    assert_eq!(ok("1 eq 2 or 3 eq 3 and 4 eq 5"), Value::Boolean(false));
     assert_eq!(ok("'it''s'"), Value::String("it's".into()));
     assert_eq!(ok("\"a\"\"b\""), Value::String("a\"b".into()));
     assert_eq!(ok("1.50"), dec("1.5"));
@@ -218,7 +218,7 @@ fn paths() {
     // The predicate is evaluated relative to the current element, not to each `arr`.
     assert_eq!(ok("../ex:arr[../ex:idx]"), Value::String("b".into()));
     assert_eq!(ok("/ex:root/ex:data/ex:arr[/ex:root/ex:data/ex:idx]"), Value::String("b".into()));
-    assert_eq!(ok("fn:exists(child::ex:nope) or parent::ex:data/child::ex:idx = 2"), Value::Boolean(true));
+    assert_eq!(ok("fn:exists(child::ex:nope) or parent::ex:data/child::ex:idx eq 2"), Value::Boolean(true));
     assert_eq!(ok("fn:local-name(self::ex:ivc)"), Value::String("ivc".into()));
     assert_eq!(ok("fn:local-name(.)"), Value::String("ivc".into()));
     assert_eq!(ok("fn:local-name(.[1])"), Value::String("ivc".into()));
@@ -298,14 +298,14 @@ fn unqualified_steps() {
 #[test]
 fn comparisons() {
     assert_eq!(ok("'a' lt 'b'"), Value::Boolean(true));
-    assert_eq!(ok("1 = 1.0"), Value::Boolean(true));
+    assert_eq!(ok("1 eq 1.0"), Value::Boolean(true));
     assert_eq!(ok("1 eq 1e0"), Value::Boolean(true));
     assert_eq!(ok("../../ex:hdr/ex:len eq 3"), Value::Boolean(true));
-    assert_eq!(ok("../../ex:hdr/ex:len >= 3"), Value::Boolean(true));
-    assert_eq!(ok("../../ex:hdr/ex:len != 3"), Value::Boolean(false));
-    // General comparisons are true if any pair of values matches.
-    assert_eq!(ok("../ex:arr = 'b'"), Value::Boolean(true));
-    assert_eq!(ok("../ex:arr = 'z'"), Value::Boolean(false));
+    assert_eq!(ok("../../ex:hdr/ex:len ge 3"), Value::Boolean(true));
+    assert_eq!(ok("../../ex:hdr/ex:len ne 3"), Value::Boolean(false));
+    // DFDL has no general comparisons.
+    assert!(err("1 = 1").message.contains("Unsupported operation '='"));
+    assert!(err("1 >= 1").message.contains("Unsupported operation '>='"));
     assert_eq!(ok("xs:date('2020-01-02') lt xs:date('2020-01-03')"), Value::Boolean(true));
     assert_eq!(ok("xs:time('10:00:00Z') eq xs:time('11:00:00+01:00')"), Value::Boolean(true));
     assert_eq!(ok("fn:true() gt fn:false()"), Value::Boolean(true));

@@ -141,7 +141,7 @@ pub enum CompOp {
 }
 
 impl CompOp {
-    /// The symbol of the general comparison, such as `<=`.
+    /// The symbol of the XPath general comparison, such as `<=`, which DFDL does not have.
     pub fn general_symbol(self) -> &'static str {
         match self {
             CompOp::Eq => "=",
@@ -170,9 +170,6 @@ impl CompOp {
 pub enum BinaryOp {
     Or,
     And,
-    /// A general comparison (`=`, `!=`, `<`, `<=`, `>`, `>=`): true if any pair of items
-    /// from the two operands satisfies the comparison.
-    General(CompOp),
     /// A value comparison (`eq`, `ne`, `lt`, `le`, `gt`, `ge`) of two single values.
     Value(CompOp),
     Add,
@@ -191,7 +188,6 @@ impl BinaryOp {
         match self {
             BinaryOp::Or => "or",
             BinaryOp::And => "and",
-            BinaryOp::General(c) => c.general_symbol(),
             BinaryOp::Value(c) => c.value_keyword(),
             BinaryOp::Add => "+",
             BinaryOp::Sub => "-",
@@ -207,7 +203,7 @@ impl BinaryOp {
     }
 
     pub fn is_comparison(self) -> bool {
-        matches!(self, BinaryOp::General(_) | BinaryOp::Value(_))
+        matches!(self, BinaryOp::Value(_))
     }
 
     /// Binding strength, used to print the minimum number of parentheses.
@@ -215,7 +211,7 @@ impl BinaryOp {
         match self {
             BinaryOp::Or => 1,
             BinaryOp::And => 2,
-            BinaryOp::General(_) | BinaryOp::Value(_) => 3,
+            BinaryOp::Value(_) => 3,
             BinaryOp::Add | BinaryOp::Sub => 4,
             BinaryOp::Mul | BinaryOp::Div | BinaryOp::IDiv | BinaryOp::Mod => 5,
         }
@@ -449,7 +445,7 @@ impl Expr {
             }
             Expr::Unary { operand, .. } => operand.static_type().filter(|t| t.is_numeric()),
             Expr::Binary { op, left, right } => match op {
-                BinaryOp::Or | BinaryOp::And | BinaryOp::General(_) | BinaryOp::Value(_) => Some(PrimType::Boolean),
+                BinaryOp::Or | BinaryOp::And | BinaryOp::Value(_) => Some(PrimType::Boolean),
                 BinaryOp::IDiv => Some(PrimType::Integer),
                 _ => {
                     let (l, r) = (left.static_type()?, right.static_type()?);

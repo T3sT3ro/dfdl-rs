@@ -184,14 +184,21 @@ impl<'t, 's> Parser<'t, 's> {
         Ok(left)
     }
 
+    /// XPath's general comparisons, which DFDL does not have (spec 23.2).
+    fn general_comparison(&self) -> Option<CompOp> {
+        Some(match self.peek_kind()? {
+            TokenKind::Eq => CompOp::Eq,
+            TokenKind::Ne => CompOp::Ne,
+            TokenKind::Lt => CompOp::Lt,
+            TokenKind::Le => CompOp::Le,
+            TokenKind::Gt => CompOp::Gt,
+            TokenKind::Ge => CompOp::Ge,
+            _ => return None,
+        })
+    }
+
     fn comparison_op(&self) -> Option<BinaryOp> {
         let op = match self.peek_kind()? {
-            TokenKind::Eq => BinaryOp::General(CompOp::Eq),
-            TokenKind::Ne => BinaryOp::General(CompOp::Ne),
-            TokenKind::Lt => BinaryOp::General(CompOp::Lt),
-            TokenKind::Le => BinaryOp::General(CompOp::Le),
-            TokenKind::Gt => BinaryOp::General(CompOp::Gt),
-            TokenKind::Ge => BinaryOp::General(CompOp::Ge),
             TokenKind::Name(None, n) => match n.as_str() {
                 "eq" => BinaryOp::Value(CompOp::Eq),
                 "ne" => BinaryOp::Value(CompOp::Ne),
@@ -209,6 +216,13 @@ impl<'t, 's> Parser<'t, 's> {
     /// Comparisons are not associative: `a = b = c` is a syntax error.
     fn comparison_expr(&mut self) -> Result<Expr, ExprError> {
         let left = self.additive_expr()?;
+        if let Some(c) = self.general_comparison() {
+            return Err(ExprError::static_err(format!(
+                "Unsupported operation '{}'; DFDL expressions compare values with '{}'",
+                c.general_symbol(),
+                c.value_keyword()
+            )));
+        }
         let Some(op) = self.comparison_op() else {
             self.reject_unsupported_operator()?;
             return Ok(left);
@@ -614,8 +628,7 @@ fn check_comparison(op: BinaryOp, left: &Expr, right: &Expr) -> Result<(), ExprE
                 op.symbol()
             )));
         }
-        let ordering =
-            !matches!(op, BinaryOp::General(CompOp::Eq | CompOp::Ne) | BinaryOp::Value(CompOp::Eq | CompOp::Ne));
+        let ordering = !matches!(op, BinaryOp::Value(CompOp::Eq | CompOp::Ne));
         if ordering && l == PrimType::HexBinary {
             return Err(ExprError::static_err(format!(
                 "The '{}' operator cannot order values of type xs:hexBinary",
@@ -659,11 +672,11 @@ mod tests {
         assert_eq!(round_trip("(1 + 2) * 3"), "(1 + 2) * 3");
         assert_eq!(round_trip("1 - (2 - 3)"), "1 - (2 - 3)");
         assert_eq!(round_trip("1 - 2 - 3"), "1 - 2 - 3");
-        assert_eq!(round_trip("1 lt 2 and 3 = 4 or 5 ge 6"), "1 lt 2 and 3 = 4 or 5 ge 6");
-        assert_eq!(round_trip("1 lt 2 and (3 = 4 or 5 ge 6)"), "1 lt 2 and (3 = 4 or 5 ge 6)");
+        assert_eq!(round_trip("1 lt 2 and 3 eq 4 or 5 ge 6"), "1 lt 2 and 3 eq 4 or 5 ge 6");
+        assert_eq!(round_trip("1 lt 2 and (3 eq 4 or 5 ge 6)"), "1 lt 2 and (3 eq 4 or 5 ge 6)");
         assert_eq!(round_trip("-2 * -(3 + 1)"), "-2 * -(3 + 1)");
         assert_eq!(round_trip("10 idiv 3 mod 2 div 1"), "10 idiv 3 mod 2 div 1");
-        assert_eq!(round_trip("if (1 = 1) then 'a' else 'b'"), "if (1 = 1) then 'a' else 'b'");
+        assert_eq!(round_trip("if (1 eq 1) then 'a' else 'b'"), "if (1 eq 1) then 'a' else 'b'");
         assert_eq!(round_trip("if(fn:true())then 1 else 2"), "if (fn:true()) then 1 else 2");
     }
 
