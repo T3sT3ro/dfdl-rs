@@ -420,7 +420,8 @@ fn unpunch_ebcdic(c: char) -> Option<(char, bool)> {
     dfdl_io::Charset::Ibm037.encode(c, |unit, _| byte = Some(unit));
     let b = byte?;
     let (zone, digit) = (b >> 4, b & 0xF);
-    if digit > 9 || zone < 0xA {
+    // The zone of the sign digit is C (positive), B or D (negative), or F (no sign).
+    if digit > 9 || !matches!(zone, 0xB | 0xC | 0xD | 0xF) {
         return None;
     }
     Some(((b'0' + digit as u8) as char, matches!(zone, 0xB | 0xD)))
