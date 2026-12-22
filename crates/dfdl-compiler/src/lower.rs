@@ -262,6 +262,9 @@ impl Lowerer {
             TypeInfo::Simple { prim, chain, .. } => features::rep_type::lower(self, &ps, chain, *prim)?,
             TypeInfo::Complex { .. } => None,
         };
+        if matches!(ty, TypeInfo::Complex { .. }) && ps.get("dfdlx:runtimeProperties").is_some() {
+            return Err(ps.sde("dfdlx:runtimeProperties is only valid on simple types"));
+        }
         if ctx.prefix {
             // The element is named after the type, as `_prefix_<type>`.
             let ty = self.display_name(&name).replacen("_prefix_", "", 1);
