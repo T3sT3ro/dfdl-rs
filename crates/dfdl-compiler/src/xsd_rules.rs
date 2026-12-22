@@ -66,6 +66,16 @@ fn walk(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
                 }
             }
         }
+        "totalDigits" | "fractionDigits" | "length" | "minLength" | "maxLength" => {
+            let (ty, min) = if kind == "totalDigits" { ("positiveInteger", 1) } else { ("nonNegativeInteger", 0) };
+            let v = e.attr("value").unwrap_or("");
+            if !is_integer_at_least(v, min) {
+                return err(format!(
+                    "The value '{v}' of the facet {kind} is not valid for its type xs:{ty}: it must be an integer of \
+                     {min} or more"
+                ));
+            }
+        }
         "appinfo" => {
             if is_dfdl_source(e.attr("source")) {
                 for c in e.elements() {
@@ -90,6 +100,26 @@ fn walk(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
         }
     }
     Ok(())
+}
+
+/// True if `v` is the lexical form of an integer of at least `min`.
+fn is_integer_at_least(v: &str, min: u32) -> bool {
+    let v = v.trim();
+    let (negative, digits) = match v.strip_prefix('-') {
+        Some(d) => (true, d),
+        None => (false, v.strip_prefix('+').unwrap_or(v)),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let zero = digits.bytes().all(|b| b == b'0');
+    match digits.trim_start_matches('0').parse::<u32>() {
+        _ if zero => min == 0,
+        _ if negative => false,
+        Ok(n) => n >= min,
+        // A number too large for u32.
+        Err(_) => true,
+    }
 }
 
 fn is_dfdl_source(src: Option<&str>) -> bool {
@@ -156,4 +186,21 @@ fn allowed_attributes(kind: &str) -> Option<&'static [&'static str]> {
         "simpleContent" => &["id"],
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_integer_at_least;
+
+    #[test]
+    fn integer_facet_values() {
+        assert!(is_integer_at_least("0", 0));
+        assert!(is_integer_at_least(" +12 ", 1));
+        assert!(is_integer_at_least("-0", 0));
+        assert!(is_integer_at_least("99999999999999999999", 1));
+        assert!(!is_integer_at_least("0", 1));
+        assert!(!is_integer_at_least("-3", 0));
+        assert!(!is_integer_at_least(".3", 0));
+        assert!(!is_integer_at_least("", 0));
+    }
 }

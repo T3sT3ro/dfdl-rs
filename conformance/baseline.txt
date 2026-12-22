@@ -157,14 +157,8 @@ org/apache/daffodil/section05/facets/Facets.tdml: facetEnum06
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum08
 org/apache/daffodil/section05/facets/Facets.tdml: facetPattern03
 org/apache/daffodil/section05/facets/Facets.tdml: facetPattern05
-org/apache/daffodil/section05/facets/Facets.tdml: fractionDigitsFailNeg
-org/apache/daffodil/section05/facets/Facets.tdml: fractionDigitsFailNotInt
 org/apache/daffodil/section05/facets/Facets.tdml: maxLength04
-org/apache/daffodil/section05/facets/Facets.tdml: maxLength08
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx15
-org/apache/daffodil/section05/facets/Facets.tdml: totalDigits03
-org/apache/daffodil/section05/facets/Facets.tdml: totalDigits04
-org/apache/daffodil/section05/facets/Facets.tdml: totalDigits09
 org/apache/daffodil/section05/facets/PatternRanges.tdml: patternRanges1
 org/apache/daffodil/section05/facets/PatternRanges.tdml: patternRanges2
 org/apache/daffodil/section05/facets/PatternRanges.tdml: patternRangesXerces1
