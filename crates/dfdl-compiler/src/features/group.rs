@@ -5,12 +5,12 @@ use crate::features::{common, statements};
 use crate::lower::{BranchKey, Ctx, Lowerer};
 use crate::props::{ChainLink, PropSet, parse_u64};
 use crate::schema_set::DocId;
-use dfdl_core::Diagnostic;
 use dfdl_core::props::{
     ChoiceLengthKind, OccursCountKind, SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind,
 };
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
+use dfdl_core::{Diagnostic, QName};
 use dfdl_ir::Prop;
 use dfdl_ir::group::{Choice, Dispatch, Sequence};
 use dfdl_ir::markup::{Separator, zero_length_initiator};
@@ -102,6 +102,7 @@ pub fn lower_model_group(
                 )));
             }
         }
+        check_unique_branches(l, &ps, &children, ctx.hidden)?;
         let common = common::lower_term_common(l, &ps, what, stmts, true, false)?;
         let dispatch = match ps.get("choiceDispatchKey") {
             Some(v) => {
@@ -137,6 +138,61 @@ pub fn lower_model_group(
             length,
             initiated_content,
         })))
+    }
+}
+
+/// The Unique Particle Attribution constraint of XSD for a choice: two branches cannot start
+/// with elements of the same name. `hidden` is true for a choice in a hidden group.
+fn check_unique_branches(
+    l: &Lowerer,
+    ps: &PropSet,
+    children: &[(Term, BranchKey)],
+    hidden: bool,
+) -> Result<(), Diagnostic> {
+    let firsts: Vec<Vec<&QName>> = children
+        .iter()
+        .map(|(t, _)| {
+            let mut names = Vec::new();
+            first_elements(l, t, hidden, &mut names);
+            names
+        })
+        .collect();
+    for (i, a) in firsts.iter().enumerate() {
+        for b in &firsts[i + 1..] {
+            if let Some(n) = a.iter().find(|n| b.contains(n)) {
+                return Err(ps.sde(format!(
+                    "Multiple elements with the name '{}' can start a branch of the choice model group, so a parser \
+                     cannot tell which branch the data is for. This violates the Unique Particle Attribution (UPA) \
+                     constraint",
+                    l.display_name(n)
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Collects the names of the elements that can come first in a term. Returns true if the term
+/// can be empty. To XML Schema, a hidden group reference is an empty sequence, so its
+/// elements do not count unless the choice is itself in a hidden group.
+fn first_elements<'a>(l: &'a Lowerer, t: &Term, hidden: bool, out: &mut Vec<&'a QName>) -> bool {
+    match t {
+        Term::Element(id) => {
+            let Some(Some(e)) = l.elements.get(id.0 as usize) else { return false };
+            if e.hidden && !hidden {
+                return true;
+            }
+            out.push(&e.name);
+            e.occurs.min == 0
+        }
+        Term::Sequence(s) => s.children.iter().all(|c| first_elements(l, c, hidden, out)),
+        Term::Choice(c) => {
+            let mut empty = false;
+            for b in &c.branches {
+                empty |= first_elements(l, b, hidden, out);
+            }
+            empty
+        }
     }
 }
 
