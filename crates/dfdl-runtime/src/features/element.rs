@@ -56,9 +56,10 @@ fn element_body(st: &mut PState<'_>, e: &Element, node: NodeId, initiated: bool,
         return rep_type::parse(st, e, rep, node);
     }
 
-    st.use_bit_order(e.common.bit_order, what)?;
-    st.skip(e.common.leading_skip_bits)?;
-    st.align(e.common.alignment_bits)?;
+    st.with_bit_order(e.common.bit_order, what, |st| {
+        st.skip(e.common.leading_skip_bits)?;
+        st.align(e.common.alignment_bits)
+    })?;
     let tc = match &e.common.encoding {
         Some(_) => Some(text_ctx(st, &e.common, cur)?),
         None => None,
@@ -499,9 +500,10 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
         st.infoset.node_mut(node).value = Some(v);
     }
     let fill = e.common.fill_byte;
-    st.use_bit_order(e.common.bit_order, what)?;
-    st.write_fill(e.common.leading_skip_bits, fill, what)?;
-    st.write_align(e.common.alignment_bits, fill, what)?;
+    st.with_bit_order(e.common.bit_order, what, |st| {
+        st.write_fill(e.common.leading_skip_bits, fill, what)?;
+        st.write_align(e.common.alignment_bits, fill, what)
+    })?;
     let tc = match &e.common.encoding {
         Some(_) => Some(text_ctx(st, &e.common, cur)?),
         None => None,
