@@ -42,9 +42,17 @@ pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
             }
             None => PrimType::String,
         };
-        let text = x.text();
-        let default_text =
-            x.attr("defaultValue").map(str::to_string).or(if text.trim().is_empty() { None } else { Some(text) });
+        let body = x.text();
+        let default_text = match (x.attr("defaultValue"), body.trim().is_empty()) {
+            (Some(_), false) => {
+                return Err(ps.sde(format!(
+                    "dfdl:defineVariable {name} cannot have both a defaultValue attribute and an element value"
+                )));
+            }
+            (Some(v), true) => Some(v.to_string()),
+            (None, false) => Some(body),
+            (None, true) => None,
+        };
         let default = match default_text {
             Some(d) => {
                 let pv = PropVal { value: d, loc: x.loc.clone(), scope: x.scope.clone(), doc: g.doc };
