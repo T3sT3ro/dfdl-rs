@@ -59,6 +59,8 @@ pub enum TypeInfo {
 #[derive(Clone, Copy)]
 pub struct Ctx {
     pub hidden: bool,
+    /// The element describes a length prefix (dfdl:prefixLengthType).
+    pub prefix: bool,
 }
 
 impl Lowerer {
@@ -107,7 +109,7 @@ impl Lowerer {
             .ok_or_else(|| Diagnostic::sde(format!("No global element named {name}")))?;
         self.lower_element(
             ElemUse { decl: g.xml, decl_doc: g.doc, global: true, reference: None },
-            Ctx { hidden: false },
+            Ctx { hidden: false, prefix: false },
         )
     }
 
@@ -220,6 +222,11 @@ impl Lowerer {
         };
         if ivc.is_some() && ovc.is_some() {
             return Err(ps.sde("dfdl:inputValueCalc and dfdl:outputValueCalc cannot both be specified"));
+        }
+        if ctx.prefix {
+            // The element is named after the type, as `_prefix_<type>`.
+            let ty = self.display_name(&name).replacen("_prefix_", "", 1);
+            check_prefix_properties(&ps, &stmts, &ty)?;
         }
 
         let occurs = occurs::lower(self, &ps, u.reference.as_ref().map(|r| &*r.0).unwrap_or(&u.decl), u.global)?;
@@ -545,7 +552,14 @@ impl Lowerer {
                         props: without(annotations::component_props(x, "sequence", doc)?, "hiddenGroupRef"),
                         what: "sequence (hidden group reference)".into(),
                     };
-                    let t = group::lower_model_group(self, inner, g.doc, vec![outer], Ctx { hidden: true }, true)?;
+                    let t = group::lower_model_group(
+                        self,
+                        inner,
+                        g.doc,
+                        vec![outer],
+                        Ctx { hidden: true, prefix: false },
+                        true,
+                    )?;
                     group::check_hidden(self, &t, false)
                         .map_err(|m| Diagnostic::sde(m).with_loc(Some(x.loc.clone())))?;
                     self.leave();
@@ -651,4 +665,25 @@ fn branch_key(sources: &[Option<&XmlElement>]) -> Option<(String, dfdl_core::Sch
         }
     }
     None
+}
+
+/// The properties that the type of a length prefix must not have (spec 12.3.4, Table 20).
+fn check_prefix_properties(ps: &PropSet, stmts: &dfdl_ir::Statements, ty: &str) -> Result<(), Diagnostic> {
+    let value = |name: &str| ps.get(name).map(|v| v.value.trim().to_string());
+    let forbidden = [
+        (value("outputValueCalc").is_some(), "dfdl:outputValueCalc"),
+        (value("initiator").is_some_and(|v| !v.is_empty()), "a dfdl:initiator"),
+        (value("terminator").is_some_and(|v| !v.is_empty()), "a dfdl:terminator"),
+        (value("alignment").is_some_and(|v| v != "1"), "a dfdl:alignment other than 1"),
+        (value("leadingSkip").is_some_and(|v| v != "0"), "a dfdl:leadingSkip other than 0"),
+        (value("trailingSkip").is_some_and(|v| v != "0"), "a dfdl:trailingSkip other than 0"),
+        (
+            !(stmts.asserts.is_empty() && stmts.discriminators.is_empty() && stmts.set_variables.is_empty()),
+            "a dfdl:assert, dfdl:discriminator or dfdl:setVariable",
+        ),
+    ];
+    match forbidden.iter().find(|(has, _)| *has) {
+        Some((_, what)) => Err(ps.sde(format!("dfdl:prefixLengthType {ty} must not have {what}"))),
+        None => Ok(()),
+    }
 }

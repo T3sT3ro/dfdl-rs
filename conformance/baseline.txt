@@ -432,7 +432,6 @@ org/apache/daffodil/section12/lengthKind/PatternTests.tdml: invalid_pattern
 org/apache/daffodil/section12/lengthKind/PatternTests.tdml: invalid_pattern2
 org/apache/daffodil/section12/lengthKind/PatternTests.tdml: invalid_pattern3
 org/apache/daffodil/section12/lengthKind/PatternTests.tdml: lengthPatternEncodingErrorReplace
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_alignment_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_bin_dec_bin_bits_bcd
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_bin_dec_bin_bits_ibm4690
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_bin_dec_bin_bits_packed
@@ -451,15 +450,10 @@ org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complexValueLeng
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_complex_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_decimal_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_expression_err
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_initiator_err
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_leadingskip_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_lengthunits_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_nest_err
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_ovc_err
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_terminator_err
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
-org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_trailingskip_err
 org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06
 org/apache/daffodil/section13/boolean/boolean.tdml: booleanInputValueCalcError
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_04
