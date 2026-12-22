@@ -59,6 +59,15 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
                 .with_loc(Some(r.loc.clone())));
             }
         }
+        for other in ["minLength", "maxLength"] {
+            if has("length") && has(other) {
+                return Err(Diagnostic::sde(format!(
+                    "A restriction that has the length facet cannot also have the {other} facet \
+                     (XSD constraint length-minLength-maxLength)"
+                ))
+                .with_loc(Some(r.loc.clone())));
+            }
+        }
         if !matches!(prim, PrimType::String | PrimType::HexBinary | PrimType::AnyUri)
             && ["length", "minLength", "maxLength"].iter().any(|f| has(f))
         {
@@ -82,10 +91,24 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
                 Value::parse_lexical(ty, s)
                     .map_err(|m| Diagnostic::sde(format!("Invalid facet value: {m}")).with_loc(Some(c.loc.clone())))
             };
+            // A restriction can only narrow the lengths of its base type (XSD Part 2, 4.3.1.4,
+            // 4.3.2.4 and 4.3.3.4).
+            let narrow = |name: &str, n: u64, base: Option<u64>, ok: fn(u64, u64) -> bool, rel: &str| match base {
+                Some(b) if !ok(n, b) => Err(Diagnostic::sde(format!(
+                    "The value {n} of the {name} facet must be {rel} the value {b} for the base type \
+                     (XSD constraint {name}-valid-restriction)"
+                ))
+                .with_loc(Some(c.loc.clone()))),
+                _ => Ok(n),
+            };
             match c.name.local.as_str() {
-                "length" => f.length = Some(num(&v)?),
-                "minLength" => f.min_length = Some(num(&v)?),
-                "maxLength" => f.max_length = Some(num(&v)?),
+                "length" => f.length = Some(narrow("length", num(&v)?, f.length, |n, b| n == b, "equal to")?),
+                "minLength" => {
+                    f.min_length = Some(narrow("minLength", num(&v)?, f.min_length, |n, b| n >= b, "at least")?)
+                }
+                "maxLength" => {
+                    f.max_length = Some(narrow("maxLength", num(&v)?, f.max_length, |n, b| n <= b, "at most")?)
+                }
                 "pattern" => f.patterns.push(v),
                 "enumeration" => enums.push(v),
                 "minInclusive" => f.min_inclusive = Some(val(&v)?),
@@ -120,6 +143,16 @@ fn check_facet_bounds(f: &Facets) -> Result<(), String> {
         && min > max
     {
         return Err(order(min.to_string(), "minLength", max.to_string(), "maxLength"));
+    }
+    if let (Some(min), Some(len)) = (f.min_length, f.length)
+        && min > len
+    {
+        return Err(order(min.to_string(), "minLength", len.to_string(), "length"));
+    }
+    if let (Some(len), Some(max)) = (f.length, f.max_length)
+        && len > max
+    {
+        return Err(order(len.to_string(), "length", max.to_string(), "maxLength"));
     }
     if let (Some(fd), Some(td)) = (f.fraction_digits, f.total_digits)
         && fd > td
