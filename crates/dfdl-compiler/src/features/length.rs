@@ -65,12 +65,6 @@ fn check_units(ps: &PropSet, simple: Option<&SimpleType>, units: LengthUnits) ->
         if !text && units == LengthUnits::Characters && s.prim != PrimType::String {
             return Err(ps.sde("lengthUnits 'characters' is not allowed for binary representation"));
         }
-        if s.prim == PrimType::Decimal
-            && units == LengthUnits::Bits
-            && s.binary.as_ref().is_some_and(|b| b.number_rep != BinaryNumberRep::Binary)
-        {
-            return Err(ps.sde("lengthUnits 'bits' is not allowed for packed decimals"));
-        }
     }
     Ok(())
 }
