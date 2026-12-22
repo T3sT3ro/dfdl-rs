@@ -434,7 +434,6 @@ org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimExpressi
 org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimExpression_07
 org/apache/daffodil/section07/discriminators/discriminator.tdml: discrimPEvalueLengthEnclosingParent1
 org/apache/daffodil/section07/discriminators/discriminator.tdml: occursCountSDENotPE1
-org/apache/daffodil/section07/discriminators/discriminator2.tdml: discrimNotEvaluatedAfterFailedValue
 org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nestedChoice3
 org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nestedChoice3b
 org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nestedChoice4

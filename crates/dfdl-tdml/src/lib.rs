@@ -342,6 +342,15 @@ fn match_strings(expected: &[String], diags: &[Diagnostic]) -> Result<(), String
     Ok(())
 }
 
+/// Checks that no expected string occurs in any diagnostic, ignoring case.
+fn no_strings(expected: &[String], diags: &[Diagnostic]) -> Result<(), String> {
+    let all: Vec<String> = diags.iter().map(|d| d.to_string().to_lowercase()).collect();
+    match expected.iter().map(|e| e.trim().to_lowercase()).find(|e| all.iter().any(|d| d.contains(e))) {
+        Some(e) => Err(format!("'{e}' must not occur in: {}", all.join(" | "))),
+        None => Ok(()),
+    }
+}
+
 fn expect_errors(t: &TestCase, diags: &[Diagnostic], what: &str) -> (Status, String) {
     let errors: Vec<&Diagnostic> = diags.iter().filter(|d| d.kind.is_error()).collect();
     if t.errors.is_empty() {
@@ -349,6 +358,12 @@ fn expect_errors(t: &TestCase, diags: &[Diagnostic], what: &str) -> (Status, Str
         return (Status::Fail, format!("{what}: {msg}"));
     }
     let errs: Vec<Diagnostic> = errors.into_iter().cloned().collect();
+    if t.errors_match_none {
+        return match no_strings(&t.errors, &errs) {
+            Ok(()) => (Status::Pass, String::new()),
+            Err(m) => (Status::Fail, format!("wrong error: {m}")),
+        };
+    }
     match match_strings(&t.errors, &errs) {
         Ok(()) => (Status::Pass, String::new()),
         Err(m) => (Status::Fail, format!("wrong error: {m}")),
