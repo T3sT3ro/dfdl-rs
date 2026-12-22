@@ -100,8 +100,23 @@ fn read_format_element(e: &XmlElement, doc: DocId, map: &mut PropMap) -> Result<
             insert(map, key, PropVal { value: p.text(), loc: p.loc.clone(), scope: p.scope.clone(), doc })?;
         }
     }
+    if e.is(ns::DFDL, "format") {
+        for name in NOT_IN_FORMAT {
+            if let Some(v) = map.get(*name) {
+                return Err(Diagnostic::sde(format!(
+                    "dfdl:{name} is not allowed on dfdl:format, because it cannot be placed in scope. \
+                     Put it on the component itself"
+                ))
+                .with_loc(Some(v.loc.clone())));
+            }
+        }
+    }
     Ok(())
 }
+
+/// The properties that the spec does not allow in scope on a dfdl:format annotation.
+const NOT_IN_FORMAT: &[&str] =
+    &["inputValueCalc", "outputValueCalc", "hiddenGroupRef", "choiceDispatchKey", "choiceBranchKey"];
 
 /// The properties of the dfdl:format annotation of an xs:schema.
 pub fn schema_format(schema: &XmlElement, doc: DocId) -> Result<PropMap, Diagnostic> {

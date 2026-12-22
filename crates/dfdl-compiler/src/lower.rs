@@ -268,7 +268,8 @@ impl Lowerer {
         }
 
         let occurs = occurs::lower(self, &ps, u.reference.as_ref().map(|r| &*r.0).unwrap_or(&u.decl), u.global)?;
-        if ivc.is_some() && occurs.max != Some(1) {
+        // Spec 17: the element must not be optional nor an array.
+        if ivc.is_some() && (occurs.min != 1 || occurs.max != Some(1)) {
             return Err(ps.sde("dfdl:inputValueCalc is not allowed on an optional or array element"));
         }
         let nillable = u.decl.attr("nillable").map(str::trim) == Some("true");
