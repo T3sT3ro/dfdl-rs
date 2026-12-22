@@ -6,5 +6,6 @@ TDML test suites and base schemas from [Apache Daffodil](https://github.com/apac
 
 - `daffodil-test/src/test/resources/`
 - `daffodil-core/src/main/resources/org/apache/daffodil/xsd/`
+- `daffodil-core/src/main/resources/IBMdefined/`, the IBM DFDL formats that some suites include
 
 The files are unmodified. To update them, run `scripts/fetch-daffodil-tests.sh <tag>`.
