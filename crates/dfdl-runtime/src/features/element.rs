@@ -10,6 +10,7 @@ use dfdl_core::props::{DelimiterPolicy, LengthUnits, NilKind, Representation};
 use dfdl_core::{PrimType, Value};
 use dfdl_io::Charset;
 use dfdl_ir::literals::Literal;
+use dfdl_ir::markup::zero_length_initiator;
 use dfdl_ir::{Content, Element, ElementId, Length, SimpleType, Term};
 
 /// Parses one occurrence of an element and adds it to the infoset under `st.parent`.
@@ -55,6 +56,9 @@ fn parse_element_inner(st: &mut PState<'_>, id: ElementId, initiated: bool) -> P
     if let Some(p) = &e.common.markup.initiator {
         let tc = tc.as_ref().ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         let list = markup::delims(st, p, cur, what)?;
+        if initiated && let Some(m) = zero_length_initiator(&list) {
+            return Err(st.sde(what, m));
+        }
         if !markup::parse_markup(st, tc, &list)? {
             return Err(st.pe_for(what, markup::not_found("Initiator", &list)));
         }

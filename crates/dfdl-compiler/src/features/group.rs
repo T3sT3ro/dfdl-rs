@@ -12,9 +12,10 @@ use dfdl_core::props::{
 };
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
+use dfdl_ir::Prop;
 use dfdl_ir::Term;
 use dfdl_ir::group::{Choice, Dispatch, Sequence};
-use dfdl_ir::markup::Separator;
+use dfdl_ir::markup::{Separator, zero_length_initiator};
 use std::sync::Arc;
 
 /// Lowers an xs:sequence or xs:choice. `outer` holds the property links of a group
@@ -70,6 +71,9 @@ pub fn lower_model_group(
         }
         let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
         let initiated_content = ps.yes_no("initiatedContent", false)?;
+        if initiated_content {
+            check_initiated(l, &ps, &children)?;
+        }
         l.record(&ps);
         Ok(Term::Sequence(Box::new(Sequence {
             common,
@@ -110,15 +114,53 @@ pub fn lower_model_group(
                 Some((ps.prop(v, parse_u64)?, dfdl_core::props::LengthUnits::Bytes))
             }
         };
+        let initiated_content = ps.yes_no("initiatedContent", false)?;
+        if initiated_content {
+            check_initiated(l, &ps, &children)?;
+        }
         l.record(&ps);
         Ok(Term::Choice(Box::new(Choice {
             common,
             branches: children.into_iter().map(|(t, _)| t).collect(),
             dispatch,
             length,
-            initiated_content: ps.yes_no("initiatedContent", false)?,
+            initiated_content,
         })))
     }
+}
+
+/// With dfdl:initiatedContent 'yes', every child needs an initiator that cannot match
+/// zero-length data (spec 12.2, 14.2.2). The runtime checks initiators from expressions.
+fn check_initiated(
+    l: &Lowerer,
+    ps: &PropSet,
+    children: &[(Term, Option<(String, SchemaLoc)>)],
+) -> Result<(), Diagnostic> {
+    for (t, _) in children {
+        let common = match t {
+            Term::Element(id) => match l.elements.get(id.0 as usize) {
+                Some(Some(e)) => &e.common,
+                _ => continue,
+            },
+            Term::Sequence(q) => &q.common,
+            Term::Choice(c) => &c.common,
+        };
+        match &common.markup.initiator {
+            None => {
+                return Err(ps.sde(format!(
+                    "dfdl:initiatedContent is 'yes', but the initiator of {} is not defined",
+                    common.description
+                )));
+            }
+            Some(Prop::Const(list)) => {
+                if let Some(m) = zero_length_initiator(list) {
+                    return Err(ps.sde(format!("{m} ({})", common.description)));
+                }
+            }
+            Some(Prop::Expr(_)) => {}
+        }
+    }
+    Ok(())
 }
 
 /// Maps the deprecated dfdl:separatorPolicy to a suppression policy.
