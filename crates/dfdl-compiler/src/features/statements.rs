@@ -12,7 +12,35 @@ use dfdl_ir::statements::{Assertion, NewVariableInstance, SetVariable, Test};
 use dfdl_ir::{Prop, Statements, VariableId};
 use std::sync::Arc;
 
-pub fn lower(l: &mut Lowerer, ps: &PropSet, sources: &[(Arc<XmlElement>, DocId)]) -> Result<Statements, Diagnostic> {
+/// The kind of component that statement annotations are on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    /// A sequence, a choice or a group reference.
+    Group,
+    SimpleElement,
+    ComplexElement,
+}
+
+/// The value of a statement, from an attribute or from the body of the annotation, which
+/// cannot both be present (spec 7.7).
+fn attr_or_body(ps: &PropSet, a: &XmlElement, attr: &str) -> Result<Option<String>, Diagnostic> {
+    let body = a.text();
+    match (a.attr(attr), body.trim().is_empty()) {
+        (Some(_), false) => Err(ps
+            .sde(format!("dfdl:{} cannot have both a {attr} attribute and an element value", a.name.local))
+            .with_loc(Some(a.loc.clone()))),
+        (Some(v), true) => Ok(Some(v.to_string())),
+        (None, false) => Ok(Some(body)),
+        (None, true) => Ok(None),
+    }
+}
+
+pub fn lower(
+    l: &mut Lowerer,
+    ps: &PropSet,
+    sources: &[(Arc<XmlElement>, DocId)],
+    owner: Owner,
+) -> Result<Statements, Diagnostic> {
     let mut st = Statements::default();
     for (src, doc) in sources {
         for a in annotations::dfdl_annotation_elements(src) {
@@ -85,19 +113,32 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, sources: &[(Arc<XmlElement>, DocId)]
                     }
                 }
                 "setVariable" => {
+                    if owner == Owner::ComplexElement {
+                        return Err(ps
+                            .sde("dfdl:setVariable cannot be used on an element of complex type")
+                            .with_loc(Some(a.loc.clone())));
+                    }
                     let var = variable(l, ps, a, *doc)?;
-                    let value = a.attr("value").map(str::to_string).unwrap_or_else(|| a.text());
+                    let value = attr_or_body(ps, a, "value")?.unwrap_or_default();
                     let value = ps.prop(&pv(value), |s| Ok(s.to_string()))?;
                     st.set_variables.push(SetVariable { var, value, loc: a.loc.clone() });
                 }
                 "newVariableInstance" => {
+                    if owner != Owner::Group {
+                        return Err(ps
+                            .sde("dfdl:newVariableInstance can be used only on a group reference, a sequence or a choice")
+                            .with_loc(Some(a.loc.clone())));
+                    }
                     let var = variable(l, ps, a, *doc)?;
-                    let text = a.text();
-                    let default = match a.attr("defaultValue").map(str::to_string).or(if text.trim().is_empty() {
-                        None
-                    } else {
-                        Some(text)
-                    }) {
+                    if st.new_variables.iter().any(|v| v.var == var) {
+                        let name = &l.variable_ids[var.0 as usize];
+                        return Err(ps
+                            .sde(format!(
+                                "The dfdl:newVariableInstances must all be distinct within the same scope, but variable {name} has two"
+                            ))
+                            .with_loc(Some(a.loc.clone())));
+                    }
+                    let default = match attr_or_body(ps, a, "defaultValue")? {
                         Some(d) => Some(ps.prop(&pv(d), |s| Ok(s.to_string()))?),
                         None => None,
                     };

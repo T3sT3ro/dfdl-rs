@@ -33,7 +33,7 @@ pub fn lower_model_group(
     let mut chain = vec![ChainLink { doc, props: annotations::component_props(x, &kind, doc)?, what: kind.clone() }];
     chain.extend(outer);
     let ps = PropSet::combine(&mut l.set, chain, what.clone(), x.loc.clone(), l.opts.unqualified_path_step_policy)?;
-    let stmts = statements::lower(l, &ps, &[(Arc::new(x.clone()), doc)])?;
+    let stmts = statements::lower(l, &ps, &[(Arc::new(x.clone()), doc)], statements::Owner::Group)?;
 
     let mut children = Vec::new();
     for c in x.elements() {

@@ -475,14 +475,12 @@ org/apache/daffodil/section07/variables/variables.tdml: setVarBadScope2
 org/apache/daffodil/section07/variables/variables.tdml: setVarMismatchRelative
 org/apache/daffodil/section07/variables/variables.tdml: setVarOnGroupRef
 org/apache/daffodil/section07/variables/variables.tdml: setVarTypeMismatch
-org/apache/daffodil/section07/variables/variables.tdml: setVarValAttribute2
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_1
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_err1
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_err2
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_nvi1
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_setVar1
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_04
-org/apache/daffodil/section07/variables/variables.tdml: varInstance_05
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_06
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_08
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_10

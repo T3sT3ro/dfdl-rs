@@ -204,7 +204,11 @@ impl Lowerer {
         if let Some(r) = &u.reference {
             stmt_sources.push(r.clone());
         }
-        let stmts = statements::lower(self, &ps, &stmt_sources)?;
+        let owner = match ty {
+            TypeInfo::Simple { .. } => statements::Owner::SimpleElement,
+            TypeInfo::Complex { .. } => statements::Owner::ComplexElement,
+        };
+        let stmts = statements::lower(self, &ps, &stmt_sources, owner)?;
 
         let ivc = match ps.get("inputValueCalc") {
             Some(v) => Some(ps.expr(v)?),
