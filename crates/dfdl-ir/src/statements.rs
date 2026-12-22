@@ -64,5 +64,44 @@ pub struct VariableDef {
     pub prim: PrimType,
     pub default: Option<Prop<String>>,
     pub external: bool,
+    /// Daffodil's dfdlx:direction.
+    pub direction: VarDirection,
     pub loc: SchemaLoc,
+}
+
+/// Whether a variable is used when parsing, unparsing or both (Daffodil's dfdlx:direction).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VarDirection {
+    #[default]
+    Both,
+    ParseOnly,
+    UnparseOnly,
+}
+
+impl VarDirection {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "both" => VarDirection::Both,
+            "parseOnly" => VarDirection::ParseOnly,
+            "unparseOnly" => VarDirection::UnparseOnly,
+            _ => return None,
+        })
+    }
+
+    /// Whether the variable is used when unparsing (`true`) or parsing (`false`).
+    pub fn applies(self, unparsing: bool) -> bool {
+        match self {
+            VarDirection::Both => true,
+            VarDirection::ParseOnly => !unparsing,
+            VarDirection::UnparseOnly => unparsing,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            VarDirection::Both => "both",
+            VarDirection::ParseOnly => "parseOnly",
+            VarDirection::UnparseOnly => "unparseOnly",
+        }
+    }
 }

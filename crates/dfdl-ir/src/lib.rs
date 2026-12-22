@@ -33,7 +33,7 @@ pub use length::Length;
 pub use markup::Markup;
 pub use nil::NilSpec;
 pub use occurs::Occurs;
-pub use statements::{Statements, VariableDef};
+pub use statements::{Statements, VarDirection, VariableDef};
 use std::collections::BTreeMap;
 pub use text::TextRep;
 

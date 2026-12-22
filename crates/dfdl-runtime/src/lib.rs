@@ -97,6 +97,7 @@ pub struct UnparseOutcome {
 pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &UnparseOptions) -> UnparseOutcome {
     let mut st = PState::new(schema, BitReader::new(&[]));
     st.limit = u64::MAX;
+    st.unparsing = true;
     let r = supports(schema, ParseUnparsePolicy::ParseOnly, "unparse")
         .and_then(|()| bind_variables(&mut st, &opts.variables))
         .and_then(|()| features::augment::build(&mut st, root, input))

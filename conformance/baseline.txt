@@ -213,11 +213,6 @@ org/apache/daffodil/section07/escapeScheme/escapeSchemeUnparse.tdml: runtimeUnpa
 org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: encodingEmptyFail
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_nonConstantExpression_setVar_err2
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_ref_infoset_err
-org/apache/daffodil/section07/variables/variables.tdml: varDirection_1
-org/apache/daffodil/section07/variables/variables.tdml: varDirection_err1
-org/apache/daffodil/section07/variables/variables.tdml: varDirection_err2
-org/apache/daffodil/section07/variables/variables.tdml: varDirection_nvi1
-org/apache/daffodil/section07/variables/variables.tdml: varDirection_setVar1
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_08
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: refElementFormFail
 org/apache/daffodil/section10/representation_properties/encodings.tdml: unalignedCharsetWithMandatory8BitAlignment

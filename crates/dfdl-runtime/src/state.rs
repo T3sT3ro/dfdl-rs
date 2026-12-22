@@ -152,6 +152,8 @@ pub struct PState<'a> {
     /// Unparsing: the branch that the augmented infoset chose for a choice, by the choice's
     /// parent node, the index of its first child node and the choice itself.
     pub choice_branches: HashMap<ChoiceKey, usize>,
+    /// The processor is unparsing, not parsing.
+    pub unparsing: bool,
 }
 
 /// The most elements that one parse may create, including ones that were backtracked.
@@ -183,6 +185,7 @@ impl<'a> PState<'a> {
             provisional: HashSet::new(),
             placeholders: false,
             choice_branches: HashMap::new(),
+            unparsing: false,
         }
     }
 
