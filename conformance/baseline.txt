@@ -292,8 +292,6 @@ org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdm
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: fillByte_04
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: leadingSkip2
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_0
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: DelimProp_06
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: DelimProp_10
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Infix
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Postfix
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Prefix
