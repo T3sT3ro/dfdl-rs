@@ -24,19 +24,45 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, sources: &[(Arc<XmlElement>, DocId)]
                         Some(k) => TestKind::parse(k).ok_or_else(|| ps.sde(format!("Invalid testKind '{k}'")))?,
                         None => TestKind::Expression,
                     };
+                    // The test is either an attribute or the body, not both, and either an
+                    // expression or a pattern, not both (spec 7.3.1).
+                    let name = &a.name.local;
+                    let err = |m: String| ps.sde(m).with_loc(Some(a.loc.clone()));
+                    let body = a.text();
+                    let body = (!body.trim().is_empty()).then_some(body);
+                    if a.attr("test").is_some() && a.attr("testPattern").is_some() {
+                        return Err(err(format!("dfdl:{name} cannot have both a test expression and a test pattern")));
+                    }
+                    let (attr, other) = match kind {
+                        TestKind::Expression => ("test", "testPattern"),
+                        TestKind::Pattern => ("testPattern", "test"),
+                    };
+                    if let Some(v) = a.attr(other) {
+                        return Err(err(format!(
+                            "dfdl:{name} with testKind '{kind}' cannot have the {other} attribute '{v}'"
+                        )));
+                    }
+                    if a.attr(attr).is_some() && body.is_some() {
+                        return Err(err(format!(
+                            "dfdl:{name} has both the {attr} attribute and a body; give the test in only one of them"
+                        )));
+                    }
+                    let given = a.attr(attr).map(str::to_string).or(body);
                     let test = match kind {
                         TestKind::Expression => {
-                            let text =
-                                a.attr("test").map(str::to_string).unwrap_or_else(|| a.text().trim().to_string());
+                            let text = given.map(|t| t.trim().to_string()).unwrap_or_default();
                             if text.is_empty() {
-                                return Err(ps
-                                    .sde(format!("dfdl:{} needs a test expression", a.name.local))
-                                    .with_loc(Some(a.loc.clone())));
+                                return Err(err(format!("dfdl:{name} needs a test expression")));
                             }
                             Test::Expr(ps.expr(&pv(text))?)
                         }
                         TestKind::Pattern => {
-                            let p = a.attr("testPattern").map(str::to_string).unwrap_or_else(|| a.text());
+                            let p = given.unwrap_or_default();
+                            if p.is_empty() {
+                                return Err(err(
+                                    "The attribute testPattern must not be empty for testKind='pattern'".into()
+                                ));
+                            }
                             let re = DfdlRegex::new(&p).map_err(|e| ps.sde(format!("Invalid testPattern: {e}")))?;
                             Test::Pattern(re)
                         }
