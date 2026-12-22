@@ -240,7 +240,6 @@ org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: outOfRangeLengthBin
 org/apache/daffodil/section12/lengthKind/ExplicitTests.tdml: outOfRangeLengthBinaryInteger6
 org/apache/daffodil/section12/lengthKind/PatternTests.tdml: ComplexWithBinaryChild
 org/apache/daffodil/section12/lengthKind/PatternTests.tdml: LengthPatternIllegalBits_02_EncodingErrorPolicy_Error
-org/apache/daffodil/section12/lengthKind/PatternTests.tdml: lengthPatternEncodingErrorReplace
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_facets_before_use5
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_for_annotations
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_txt_bytes

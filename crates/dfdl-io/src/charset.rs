@@ -376,7 +376,9 @@ fn decode_utf8(r: &BitReader<'_>, pos: u64, bo: BitOrder, avail: u64) -> Decoded
     let Some(b0) = byte(0) else { return Decoded::Truncated(avail as u32) };
     let (len, init) = match b0 {
         0x00..=0x7F => return Decoded::Char(b0 as u8 as char, 8),
-        0xC2..=0xDF => (2, b0 & 0x1F),
+        // C0 and C1 only start overlong forms, which are one malformed character as for
+        // the longer overlong forms.
+        0xC0..=0xDF => (2, b0 & 0x1F),
         0xE0..=0xEF => (3, b0 & 0x0F),
         0xF0..=0xF4 => (4, b0 & 0x07),
         _ => return Decoded::Malformed(8),
