@@ -17,10 +17,11 @@ pub fn to_xml_char(c: char) -> char {
     }
 }
 
-/// The inverse of [`to_xml_char`].
+/// The inverse of [`to_xml_char`]. U+E00D also gives CR, because an XML reader turns a CR
+/// in text into LF, so an infoset can only hold a CR in the private use area.
 pub fn from_xml_char(c: char) -> char {
     let cp = c as u32;
-    if (0xE000..0xE020).contains(&cp) && !matches!(cp - 0xE000, 0x9 | 0xA | 0xD) {
+    if (0xE000..0xE020).contains(&cp) && !matches!(cp - 0xE000, 0x9 | 0xA) {
         char::from_u32(cp - 0xE000).unwrap_or(c)
     } else if cp == 0xF0FE || cp == 0xF0FF {
         char::from_u32(cp + 0xF00).unwrap_or(c)
