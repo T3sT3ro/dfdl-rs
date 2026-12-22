@@ -195,8 +195,6 @@ org/apache/daffodil/section05/simple_types/Blobs.tdml: blob_14
 org/apache/daffodil/section05/simple_types/Blobs.tdml: blob_15
 org/apache/daffodil/section05/simple_types/Blobs.tdml: blob_unparseError
 org/apache/daffodil/section05/simple_types/Blobs.tdml: clob_01
-org/apache/daffodil/section05/simple_types/Boolean.tdml: textBoolean_sde_4
-org/apache/daffodil/section05/simple_types/Boolean.tdml: textBoolean_sde_5
 org/apache/daffodil/section05/simple_types/RuntimeCalendarLanguage.tdml: invalidCalendarLanguage1
 org/apache/daffodil/section05/simple_types/RuntimeCalendarLanguage.tdml: runtimeCalendarLanguage1
 org/apache/daffodil/section05/simple_types/RuntimeCalendarLanguage.tdml: unparseRuntimeCalendarLanguageOVC

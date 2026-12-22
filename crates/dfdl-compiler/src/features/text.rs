@@ -185,16 +185,10 @@ fn lower_boolean(ps: &PropSet, same_length: bool) -> Result<TextBoolean, Diagnos
         true_reps: reps("textBooleanTrueRep")?,
         false_reps: reps("textBooleanFalseRep")?,
         ignore_case: ps.yes_no("ignoreCase", false)?,
+        same_length,
     };
     if same_length && let (Prop::Const(t), Prop::Const(f)) = (&b.true_reps, &b.false_reps) {
-        let mut lens = t.iter().chain(f).map(|r| r.chars().count());
-        let first = lens.next();
-        if lens.any(|n| Some(n) != first) {
-            return Err(ps.sde(
-                "dfdl:textBooleanTrueRep and dfdl:textBooleanFalseRep must have the same length when \
-                 dfdl:lengthKind is 'explicit' or 'implicit' and dfdl:textPadKind or dfdl:textTrimKind is 'none'",
-            ));
-        }
+        text::check_boolean_lengths(t, f).map_err(|m| ps.sde(m))?;
     }
     Ok(b)
 }

@@ -78,9 +78,14 @@ pub fn convert(st: &PState<'_>, prim: PrimType, rep: &TextRep, text: &str, node:
             let matches = |reps: Vec<String>| {
                 reps.iter().any(|r| if b.ignore_case { r.to_lowercase() == text.to_lowercase() } else { r == text })
             };
-            if matches(reps(&b.true_reps, "textBooleanTrueRep")?) {
+            let (true_reps, false_reps) =
+                (reps(&b.true_reps, "textBooleanTrueRep")?, reps(&b.false_reps, "textBooleanFalseRep")?);
+            if b.same_length {
+                dfdl_ir::text::check_boolean_lengths(&true_reps, &false_reps).map_err(|m| st.sde(what, m))?;
+            }
+            if matches(true_reps) {
                 Ok(Value::Boolean(true))
-            } else if matches(reps(&b.false_reps, "textBooleanFalseRep")?) {
+            } else if matches(false_reps) {
                 Ok(Value::Boolean(false))
             } else {
                 Err(fail(format!("Unable to parse xs:boolean from text '{text}'")))
