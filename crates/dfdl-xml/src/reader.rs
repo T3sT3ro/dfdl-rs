@@ -8,6 +8,10 @@ use std::sync::Arc;
 pub fn read_document(text: &str, uri: &str) -> Result<XmlDocument, String> {
     let opts = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
     let doc = roxmltree::Document::parse_with_options(text, opts).map_err(|e| format!("{uri}: {e}"))?;
+    // Namespaces in XML 1.0, section 3: roxmltree checks the URI of xmlns, but not the prefix.
+    if doc.descendants().any(|n| n.namespaces().any(|ns| ns.name() == Some("xmlns"))) {
+        return Err(format!("{uri}: The prefix \"xmlns\" cannot be bound to a namespace explicitly"));
+    }
     let uri: Arc<str> = Arc::from(uri);
     let root = convert(&doc, doc.root_element(), &uri, &Arc::new(NamespaceScope::new()));
     Ok(XmlDocument { uri, root })

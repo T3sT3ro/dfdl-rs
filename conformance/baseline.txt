@@ -141,7 +141,6 @@ org/apache/daffodil/section02/processing_errors/ProcessingErrorsUnparse.tdml: in
 org/apache/daffodil/section02/processing_errors/ProcessingErrorsUnparse.tdml: upaInvalidSchemaUnparse
 org/apache/daffodil/section02/processing_errors/ProcessingErrorsUnparse.tdml: upaInvalidSchemaUnparse2
 org/apache/daffodil/section02/processing_errors/dfdl-schema-validation-diagnostics.tdml: fiveDFDLSchemaValidationErrors
-org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: missing_closing_tag
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_component_err
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_line_number
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_warning_escalated_to_error
@@ -239,7 +238,6 @@ org/apache/daffodil/section06/namespaces/namespaces.tdml: multifile_choice_02b
 org/apache/daffodil/section06/namespaces/namespaces.tdml: multifile_facets_04
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceLimitParse
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceLimitUnparse
-org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceRules2
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespaceSpecialChars2
 org/apache/daffodil/section06/namespaces/namespaces.tdml: namespace_scope_01
 org/apache/daffodil/section06/namespaces/namespaces.tdml: no_namespace_02
@@ -266,7 +264,6 @@ org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario4_7_req
 org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario4_9_req_term
 org/apache/daffodil/section07/escapeScheme/escapeScheme.tdml: cannot load
 org/apache/daffodil/section07/escapeScheme/escapeSchemeNeg.tdml: escapeSchemeNeg
-org/apache/daffodil/section07/escapeScheme/escapeSchemeNeg.tdml: escapeSchemeNeg2
 org/apache/daffodil/section07/escapeScheme/escapeSchemeUnparse.tdml: parseDelimitedEscapedString04
 org/apache/daffodil/section07/escapeScheme/escapeSchemeUnparse.tdml: runtimeUnparseDelimiterEscapeConflict
 org/apache/daffodil/section07/external_variables/external_variables.tdml: override_define_vars_06

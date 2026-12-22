@@ -127,7 +127,9 @@ impl Runner {
                 Ok(c) => {
                     cache.insert(key.clone(), c);
                 }
-                Err(m) => return (Status::Fail, format!("cannot load the schema: {m}")),
+                // A schema document that cannot be read or is not well-formed XML is a
+                // Schema Definition Error.
+                Err(m) => return expect_errors(t, &[Diagnostic::sde(m)], "cannot load the schema"),
             }
         }
         let processor = match &cache[&key] {
