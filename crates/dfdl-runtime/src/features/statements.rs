@@ -91,9 +91,10 @@ pub fn before_group(
 pub fn enter_group(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>) -> PResult<()> {
     for nv in &s.new_variables {
         let value = match &nv.default {
-            Some(p) => Some(
-                lexical_value(st, nv.var, p, current).map_err(|e| expr_ctx::expr_err(e, &what(st, nv.var), st.pos))?,
-            ),
+            Some(p) => Some(lexical_value(st, nv.var, p, current).map_err(|e| {
+                let w = format!("dfdl:newVariableInstance of {}", what(st, nv.var));
+                expr_ctx::expr_err(e, &w, st.pos).with_loc(&nv.loc)
+            })?),
             None => None,
         };
         st.vars.borrow_mut().stacks[nv.var.0 as usize].push(VarInstance { value, set: false, read: false });
