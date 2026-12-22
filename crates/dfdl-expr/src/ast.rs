@@ -334,6 +334,9 @@ pub enum Func {
     /// `dfdlx:lookAhead(offset, bitSize)`: the unsigned integer in the `bitSize` bits that
     /// start `offset` bits after the current position. The position does not change.
     LookAhead,
+    /// `dfdlx:currentPosition(units)`: the 1-based position of the parser or unparser in
+    /// 'bits' or 'bytes'.
+    CurrentPosition,
     /// `dfdl:valueLength(node, units)`
     ValueLength,
     /// `dfdl:contentLength(node, units)`

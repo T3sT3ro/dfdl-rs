@@ -99,6 +99,7 @@ impl Func {
                 "doubleFromRawLong" => DoubleFromRawLong,
                 "doubleToRawLong" => DoubleToRawLong,
                 "lookAhead" => LookAhead,
+                "currentPosition" => CurrentPosition,
                 _ => return None,
             },
             ns::DAF => match local {
@@ -140,7 +141,7 @@ impl Func {
             | YearFromDate | MonthFromDate | DayFromDate | HoursFromTime | MinutesFromTime | SecondsFromTime
             | Empty | Exists | ExactlyOne | Count | Nilled | CheckConstraints | DecodeDfdlEntities
             | EncodeDfdlEntities | ContainsDfdlEntities | TimeZoneFromDateTime | TimeZoneFromDate
-            | TimeZoneFromTime | BitNot | DoubleFromRawLong | DoubleToRawLong => (1, Some(1)),
+            | TimeZoneFromTime | BitNot | DoubleFromRawLong | DoubleToRawLong | CurrentPosition => (1, Some(1)),
         }
     }
 
@@ -150,7 +151,7 @@ impl Func {
         use Func::*;
         match self {
             OccursIndex | ValueLength | ContentLength | CheckConstraints | CheckRangeInclusive
-            | CheckRangeExclusive | Nilled | Trace | Error | LookAhead => true,
+            | CheckRangeExclusive | Nilled | Trace | Error | LookAhead | CurrentPosition => true,
             String | LocalName | Name | NamespaceUri => nargs == 0,
             _ => false,
         }
@@ -180,6 +181,7 @@ impl Func {
             OccursIndex => PrimType::Long,
             ValueLength | ContentLength => PrimType::UnsignedLong,
             LookAhead => PrimType::NonNegativeInteger,
+            CurrentPosition => PrimType::Long,
             SetBits => PrimType::UnsignedByte,
             DoubleFromRawLong | Pow | Pi => PrimType::Double,
             DoubleToRawLong => PrimType::Long,
@@ -514,6 +516,19 @@ pub(crate) fn call<C: Context>(
         }
 
         OccursIndex => one(Value::Integer(BigInt::from(ev.ctx.occurs_index()?))),
+        CurrentPosition => {
+            let bits = ev.ctx.current_position()?;
+            let pos = match a.string(0)?.as_str() {
+                "bits" => bits + 1,
+                "bytes" => bits / 8 + 1,
+                u => {
+                    return Err(
+                        a.type_err(format!("the units of {} must be 'bits' or 'bytes', not '{u}'", call.lexical))
+                    );
+                }
+            };
+            one(Value::Integer(BigInt::from(pos)))
+        }
         LookAhead => {
             let (offset, bits) = (a.unsigned_int(0, "offset")?, a.unsigned_int(1, "bit size")?);
             if offset + bits > LOOK_AHEAD_LIMIT {
