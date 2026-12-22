@@ -1,11 +1,5 @@
 # TDML test cases that fail. A run with --baseline fails only on cases that are not listed here.
 # Update this file with `cargo run --release -p dfdl-conformance -- --write-baseline conformance/baseline.txt`.
-org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_01_a
-org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_01_b
-org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_04
-org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_09
-org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_10
-org/apache/daffodil/infoset/stringAsXML.tdml: stringAsXml_11
 org/apache/daffodil/layers/TestLayers.tdml: testBadMissingGetter
 org/apache/daffodil/layers/TestLayers.tdml: testBadMissingGetterVar
 org/apache/daffodil/layers/TestLayers.tdml: testBadMissingSetter

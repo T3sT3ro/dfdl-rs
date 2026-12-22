@@ -193,6 +193,11 @@ impl Runner {
         let validation = match t.validation.as_str() {
             "on" => ValidationMode::Full,
             "limited" => ValidationMode::Limited,
+            "off" => ValidationMode::Off,
+            // Without the validator, the expected validation errors cannot be checked.
+            v if !t.validation_errors.is_empty() => {
+                return (Status::Skip, format!("the validator '{v}' is not available"));
+            }
             _ => ValidationMode::Off,
         };
         let opts =
@@ -244,9 +249,10 @@ impl Runner {
                 Err(m) => return (Status::Fail, format!("validation errors do not match: {m}")),
             }
         }
+        let as_xml = |decl| processor.is_string_as_xml(decl);
         let expected = match &t.infoset {
             Some(Ok(e)) => {
-                if let Err(m) = compare::compare(&out.infoset, e, &opts.blobs) {
+                if let Err(m) = compare::compare(&out.infoset, e, &opts.blobs, &as_xml) {
                     return (Status::Fail, m);
                 }
                 Some(e)
@@ -281,6 +287,12 @@ fn same_elements(json: &InputElement, xml: &InputElement, path: &str) -> Result<
     if json.nil.is_some() != xml.nil.is_some() {
         return Err(format!("{path}: nilled in only one of the infosets"));
     }
+    // The JSON infoset holds a string that the XML infoset holds as XML as a plain string.
+    if let Some(x) = &xml.xml
+        && json.children.is_empty()
+    {
+        return dfdl_xml::string_as_xml::same_xml(x, &json.text).map_err(|m| format!("{path}: {m}"));
+    }
     if json.children.len() != xml.children.len() {
         return Err(format!("{path}: {} children in JSON, {} in XML", json.children.len(), xml.children.len()));
     }
@@ -308,7 +320,8 @@ fn round_trip_parsed(
     }
     let again = reparse(processor, &first.data, first.bit_len, opts)?;
     if let Some(e) = expected {
-        compare::compare(&again, e, &opts.blobs).map_err(|m| format!("reparse: {m}"))?;
+        let as_xml = |decl| processor.is_string_as_xml(decl);
+        compare::compare(&again, e, &opts.blobs, &as_xml).map_err(|m| format!("reparse: {m}"))?;
     }
     if rt == RoundTrip::ThreePass {
         let second = unparse(processor, &again, opts)?;
@@ -379,8 +392,9 @@ fn unparse_test(
         // The round trip parses the unparsed data, which may end inside a byte, and compares
         // the infoset with the original.
         (None, true) if t.round_trip != RoundTrip::None => {
+            let as_xml = |decl| processor.is_string_as_xml(decl);
             match reparse(processor, &out.data, out.bit_len, opts)
-                .and_then(|i| compare::compare(&i, infoset, &opts.blobs).map_err(|m| format!("reparse: {m}")))
+                .and_then(|i| compare::compare(&i, infoset, &opts.blobs, &as_xml).map_err(|m| format!("reparse: {m}")))
             {
                 Ok(()) => (Status::Pass, String::new()),
                 Err(m) => (Status::Fail, format!("round trip: {m}")),
