@@ -444,8 +444,10 @@ pub(crate) fn call<C: Context>(
             if items.len() == 1 {
                 Ok(items)
             } else {
-                Err(a.err(format!(
-                    "the argument '{}' returned {} items instead of exactly one",
+                // An expression value that is not a single node is a Schema Definition
+                // Error (Appendix F).
+                Err(a.type_err(format!(
+                    "the argument '{}' does not contain exactly one item, but {}",
                     call.args[0],
                     items.len()
                 )))
@@ -517,7 +519,9 @@ pub(crate) fn call<C: Context>(
             let (lo, hi) = (a.value(1)?, a.value(2)?);
             for x in [&v, &lo, &hi] {
                 if !x.prim_type().is_numeric() {
-                    return Err(a.err(format!("the arguments must be numeric, but '{x}' has type {}", x.prim_type())));
+                    return Err(
+                        a.type_err(format!("the arguments must be numeric, but '{x}' has type {}", x.prim_type()))
+                    );
                 }
             }
             let (low_op, high_op) = if call.func == CheckRangeInclusive {
@@ -651,6 +655,12 @@ impl<C: Context> Args<'_, '_, C> {
         ExprError::dynamic(format!("{}: {msg}", self.call.lexical))
     }
 
+    /// An argument of the wrong type. This is a static type error, which is a Schema
+    /// Definition Error also when it is only found while processing data (Appendix F).
+    fn type_err(&self, msg: impl std::fmt::Display) -> ExprError {
+        ExprError::runtime_sde(format!("{}: {msg}", self.call.lexical))
+    }
+
     /// The argument as a sequence. `empty` says whether a path in the argument may match
     /// no element: the functions that test for existence allow it, and the functions that
     /// pass their argument through (`fn:data`, `dfdlx:trace`) use the mode of the call.
@@ -678,7 +688,7 @@ impl<C: Context> Args<'_, '_, C> {
         if v.prim_type().is_numeric() {
             Ok(v)
         } else {
-            Err(self.err(format!("the argument '{v}' must be numeric, but has type {}", v.prim_type())))
+            Err(self.type_err(format!("the argument '{v}' must be numeric, but has type {}", v.prim_type())))
         }
     }
 
@@ -696,7 +706,10 @@ impl<C: Context> Args<'_, '_, C> {
         match self.ev.eval(&self.call.args[i], EmptyPaths::Error)?.as_slice() {
             [Item::Node(n)] => Ok(*n),
             [] => Err(self.err(format!("the argument '{}' selected no element", self.call.args[i]))),
-            [Item::Atomic(v)] => Err(self.err(format!("the argument must be an element, but is the value '{v}'"))),
+            [Item::Atomic(v)] => Err(self.type_err(format!(
+                "the argument must be a path expression to an element, but is the {} value '{v}'",
+                v.prim_type()
+            ))),
             items => Err(self.err(format!(
                 "the argument '{}' selected {} elements instead of one",
                 self.call.args[i],
@@ -739,7 +752,7 @@ impl<C: Context> Args<'_, '_, C> {
 
     fn numeric_function(&self, v: &Value) -> Result<Value, ExprError> {
         if !v.prim_type().is_numeric() {
-            return Err(self.err(format!("the argument '{v}' must be numeric, but has type {}", v.prim_type())));
+            return Err(self.type_err(format!("the argument '{v}' must be numeric, but has type {}", v.prim_type())));
         }
         let float = |f: f64, is_float: bool| if is_float { Value::Float(f as f32) } else { Value::Double(f) };
         Ok(match (self.call.func, v) {
