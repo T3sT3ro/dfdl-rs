@@ -114,7 +114,34 @@ pub fn lower(
     {
         c.alignment_bits = implicit_binary_alignment(b.0, b.1);
     }
+    // The terminator ends the region that dfdl:trailingSkip follows (spec 12.1, Table 14).
+    if c.trailing_skip_bits > 0
+        && c.markup.terminator.is_none()
+        && ps.get("lengthKind").is_some_and(|v| v.value.trim() == "delimited")
+    {
+        return Err(ps.sde(
+            "dfdl:trailingSkip is not 0 and dfdl:lengthKind is 'delimited', so a dfdl:terminator must be defined",
+        ));
+    }
+    if text_content && let Some(Prop::Const(cs)) = &c.encoding {
+        check_text_alignment(ps, &c, *cs)?;
+    }
     Ok(c)
+}
+
+/// The alignment of text content must be a multiple of the alignment that its encoding
+/// requires (spec 12.1.2). An alignment of 1 is no alignment.
+fn check_text_alignment(ps: &PropSet, c: &TermCommon, cs: Charset) -> Result<(), Diagnostic> {
+    let declared = ps.get("alignment").is_some_and(|v| v.value.trim() != "implicit");
+    let mandatory = if cs.is_bit_packed() { 1 } else { 8 };
+    if declared && c.alignment_bits != 1 && !c.alignment_bits.is_multiple_of(mandatory) {
+        return Err(ps.sde(format!(
+            "The alignment ({} bits) must be a multiple of the alignment that encoding {} requires ({mandatory} bits) for textual data",
+            c.alignment_bits,
+            cs.name()
+        )));
+    }
+    Ok(())
 }
 
 /// The implicit alignment of binary data (spec 12.1.1, Table 15).
