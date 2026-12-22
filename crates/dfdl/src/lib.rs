@@ -18,14 +18,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod blobs;
+
+pub use blobs::FileBlobs;
 pub use dfdl_compiler::CompileOptions;
 pub use dfdl_core::infoset::{Infoset, InputElement};
-pub use dfdl_core::ports::{Function, Functions, Layer, Layers, SchemaResolver};
+pub use dfdl_core::ports::{BlobStore, Function, Functions, Layer, Layers, SchemaResolver};
 pub use dfdl_core::{DiagKind, Diagnostic};
 pub use dfdl_expr::UnqualifiedPathStepPolicy;
 pub use dfdl_ir::{InvalidRestrictionPolicy, Tunables};
 pub use dfdl_runtime::ExternalVariable;
-pub use dfdl_runtime::{ParseOptions, ParseOutcome, UnparseOptions, UnparseOutcome, ValidationMode};
+pub use dfdl_runtime::{Blobs, ParseOptions, ParseOutcome, UnparseOptions, UnparseOutcome, ValidationMode};
 pub use dfdl_xml::{ChainResolver, EmbeddedResolver, FileResolver, MemoryResolver};
 
 /// Options for compiling a schema from files.

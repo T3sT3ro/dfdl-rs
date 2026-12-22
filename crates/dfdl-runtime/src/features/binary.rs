@@ -71,7 +71,9 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
         })
     };
     let value = match s.prim {
-        PrimType::HexBinary => {
+        // The data of a blob stays in the infoset until the parse succeeds; see
+        // crate::store_blobs.
+        PrimType::HexBinary | PrimType::AnyUri if s.prim == PrimType::HexBinary || s.blob => {
             let n = bits / 8;
             let mut bytes = st.input.read_bytes(pos, n, bit_order).unwrap_or_default();
             let rest = bits % 8;
@@ -458,6 +460,51 @@ fn write_big_unsigned(st: &mut PState<'_>, v: &BigInt, bits: u64, bo: ByteOrder)
     st.pos = st.out.bit_len();
 }
 
+/// Writes the bytes of an xs:hexBinary value or of a blob in `bits` bits, if the length is
+/// known.
+fn write_bytes(
+    st: &mut PState<'_>,
+    s: &SimpleType,
+    bytes: &[u8],
+    bits: Option<u64>,
+    fill: Option<u8>,
+    what: &str,
+) -> PResult<()> {
+    let len = bytes.len() as u64 * 8;
+    // Without a specified length, the data is filled up to the minLength facet.
+    let bits = bits.or_else(|| s.facets.min_length.map(|m| (m * 8).max(len)));
+    // A length that is not whole bytes: only some bits of the last byte are data.
+    let bit_order = st.bit_order;
+    if let (Some(n), Some((&last, whole))) = (bits, bytes.split_last())
+        && n % 8 != 0
+        && len == n.div_ceil(8) * 8
+        && partial_byte(partial_bits(last, (n % 8) as u32, bit_order), (n % 8) as u32, bit_order) == last
+    {
+        let rest = (n % 8) as u32;
+        st.out.write_bytes(whole, bit_order);
+        let v = partial_bits(last, rest, bit_order);
+        st.out.write_unsigned(u64::from(v), rest, dfdl_io::ByteOrder::BigEndian, bit_order);
+        st.pos = st.out.bit_len();
+        return Ok(());
+    }
+    if let Some(n) = bits
+        && len > n
+    {
+        let msg = if s.blob {
+            format!("Blob length {len} bits exceeds the explicit length of {n} bits")
+        } else {
+            format!("Data length {len} bits exceeds the calculated length of {n} bits for {}", s.prim)
+        };
+        return Err(st.ue_for(what, msg));
+    }
+    st.out.write_bytes(bytes, bit_order);
+    st.pos = st.out.bit_len();
+    if let Some(n) = bits {
+        st.write_fill(n - len, fill, what)?;
+    }
+    Ok(())
+}
+
 /// Writes a simple value with binary representation (unparsing), the inverse of [`parse`].
 /// `bits` is the length of the content region, if it is known.
 pub fn unparse(
@@ -480,37 +527,14 @@ pub fn unparse(
     match (s.prim, v) {
         (PrimType::HexBinary, Value::HexBinary(bytes)) => {
             check_hex_binary_length(st, bytes.len() as u64, what)?;
-            let len = bytes.len() as u64 * 8;
-            // Without a specified length, the data is filled up to the minLength facet.
-            let bits = bits.or_else(|| s.facets.min_length.map(|m| (m * 8).max(len)));
-            // A length that is not whole bytes: only some bits of the last byte are data.
-            let bit_order = st.bit_order;
-            if let (Some(n), Some((&last, whole))) = (bits, bytes.split_last())
-                && n % 8 != 0
-                && len == n.div_ceil(8) * 8
-                && partial_byte(partial_bits(last, (n % 8) as u32, bit_order), (n % 8) as u32, bit_order) == last
-            {
-                let rest = (n % 8) as u32;
-                st.out.write_bytes(whole, bit_order);
-                let v = partial_bits(last, rest, bit_order);
-                st.out.write_unsigned(u64::from(v), rest, dfdl_io::ByteOrder::BigEndian, bit_order);
-                st.pos = st.out.bit_len();
-                return Ok(());
-            }
-            if let Some(n) = bits
-                && len > n
-            {
-                return Err(st.ue_for(
-                    what,
-                    format!("Data length {len} bits exceeds the calculated length of {n} bits for {}", s.prim),
-                ));
-            }
-            let bit_order = st.bit_order;
-            st.out.write_bytes(bytes, bit_order);
-            st.pos = st.out.bit_len();
-            if let Some(n) = bits {
-                st.write_fill(n - len, fill, what)?;
-            }
+            write_bytes(st, s, bytes, bits, fill, what)?;
+        }
+        (PrimType::AnyUri, Value::AnyUri(uri)) if s.blob => {
+            let store = st.blobs.clone().ok_or_else(|| {
+                st.ue_for(what, "The element is a blob (dfdlx:objectKind='bytes'), but no blob store was given")
+            })?;
+            let bytes = store.load(uri).map_err(|m| st.ue_for(what, m))?;
+            write_bytes(st, s, &bytes, bits, fill, what)?;
         }
         (PrimType::Boolean, Value::Boolean(x)) => {
             let n = need(st)?;

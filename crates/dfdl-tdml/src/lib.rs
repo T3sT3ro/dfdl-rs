@@ -174,7 +174,7 @@ impl Runner {
             "limited" => ValidationMode::Limited,
             _ => ValidationMode::Off,
         };
-        let opts = ParseOptions { validation, variables };
+        let opts = ParseOptions { validation, variables, ..Default::default() };
         if t.kind == TestKind::Unparser {
             return unparse_test(t, &processor, &opts, &locate);
         }
@@ -263,7 +263,7 @@ fn round_trip_parsed(
 /// Unparses the visible part of a parsed infoset.
 fn unparse(processor: &Processor, infoset: &Infoset, opts: &ParseOptions) -> Result<UnparseOutcome, String> {
     let root = infoset.root().ok_or("the parse produced no infoset")?;
-    let out = processor.unparse(&infoset.to_input(root), &UnparseOptions { variables: opts.variables.clone() });
+    let out = processor.unparse(&infoset.to_input(root), &UnparseOptions { variables: opts.variables.clone(), ..Default::default() });
     match &out.error {
         Some(e) => Err(format!("unparse failed: {e}")),
         None => Ok(out),
@@ -294,7 +294,7 @@ fn unparse_test(
         Some(Err(m)) => return (Status::Fail, format!("bad infoset: {m}")),
         None => return (Status::Fail, "the test case has no infoset".into()),
     };
-    let out = processor.unparse(&infoset.to_input(), &UnparseOptions { variables: opts.variables.clone() });
+    let out = processor.unparse(&infoset.to_input(), &UnparseOptions { variables: opts.variables.clone(), ..Default::default() });
     let mut diags: Vec<Diagnostic> = processor.warnings().to_vec();
     diags.extend(out.diagnostics.iter().cloned());
     if let Some(e) = &out.error {

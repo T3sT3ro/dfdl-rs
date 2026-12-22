@@ -285,6 +285,10 @@ pub struct SimpleType {
     /// Present for binary representation.
     pub binary: Option<BinaryRep>,
     pub facets: Facets,
+    /// An xs:anyURI element whose data is a large binary object (Daffodil's
+    /// `dfdlx:objectKind="bytes"`). The data is read and written like xs:hexBinary, and the
+    /// infoset holds the URI where a blob store keeps it.
+    pub blob: bool,
 }
 
 impl SimpleType {

@@ -158,6 +158,16 @@ impl fmt::Debug for Functions {
     }
 }
 
+/// Holds the data of large binary objects outside the infoset (Daffodil's
+/// `dfdlx:objectKind="bytes"`). The infoset holds the URI of the data instead.
+pub trait BlobStore: Send + Sync {
+    /// Stores the data of an object that was parsed, and returns its URI.
+    fn store(&self, data: &[u8]) -> Result<String, String>;
+
+    /// Reads the data of an object to unparse it.
+    fn load(&self, uri: &str) -> Result<Vec<u8>, String>;
+}
+
 /// Receives the infoset as a stream of events, for example to write XML or JSON.
 pub trait InfosetOutputter {
     fn start_element(&mut self, name: &QName, nilled: bool);
