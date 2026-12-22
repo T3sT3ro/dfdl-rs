@@ -109,8 +109,6 @@ org/apache/daffodil/layers/TestTwoByteSwap.tdml: test_twobyteswap_unparse_odd
 org/apache/daffodil/layers/ais.tdml: ais1
 org/apache/daffodil/section00/general/disallowDocTypes.tdml: configMustNotHaveDocType
 org/apache/daffodil/section00/general/disallowDocTypes.tdml: infosetFileMustNotHaveDocType
-org/apache/daffodil/section00/general/general.tdml: fileDNE
-org/apache/daffodil/section00/general/general.tdml: litNil1FullPath
 org/apache/daffodil/section00/general/general.tdml: referentialIntegrity
 org/apache/daffodil/section00/general/testElementFormDefault.tdml: delimOptPresentQualified02_additionalByte
 org/apache/daffodil/section00/general/testSchemaWithoutDFDLNamespace.tdml: schemaWithoutDFDLNamespace

@@ -2,7 +2,10 @@
 
 use crate::suite::{Part, PartKind};
 use dfdl_io::{BitOrder, ByteOrder, Charset, writer::BitWriter};
-use std::path::Path;
+use std::path::PathBuf;
+
+/// Finds the file that a `file` document part names.
+pub type Locate<'a> = &'a dyn Fn(&str) -> Option<PathBuf>;
 
 /// Test data: bytes and the exact length in bits.
 #[derive(Clone, Debug, Default)]
@@ -11,7 +14,7 @@ pub struct Data {
     pub bit_len: u64,
 }
 
-pub fn build(parts: &[Part], tdml_dir: &Path) -> Result<Data, String> {
+pub fn build(parts: &[Part], locate: Locate) -> Result<Data, String> {
     let mut w = BitWriter::new();
     for p in parts {
         match &p.kind {
@@ -47,7 +50,8 @@ pub fn build(parts: &[Part], tdml_dir: &Path) -> Result<Data, String> {
                 }
             }
             PartKind::File => {
-                let path = tdml_dir.join(p.content.trim());
+                let name = p.content.trim();
+                let path = locate(name).ok_or_else(|| format!("The document file '{name}' was not found"))?;
                 let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 w.write_bytes(&bytes, p.bit_order);
             }

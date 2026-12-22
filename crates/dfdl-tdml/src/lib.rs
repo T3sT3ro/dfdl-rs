@@ -16,7 +16,7 @@ use dfdl_core::DiagKind;
 use dfdl_core::xml::XmlDocument;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use suite::{Config, ENode, RoundTrip, Suite, TestCase, TestKind};
 
@@ -136,7 +136,10 @@ impl Runner {
             Ok(p) => p.clone(),
             Err(diags) => return expect_errors(t, diags, "schema compilation failed"),
         };
-        let dir = suite.path.parent().unwrap_or(Path::new("."));
+        // Daffodil looks for a document file next to the TDML file first and then on the
+        // classpath, which the resource roots stand for.
+        let base = suite.path.to_string_lossy().to_string();
+        let locate = |f: &str| self.resolver.locate(f, Some(&base));
         let variables: Vec<dfdl_runtime::ExternalVariable> = config
             .variables
             .iter()
@@ -153,10 +156,13 @@ impl Runner {
         };
         let opts = ParseOptions { validation, variables };
         if t.kind == TestKind::Unparser {
-            return unparse_test(t, &processor, &opts, dir);
+            return unparse_test(t, &processor, &opts, &locate);
         }
-        let data = match t.document.as_deref().map(|p| document::build(p, dir)) {
+        let data = match t.document.as_deref().map(|p| document::build(p, &locate)) {
             Some(Ok(d)) => d,
+            Some(Err(m)) if !t.errors.is_empty() => {
+                return expect_errors(t, &[Diagnostic::sde(m)], "bad test document");
+            }
             Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
             None => return (Status::Fail, "the test case has no document".into()),
         };
@@ -257,7 +263,12 @@ fn reparse(processor: &Processor, data: &[u8], bit_len: u64, opts: &ParseOptions
 }
 
 /// Unparses the infoset of an unparser test case and compares the data with its document.
-fn unparse_test(t: &TestCase, processor: &Processor, opts: &ParseOptions, dir: &Path) -> (Status, String) {
+fn unparse_test(
+    t: &TestCase,
+    processor: &Processor,
+    opts: &ParseOptions,
+    locate: document::Locate,
+) -> (Status, String) {
     let infoset = match &t.infoset {
         Some(Ok(e)) => e,
         Some(Err(m)) => return (Status::Fail, format!("bad infoset: {m}")),
@@ -270,7 +281,7 @@ fn unparse_test(t: &TestCase, processor: &Processor, opts: &ParseOptions, dir: &
         diags.push(e.clone());
         return expect_errors(t, &diags, "unparse failed");
     }
-    let expected = match t.document.as_deref().map(|p| document::build(p, dir)) {
+    let expected = match t.document.as_deref().map(|p| document::build(p, locate)) {
         Some(Ok(d)) => d,
         Some(Err(m)) => return (Status::Fail, format!("bad test document: {m}")),
         None if !t.errors.is_empty() => {
