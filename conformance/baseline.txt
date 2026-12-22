@@ -705,13 +705,9 @@ org/apache/daffodil/section13/zoned/pv.tdml: bad_byte_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: vpattern_09
 org/apache/daffodil/section13/zoned/pv.tdml: vpattern_ZZZ
 org/apache/daffodil/section13/zoned/pv.tdml: vpattern_bad_01
-org/apache/daffodil/section13/zoned/pv.tdml: vpattern_bad_02
-org/apache/daffodil/section13/zoned/pv.tdml: vpattern_bad_03
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_double_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_float_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01
-org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_02
-org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_03
 org/apache/daffodil/section13/zoned/zoned.tdml: ZonedCARealiaModified03
 org/apache/daffodil/section13/zoned/zoned.tdml: ZonedStandard03
 org/apache/daffodil/section13/zoned/zoned.tdml: ZonedTandemModified03
