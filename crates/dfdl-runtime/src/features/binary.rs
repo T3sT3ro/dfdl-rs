@@ -105,8 +105,15 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
                     if bits == 0 {
                         return Err(st.pe_for(what, format!("The length of a {rep} number must be greater than zero")));
                     }
-                    let bytes = st.input.read_bytes(pos, bits / 8, bit_order).expect("checked length");
-                    let v = decode_packed(rep, &bytes, b).map_err(|m| st.pe_for(what, m))?;
+                    // A length from an expression is checked here (spec 12.3.7.2.3).
+                    if !bits.is_multiple_of(4) {
+                        return Err(st.pe_for(
+                            what,
+                            format!("The length of a {rep} number must be a multiple of 4 bits, but is {bits} bits"),
+                        ));
+                    }
+                    let nibbles = packed_nibbles(st, pos, bits, bit_order);
+                    let v = decode_packed(rep, &nibbles, b).map_err(|m| st.pe_for(what, m))?;
                     if v.sign() == Sign::Minus && !b.decimal_signed {
                         return Err(st.pe_for(
                             what,
@@ -168,9 +175,20 @@ fn check_number_length(
     Ok((signed && bits > 1, warning))
 }
 
-/// Decodes packed decimal, BCD and IBM 4690 packed digits (spec 13.7).
-pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Result<BigInt, String> {
-    let nibbles: Vec<u8> = bytes.iter().flat_map(|x| [x >> 4, x & 0xF]).collect();
+/// The `bits / 4` nibbles at `pos`, high nibble of each byte first. The length must be
+/// available.
+fn packed_nibbles(st: &PState<'_>, pos: u64, bits: u64, bit_order: BitOrder) -> Vec<u8> {
+    let bytes = st.input.read_bytes(pos, bits / 8, bit_order).expect("checked length");
+    let mut nibbles: Vec<u8> = bytes.iter().flat_map(|x| [x >> 4, x & 0xF]).collect();
+    if bits % 8 == 4 {
+        let last = st.input.read_code_unit(pos + bits - 4, 4, bit_order).expect("checked length");
+        nibbles.push(last as u8);
+    }
+    nibbles
+}
+
+/// Decodes the nibbles of packed decimal, BCD and IBM 4690 packed digits (spec 13.7).
+pub fn decode_packed(rep: BinaryNumberRep, nibbles: &[u8], b: &BinaryRep) -> Result<BigInt, String> {
     // The digits are the nibbles from `start` on; the first nibble of each byte is the high one.
     let digits_to_int = |ds: &[u8], start: usize| -> Result<BigInt, String> {
         let mut v = BigInt::from(0);
@@ -184,7 +202,7 @@ pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Resul
         Ok(v)
     };
     match rep {
-        BinaryNumberRep::Bcd => digits_to_int(&nibbles, 0),
+        BinaryNumberRep::Bcd => digits_to_int(nibbles, 0),
         BinaryNumberRep::Packed => {
             let (sign, digits) = nibbles.split_last().ok_or("A packed decimal needs at least one byte")?;
             let v = digits_to_int(digits, 0)?;
@@ -205,7 +223,7 @@ pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Resul
         }
         BinaryNumberRep::Ibm4690Packed => {
             let mut neg = false;
-            let mut ds = &nibbles[..];
+            let mut ds = nibbles;
             while let Some((f, rest)) = ds.split_first() {
                 if *f == 0xF {
                     ds = rest;
@@ -268,8 +286,9 @@ fn scaled_integer(st: &PState<'_>, b: &BinaryRep, v: &Value, what: &str) -> PRes
     }
 }
 
-/// Encodes packed decimal, BCD and IBM 4690 packed digits (spec 13.7), the reverse of
-/// [`decode_packed`]. With `len`, the digits are padded to that many bytes.
+/// Encodes packed decimal, BCD and IBM 4690 packed digits (spec 13.7) as nibbles, the
+/// reverse of [`decode_packed`]. With `len`, the digits are padded to that many nibbles.
+/// Without it, they fill whole bytes.
 pub fn encode_packed(rep: BinaryNumberRep, v: &BigInt, b: &BinaryRep, len: Option<u64>) -> Result<Vec<u8>, String> {
     let negative = v.sign() == Sign::Minus;
     let mut nibbles: Vec<u8> = v.magnitude().to_str_radix(10).bytes().map(|d| d - b'0').collect();
@@ -296,17 +315,29 @@ pub fn encode_packed(rep: BinaryNumberRep, v: &BigInt, b: &BinaryRep, len: Optio
     };
     let want = match len {
         Some(n) => {
-            if nibbles.len() as u64 > n * 2 {
-                return Err(format!("The value {v} does not fit in {n} bytes of {rep} digits"));
+            if nibbles.len() as u64 > n {
+                return Err(format!("The value {v} does not fit in {} bits of {rep} digits", n * 4));
             }
-            n as usize * 2
+            n as usize
         }
         None => nibbles.len().div_ceil(2) * 2,
     };
     while nibbles.len() < want {
         nibbles.insert(0, pad);
     }
-    Ok(nibbles.chunks(2).map(|p| (p[0] << 4) | p[1]).collect())
+    Ok(nibbles)
+}
+
+/// Writes nibbles, two to a byte with the high one first.
+fn write_nibbles(st: &mut PState<'_>, nibbles: &[u8]) {
+    let bytes: Vec<u8> = nibbles.as_chunks::<2>().0.iter().map(|[hi, lo]| (hi << 4) | lo).collect();
+    st.out.write_bytes(&bytes, st.bit_order);
+    if let [.., last] = nibbles
+        && nibbles.len() % 2 == 1
+    {
+        st.out.write_code_unit(u32::from(*last), 4, st.bit_order);
+    }
+    st.pos = st.out.bit_len();
 }
 
 /// Converts an IBM System/390 hexadecimal floating point number.
@@ -360,13 +391,13 @@ fn parse_calendar(
                     ),
                 ));
             }
-            let bytes = st.input.read_bytes(pos, bits / 8, st.bit_order).expect("checked length");
+            let nibbles = packed_nibbles(st, pos, bits, st.bit_order);
             let nrep = match rep {
                 BinaryCalendarRep::Bcd => BinaryNumberRep::Bcd,
                 BinaryCalendarRep::Packed => BinaryNumberRep::Packed,
                 _ => BinaryNumberRep::Ibm4690Packed,
             };
-            let v = decode_packed(nrep, &bytes, b).map_err(|m| st.pe_for(what, m))?;
+            let v = decode_packed(nrep, &nibbles, b).map_err(|m| st.pe_for(what, m))?;
             let tc = s.text.as_ref().and_then(|t| t.calendar.as_ref());
             let Some(tc) = tc else {
                 return Err(st.sde(what, "A packed calendar needs dfdl:calendarPattern"));
@@ -492,9 +523,8 @@ pub fn unparse(
                     ));
                 }
             }
-            let bytes = encode_packed(b.number_rep, &int, b, bits.map(|n| n / 8)).map_err(|m| st.ue_for(what, m))?;
-            st.out.write_bytes(&bytes, st.bit_order);
-            st.pos = st.out.bit_len();
+            let nibbles = encode_packed(b.number_rep, &int, b, bits.map(|n| n / 4)).map_err(|m| st.ue_for(what, m))?;
+            write_nibbles(st, &nibbles);
         }
         (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep == BinaryNumberRep::Binary => {
             let n = need(st)?;
@@ -580,10 +610,44 @@ fn unparse_calendar(
             };
             // Like Daffodil, the digits are written as a number, without leading zeros.
             let int: BigInt = text.parse().unwrap_or_default();
-            let out = encode_packed(nrep, &int, b, bits.map(|n| n / 8)).map_err(|m| st.ue_for(what, m))?;
-            st.out.write_bytes(&out, st.bit_order);
-            st.pos = st.out.bit_len();
+            let nibbles = encode_packed(nrep, &int, b, bits.map(|n| n / 4)).map_err(|m| st.ue_for(what, m))?;
+            write_nibbles(st, &nibbles);
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dfdl_ir::Prop;
+    use dfdl_ir::binary::PackedSignCodes;
+
+    fn rep(number_rep: BinaryNumberRep) -> BinaryRep {
+        BinaryRep {
+            byte_order: Prop::Const(ByteOrder::BigEndian),
+            number_rep,
+            float_rep: BinaryFloatRep::Ieee,
+            decimal_virtual_point: 0,
+            decimal_signed: true,
+            packed_sign_codes: PackedSignCodes::default(),
+            number_check: CheckPolicy::Strict,
+            boolean_true: None,
+            boolean_false: 0,
+            calendar_rep: None,
+            calendar_epoch: None,
+        }
+    }
+
+    #[test]
+    fn packed_numbers_with_an_odd_number_of_nibbles() {
+        let b = rep(BinaryNumberRep::Packed);
+        // 12 bits: two digits and a sign.
+        let n = encode_packed(BinaryNumberRep::Packed, &BigInt::from(-45), &b, Some(3)).unwrap();
+        assert_eq!(n, [4, 5, 0xD]);
+        assert_eq!(decode_packed(BinaryNumberRep::Packed, &n, &b).unwrap(), BigInt::from(-45));
+        assert!(encode_packed(BinaryNumberRep::Packed, &BigInt::from(123), &b, Some(3)).is_err());
+        let bcd = rep(BinaryNumberRep::Bcd);
+        assert_eq!(encode_packed(BinaryNumberRep::Bcd, &BigInt::from(7), &bcd, Some(3)).unwrap(), [0, 0, 7]);
+    }
 }
