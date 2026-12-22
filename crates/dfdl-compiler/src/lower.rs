@@ -223,6 +223,10 @@ impl Lowerer {
         if ivc.is_some() && ovc.is_some() {
             return Err(ps.sde("dfdl:inputValueCalc and dfdl:outputValueCalc cannot both be specified"));
         }
+        let rep_type = match &ty {
+            TypeInfo::Simple { prim, chain, .. } => features::rep_type::lower(self, &ps, chain, *prim)?,
+            TypeInfo::Complex { .. } => None,
+        };
         if ctx.prefix {
             // The element is named after the type, as `_prefix_<type>`.
             let ty = self.display_name(&name).replacen("_prefix_", "", 1);
@@ -252,7 +256,8 @@ impl Lowerer {
             }
         }
 
-        let has_rep = ivc.is_none();
+        // An element with dfdlx:repType is represented by its hidden representation element.
+        let has_rep = ivc.is_none() && rep_type.is_none();
         let (content, simple_info) = match ty {
             TypeInfo::Simple { prim, facets, .. } => {
                 // A constant number that does not fit the type is a Schema Definition Error.
@@ -343,6 +348,7 @@ impl Lowerer {
             fixed,
             input_value_calc: ivc,
             output_value_calc: ovc,
+            rep_type,
             empty_value_delimiter_policy,
             empty_is_absent,
             hidden: ctx.hidden,

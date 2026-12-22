@@ -157,6 +157,55 @@ pub struct Element {
     pub empty_is_absent: bool,
     /// The element is inside a hidden group and is not part of the visible infoset.
     pub hidden: bool,
+    /// dfdlx:repType: the data holds a value of another type, which selects the value of
+    /// this element.
+    pub rep_type: Option<RepType>,
+}
+
+/// dfdlx:repType, a Daffodil extension. The data holds a value of the representation type,
+/// and that value selects one of the enumerations of the element's type.
+#[derive(Clone, Debug)]
+pub struct RepType {
+    /// The hidden element that describes the representation.
+    pub element: ElementId,
+    pub enums: Vec<RepEnum>,
+}
+
+/// An enumeration of an element with dfdlx:repType.
+#[derive(Clone, Debug)]
+pub struct RepEnum {
+    /// The value of the enumeration, in the type of the element.
+    pub value: Value,
+    /// dfdlx:repValues, in the representation type.
+    pub rep_values: Vec<Value>,
+    /// dfdlx:repValueRanges, as pairs of inclusive bounds.
+    pub rep_ranges: Vec<(Value, Value)>,
+}
+
+impl RepType {
+    /// The value of the element that the representation value `rep` selects.
+    pub fn logical(&self, rep: &Value) -> Option<&Value> {
+        use std::cmp::Ordering::*;
+        let eq = |v: &Value| rep.compare(v) == Some(Equal);
+        let within = |(lo, hi): &(Value, Value)| {
+            matches!(rep.compare(lo), Some(Greater | Equal)) && matches!(rep.compare(hi), Some(Less | Equal))
+        };
+        let found = self.enums.iter().find(|e| e.rep_values.iter().any(eq) || e.rep_ranges.iter().any(within));
+        found.map(|e| &e.value)
+    }
+
+    /// The enumeration of the element value `value`, if there is one.
+    pub fn enumeration(&self, value: &Value) -> Option<&RepEnum> {
+        self.enums.iter().find(|e| value.compare(&e.value) == Some(std::cmp::Ordering::Equal))
+    }
+}
+
+impl RepEnum {
+    /// The value that represents this enumeration when unparsing: the first of
+    /// dfdlx:repValues, or else the low bound of the first range.
+    pub fn canonical(&self) -> Option<&Value> {
+        self.rep_values.first().or(self.rep_ranges.first().map(|(lo, _)| lo))
+    }
 }
 
 impl Element {

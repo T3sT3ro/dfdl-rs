@@ -116,24 +116,25 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
 
 /// Creates the hidden element that describes a length prefix (dfdl:prefixLengthType).
 pub fn lower_prefix_element(l: &mut Lowerer, q: &QName, g: Global) -> Result<ElementId, Diagnostic> {
-    // A synthetic local element declaration whose type is the prefix type.
-    let mut decl = (*g.xml).clone();
-    decl.name = QName::new(ns::XSD, "element");
-    decl.attrs = vec![
-        dfdl_core::xml::XmlAttr { name: QName::local("name"), value: format!("_prefix_{}", q.local) },
-        dfdl_core::xml::XmlAttr { name: QName::local("type"), value: String::new() },
-    ];
-    decl.children.clear();
-    let mut st = (*g.xml).clone();
-    st.attrs.retain(|a| a.name.local != "name");
-    decl.attrs.retain(|a| a.name.local != "type");
-    decl.children.push(dfdl_core::xml::XmlNode::Element(st));
-    let u = ElemUse { decl: Arc::new(decl), decl_doc: g.doc, global: false, reference: None };
-    let id = l.lower_element(u, Ctx { hidden: true, prefix: true })?;
+    let id = lower_type_element(l, &format!("_prefix_{}", q.local), g, Ctx { hidden: true, prefix: true })?;
     let e = l.elements[id.0 as usize].as_ref().unwrap();
     if !matches!(e.length, dfdl_ir::Length::Explicit { length: dfdl_ir::Prop::Const(_), .. }) {
         return Err(Diagnostic::sde(format!("dfdl:prefixLengthType {q} must have a fixed length"))
             .with_loc(Some(e.common.loc.clone())));
     }
     Ok(id)
+}
+
+/// Creates a hidden element named `name` whose type is the global simple type `g`.
+pub fn lower_type_element(l: &mut Lowerer, name: &str, g: Global, ctx: Ctx) -> Result<ElementId, Diagnostic> {
+    // A synthetic local element declaration with a copy of the type as its anonymous type.
+    let mut decl = (*g.xml).clone();
+    decl.name = QName::new(ns::XSD, "element");
+    decl.attrs = vec![dfdl_core::xml::XmlAttr { name: QName::local("name"), value: name.to_string() }];
+    decl.children.clear();
+    let mut st = (*g.xml).clone();
+    st.attrs.retain(|a| a.name.local != "name");
+    decl.children.push(dfdl_core::xml::XmlNode::Element(st));
+    let u = ElemUse { decl: Arc::new(decl), decl_doc: g.doc, global: false, reference: None };
+    l.lower_element(u, ctx)
 }

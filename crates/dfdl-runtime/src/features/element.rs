@@ -3,7 +3,7 @@
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::length::{self, Region};
 use crate::features::markup::{self, TextCtx, text_ctx};
-use crate::features::{binary, nil, parse_term, statements, text, unparse_term, validation};
+use crate::features::{binary, nil, parse_term, rep_type, statements, text, unparse_term, validation};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::{DelimiterPolicy, LengthUnits, NilKind, Representation};
@@ -51,6 +51,9 @@ fn element_body(st: &mut PState<'_>, e: &Element, node: NodeId, initiated: bool,
         let v = v.cast_to(prim).map_err(|m| st.pe_for(what, m))?;
         st.infoset.node_mut(node).value = Some(v);
         return Ok(());
+    }
+    if let Some(rep) = &e.rep_type {
+        return rep_type::parse(st, e, rep, node);
     }
 
     st.use_bit_order(e.common.bit_order, what)?;
@@ -424,6 +427,10 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
         return Ok(());
     }
     let cur = Some(NodeRef::Real(node));
+    if let Some(rep) = &e.rep_type {
+        rep_type::unparse(st, e, rep, node)?;
+        return statements::set_variables(st, &e.common.statements, cur);
+    }
     if let Some(ovc) = &e.output_value_calc {
         let prim = e.simple().map(|s| s.prim).unwrap_or(PrimType::String);
         let v = match st.pending_failure(|st| expr_ctx::eval(st, ovc, cur, what))? {

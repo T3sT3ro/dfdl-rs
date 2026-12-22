@@ -10,6 +10,7 @@ pub mod markup;
 pub mod nil;
 pub mod number;
 pub mod occurs;
+pub mod rep_type;
 pub mod sequence;
 pub mod statements;
 pub mod text;
