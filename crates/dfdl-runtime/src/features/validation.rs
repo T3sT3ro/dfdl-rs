@@ -7,7 +7,8 @@ use dfdl_ir::{Content, ElementId, Facets, Term};
 use std::cmp::Ordering;
 
 /// Checks the facets of one simple element. Returns a description of the first violation,
-/// which follows "failed facet checks".
+/// which says why the element is not valid. The words follow the XSD spec: a value that
+/// satisfies a facet is "facet-valid" with respect to it.
 pub fn check_node(st: &PState<'_>, id: NodeId) -> Result<(), String> {
     let node = st.infoset.node(id);
     let decl = st.schema.element(ElementId(node.decl));
@@ -18,14 +19,15 @@ pub fn check_node(st: &PState<'_>, id: NodeId) -> Result<(), String> {
 fn check_value(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
     check_facets(f, prim, v)?;
     if !f.union_members.is_empty() && !f.union_members.iter().any(|m| check_value(m, prim, v).is_ok()) {
-        return Err(format!("due to: value '{}' is not one of the union members", v.to_canonical_string()));
+        return Err(format!("value '{}' is not valid for any member type of the union", v.to_canonical_string()));
     }
     Ok(())
 }
 
-/// The description of a failed facet.
-fn failed(facet: &str, facet_value: impl std::fmt::Display, detail: String) -> String {
-    format!("due to: facet {facet} ({facet_value}): {detail}")
+/// The description of a failed facet. `value` describes the value, such as "value 'abc'
+/// with length 3".
+fn failed(facet: &str, facet_value: impl std::fmt::Display, value: String) -> String {
+    format!("{value} is not facet-valid with respect to facet {facet} ({facet_value})")
 }
 
 fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
@@ -34,22 +36,23 @@ fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
         Value::HexBinary(b) => Some(b.len() as u64),
         _ => None,
     };
+    let text = v.to_canonical_string();
     if let Some(n) = len {
+        let value = || format!("value '{text}' with length {n}");
         if let Some(l) = f.length.filter(|l| n != *l) {
-            return Err(failed("length", l, format!("the length is {n}")));
+            return Err(failed("length", l, value()));
         }
         if let Some(l) = f.min_length.filter(|l| n < *l) {
-            return Err(failed("minLength", l, format!("the length is {n}")));
+            return Err(failed("minLength", l, value()));
         }
         if let Some(l) = f.max_length.filter(|l| n > *l) {
-            return Err(failed("maxLength", l, format!("the length is {n}")));
+            return Err(failed("maxLength", l, value()));
         }
     }
-    let text = v.to_canonical_string();
     if !f.patterns.is_empty() {
         let ok = f.patterns.iter().any(|p| regex::Regex::new(&format!("^(?:{p})$")).is_ok_and(|re| re.is_match(&text)));
         if !ok {
-            return Err(failed("pattern", f.patterns.join("|"), format!("value '{text}' does not match")));
+            return Err(failed("pattern", f.patterns.join("|"), format!("value '{text}'")));
         }
     }
     if !f.enumerations.is_empty() {
@@ -58,26 +61,24 @@ fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
             .iter()
             .any(|e| Value::parse_lexical(prim, e).is_ok_and(|x| x.compare(v) == Some(Ordering::Equal)));
         if !ok {
-            return Err(failed(
-                "enumeration",
-                f.enumerations.join(", "),
-                format!("value '{text}' is not one of the enumeration values"),
-            ));
+            return Err(failed("enumeration", f.enumerations.join(", "), format!("value '{text}'")));
         }
     }
     let cmp = |b: &Option<Value>, ok: fn(Ordering) -> bool, name: &str| -> Result<(), String> {
         if let Some(b) = b {
             match v.compare(b) {
                 Some(o) if ok(o) => {}
-                _ => return Err(failed(name, b.to_canonical_string(), format!("value '{text}' is out of range"))),
+                _ => return Err(failed(name, b.to_canonical_string(), format!("value '{text}'"))),
             }
         }
         Ok(())
     };
-    cmp(&f.min_inclusive, |o| o != Ordering::Less, "minInclusive")?;
+    // The upper bounds come first, so that NaN, which fails all bounds, is reported as
+    // above the range, as by other XSD validators.
     cmp(&f.max_inclusive, |o| o != Ordering::Greater, "maxInclusive")?;
-    cmp(&f.min_exclusive, |o| o == Ordering::Greater, "minExclusive")?;
     cmp(&f.max_exclusive, |o| o == Ordering::Less, "maxExclusive")?;
+    cmp(&f.min_inclusive, |o| o != Ordering::Less, "minInclusive")?;
+    cmp(&f.min_exclusive, |o| o == Ordering::Greater, "minExclusive")?;
     if f.total_digits.is_some() || f.fraction_digits.is_some() {
         let digits = text.trim_start_matches('-');
         let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
@@ -86,12 +87,16 @@ fn check_facets(f: &Facets, prim: PrimType, v: &Value) -> Result<(), String> {
         if let Some(t) = f.total_digits
             && (int.len() + frac.len()) as u32 > t
         {
-            return Err(failed("totalDigits", t, format!("value '{text}' has more digits")));
+            return Err(failed(
+                "totalDigits",
+                t,
+                format!("value '{text}' with {} total digits", int.len() + frac.len()),
+            ));
         }
         if let Some(fd) = f.fraction_digits
             && frac.len() as u32 > fd
         {
-            return Err(failed("fractionDigits", fd, format!("value '{text}' has more fraction digits")));
+            return Err(failed("fractionDigits", fd, format!("value '{text}' with {} fraction digits", frac.len())));
         }
     }
     Ok(())
@@ -112,7 +117,7 @@ fn walk(st: &PState<'_>, id: NodeId, out: &mut Vec<Diagnostic>) {
     let err = |m: String| Diagnostic::new(DiagKind::ValidationError, m).with_component(decl.common.description.clone());
     let name = decl.common.description.strip_prefix("element ").unwrap_or(&decl.common.description);
     if let Err(m) = check_node(st, id) {
-        out.push(err(format!("Element {name} failed facet checks {m}")));
+        out.push(err(format!("Element {name} is not valid: {m}")));
     }
     if node.nilled && !decl.nillable {
         out.push(err(format!("Element {} is nilled but not nillable", node.name)));
@@ -129,11 +134,13 @@ fn walk(st: &PState<'_>, id: NodeId, out: &mut Vec<Diagnostic>) {
             }
             if n < child.occurs.min || child.occurs.max.is_some_and(|m| n > m) {
                 let name = child.common.description.strip_prefix("element ").unwrap_or(&child.common.description);
+                let expected = match child.occurs.max {
+                    Some(m) => format!("a minimum of {} and a maximum of {m}", child.occurs.min),
+                    None => format!("a minimum of {}", child.occurs.min),
+                };
                 out.push(err(format!(
-                    "Element {name} failed check of minOccurs and maxOccurs: it occurs {n} times, outside the \
-                     bounds {}..{}",
-                    child.occurs.min,
-                    child.occurs.max.map(|m| m.to_string()).unwrap_or("unbounded".into())
+                    "Element {name} is not valid: it occurred {n} times, but the expected number of occurrences \
+                     is {expected}"
                 )));
             }
         }
