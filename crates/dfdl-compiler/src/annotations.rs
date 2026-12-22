@@ -49,6 +49,20 @@ pub fn dfdl_annotation_elements(e: &XmlElement) -> Vec<&XmlElement> {
 }
 
 fn insert(map: &mut PropMap, name: String, v: PropVal) -> Result<(), Diagnostic> {
+    // An expression gives the value of some of these properties when the data is processed.
+    let value = v.value.trim();
+    if let Some(values) = dfdl_core::props::property_values(&name)
+        && !value.starts_with('{')
+        && !values.contains(&value)
+    {
+        let prefix = if name.starts_with("dfdlx:") { "" } else { "dfdl:" };
+        let quoted: Vec<String> = values.iter().map(|v| format!("'{v}'")).collect();
+        return Err(Diagnostic::sde(format!(
+            "The value '{value}' is not valid for {prefix}{name}: it must be a value from the enumeration {}",
+            quoted.join(", ")
+        ))
+        .with_loc(Some(v.loc)));
+    }
     if map.contains_key(&name) {
         return Err(Diagnostic::sde(format!("Property {name} is specified more than once on the same component"))
             .with_loc(Some(v.loc)));

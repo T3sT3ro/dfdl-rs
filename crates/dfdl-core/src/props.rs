@@ -251,3 +251,64 @@ impl Weekday {
         self as u8 + 1
     }
 }
+
+/// The values of an enumerated property, keyed as in a property map (Daffodil extensions
+/// as `dfdlx:name`), or `None` if the property is not enumerated.
+pub fn property_values(name: &str) -> Option<Vec<&'static str>> {
+    fn all<T: Copy>(values: &[T], text: fn(T) -> &'static str) -> Option<Vec<&'static str>> {
+        Some(values.iter().map(|v| text(*v)).collect())
+    }
+    match name {
+        "representation" => all(Representation::ALL, Representation::as_str),
+        "byteOrder" => all(ByteOrder::ALL, ByteOrder::as_str),
+        "bitOrder" => all(BitOrder::ALL, BitOrder::as_str),
+        "encodingErrorPolicy" => all(EncodingErrorPolicy::ALL, EncodingErrorPolicy::as_str),
+        "utf16Width" => all(Utf16Width::ALL, Utf16Width::as_str),
+        "alignmentUnits" => all(AlignmentUnits::ALL, AlignmentUnits::as_str),
+        "lengthKind" => all(LengthKind::ALL, LengthKind::as_str),
+        "lengthUnits" => all(LengthUnits::ALL, LengthUnits::as_str),
+        "emptyValueDelimiterPolicy" | "nilValueDelimiterPolicy" => all(DelimiterPolicy::ALL, DelimiterPolicy::as_str),
+        "textPadKind" => all(TextPadKind::ALL, TextPadKind::as_str),
+        "textTrimKind" => all(TextTrimKind::ALL, TextTrimKind::as_str),
+        "textStringJustification"
+        | "textNumberJustification"
+        | "textBooleanJustification"
+        | "textCalendarJustification" => all(Justification::ALL, Justification::as_str),
+        "escapeKind" => all(EscapeKind::ALL, EscapeKind::as_str),
+        "generateEscapeBlock" => all(GenerateEscape::ALL, GenerateEscape::as_str),
+        "escapeCharacterPolicy" => Some(vec!["all", "delimiters"]),
+        "textNumberRep" => all(TextNumberRep::ALL, TextNumberRep::as_str),
+        "textNumberCheckPolicy" | "binaryNumberCheckPolicy" | "calendarCheckPolicy" => {
+            all(CheckPolicy::ALL, CheckPolicy::as_str)
+        }
+        "textNumberRounding" => all(TextNumberRounding::ALL, TextNumberRounding::as_str),
+        "textNumberRoundingMode" => all(RoundingMode::ALL, RoundingMode::as_str),
+        "textZonedSignStyle" => all(ZonedSignStyle::ALL, ZonedSignStyle::as_str),
+        "binaryNumberRep" => all(BinaryNumberRep::ALL, BinaryNumberRep::as_str),
+        "binaryFloatRep" => all(BinaryFloatRep::ALL, BinaryFloatRep::as_str),
+        "calendarPatternKind" => all(CalendarPatternKind::ALL, CalendarPatternKind::as_str),
+        "calendarFirstDayOfWeek" => all(Weekday::ALL, Weekday::as_str),
+        "binaryCalendarRep" => all(BinaryCalendarRep::ALL, BinaryCalendarRep::as_str),
+        "nilKind" => all(NilKind::ALL, NilKind::as_str),
+        "sequenceKind" => all(SequenceKind::ALL, SequenceKind::as_str),
+        "separatorPosition" => all(SeparatorPosition::ALL, SeparatorPosition::as_str),
+        "separatorSuppressionPolicy" => all(SeparatorSuppressionPolicy::ALL, SeparatorSuppressionPolicy::as_str),
+        "choiceLengthKind" => all(ChoiceLengthKind::ALL, ChoiceLengthKind::as_str),
+        "occursCountKind" => all(OccursCountKind::ALL, OccursCountKind::as_str),
+        "emptyElementParsePolicy" | "dfdlx:emptyElementParsePolicy" => {
+            all(EmptyElementParsePolicy::ALL, EmptyElementParsePolicy::as_str)
+        }
+        "dfdlx:parseUnparsePolicy" => all(ParseUnparsePolicy::ALL, ParseUnparsePolicy::as_str),
+        "ignoreCase"
+        | "documentFinalTerminatorCanBeMissing"
+        | "prefixIncludesPrefixLength"
+        | "textBidi"
+        | "truncateSpecifiedLengthString"
+        | "decimalSigned"
+        | "calendarObserveDST"
+        | "useNilForDefault"
+        | "initiatedContent"
+        | "floating" => all(YesNo::ALL, YesNo::as_str),
+        _ => None,
+    }
+}
