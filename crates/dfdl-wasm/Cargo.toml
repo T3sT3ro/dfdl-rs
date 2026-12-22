@@ -1,0 +1,20 @@
+[package]
+name = "dfdl-wasm"
+description = "WebAssembly interface of dfdl-rs for the web visualizer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+dfdl.workspace = true
+dfdl-core.workspace = true
+dfdl-ir.workspace = true
+dfdl-xml.workspace = true
+
+# The workspace forbids unsafe code. The WebAssembly exports need #[unsafe(no_mangle)],
+# so this crate denies unsafe code and allows it only in the module with the exports.
+[lints.rust]
+unsafe_code = "deny"
