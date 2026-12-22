@@ -5,6 +5,7 @@
 //! I/O of its own. The work is split into:
 //!
 //! * [`schema_set`]: loading documents (includes, imports) and indexing global components;
+//! * [`xsd_rules`]: rules of XML Schema that each document must follow;
 //! * [`annotations`] and [`props`]: reading DFDL properties and combining them along
 //!   reference chains (spec 8);
 //! * [`lower`]: walking elements, types and groups;
@@ -15,6 +16,7 @@ pub mod features;
 pub mod lower;
 pub mod props;
 pub mod schema_set;
+pub mod xsd_rules;
 
 use dfdl_core::ports::SchemaResolver;
 use dfdl_core::xml::XmlDocument;
