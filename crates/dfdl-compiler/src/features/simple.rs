@@ -8,7 +8,7 @@ use dfdl_core::props::Representation;
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
 use dfdl_core::{Diagnostic, PrimType, QName, Value};
-use dfdl_ir::{ElementId, Facets, SimpleType};
+use dfdl_ir::{ElementId, Facets, InvalidRestrictionPolicy, SimpleType};
 use std::sync::Arc;
 
 pub fn lower(
@@ -45,7 +45,11 @@ pub fn lower(
 }
 
 /// Collects facets from restriction levels, outermost (most derived) first.
-pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, Diagnostic> {
+pub fn collect_facets(
+    levels: &[XmlElement],
+    prim: PrimType,
+    pattern_policy: InvalidRestrictionPolicy,
+) -> Result<Facets, Diagnostic> {
     let mut f = Facets::default();
     // Apply from the base outwards so that derived types override.
     for r in levels.iter().rev() {
@@ -110,6 +114,17 @@ pub fn collect_facets(levels: &[XmlElement], prim: PrimType) -> Result<Facets, D
                 "maxLength" => {
                     f.max_length = Some(narrow("maxLength", num(&v)?, f.max_length, |n, b| n <= b, "at most")?)
                 }
+                // DFDL allows the pattern facet only on strings (spec 5.2).
+                "pattern" if prim != PrimType::String => match pattern_policy {
+                    InvalidRestrictionPolicy::Error => {
+                        return Err(Diagnostic::sde(format!(
+                            "Pattern restriction is allowed only on xs:string and types derived from it, not on {prim}"
+                        ))
+                        .with_loc(Some(c.loc.clone())));
+                    }
+                    InvalidRestrictionPolicy::Ignore => {}
+                    InvalidRestrictionPolicy::Validate => step_patterns.push(v),
+                },
                 "pattern" => step_patterns.push(v),
                 "enumeration" => enums.push(v),
                 "minInclusive" => f.min_inclusive = Some(val(&v)?),

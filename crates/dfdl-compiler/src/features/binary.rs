@@ -56,7 +56,7 @@ pub fn check_calendar_length(ps: &PropSet, s: &SimpleType, length: &Length) -> R
     Ok(())
 }
 
-pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep, Diagnostic> {
+pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep, Diagnostic> {
     let needs_order = prim != PrimType::HexBinary;
     let byte_order = if needs_order {
         let v = ps.req("byteOrder")?;
@@ -83,7 +83,23 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep
     };
     let decimal_virtual_point = if prim == PrimType::Decimal {
         let v = ps.req("binaryDecimalVirtualPoint")?;
-        v.value.trim().parse::<i32>().map_err(|_| ps.sde("binaryDecimalVirtualPoint must be an integer"))?
+        let n = v.value.trim().parse::<i32>().map_err(|_| ps.sde("binaryDecimalVirtualPoint must be an integer"))?;
+        let t = &l.opts.tunables;
+        if n > t.max_binary_decimal_virtual_point {
+            return Err(ps.sde(format!(
+                "Tunable Limit Exceeded: Property binaryDecimalVirtualPoint {n} is greater than the limit {} \
+                 (tunable maxBinaryDecimalVirtualPoint)",
+                t.max_binary_decimal_virtual_point
+            )));
+        }
+        if n < t.min_binary_decimal_virtual_point {
+            return Err(ps.sde(format!(
+                "Tunable Limit Exceeded: Property binaryDecimalVirtualPoint {n} is less than the limit {} \
+                 (tunable minBinaryDecimalVirtualPoint)",
+                t.min_binary_decimal_virtual_point
+            )));
+        }
+        n
     } else {
         0
     };

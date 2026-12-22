@@ -480,7 +480,7 @@ impl Lowerer {
                 return Err(Diagnostic::sde("xs:restriction needs a base").with_loc(Some(r.loc.clone())));
             }
         };
-        let mut facets = simple::collect_facets(&facet_levels, prim)?;
+        let mut facets = simple::collect_facets(&facet_levels, prim, self.opts.tunables.invalid_restriction_policy)?;
         facets.union_members = union_members;
         Ok(TypeInfo::Simple { prim, chain, facets })
     }

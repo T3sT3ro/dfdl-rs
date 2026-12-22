@@ -9,10 +9,21 @@ use dfdl_ir::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_l
 use dfdl_ir::markup::DelimList;
 use dfdl_ir::{Markup, Prop, Statements, TermCommon};
 
+/// Checks that a property that is only supported with the value 'no' does not have another
+/// value. A missing property means 'no' unless `required`.
+fn only_no(ps: &PropSet, name: &str, required: bool) -> Result<(), Diagnostic> {
+    let value = if required { Some(ps.req(name)?) } else { ps.get(name) };
+    match value.map(|v| v.value.trim()) {
+        None | Some("no") => Ok(()),
+        Some(v @ "yes") => Err(ps.sde(format!("Property {name}='{v}' is not supported"))),
+        Some(v) => Err(ps.sde(format!("Property {name} must be 'yes' or 'no', not '{v}'"))),
+    }
+}
+
 /// Builds the common part of a term. `needs_text` is true when the term itself has text
 /// (text content, separators); markup also makes the encoding required.
 pub fn lower_term_common(
-    _l: &mut Lowerer,
+    l: &mut Lowerer,
     ps: &PropSet,
     description: String,
     statements: Statements,
@@ -51,8 +62,17 @@ pub fn lower_term_common(
         BitOrder::MostSignificantBitFirst => dfdl_io::BitOrder::MostSignificantBitFirst,
         BitOrder::LeastSignificantBitFirst => dfdl_io::BitOrder::LeastSignificantBitFirst,
     };
+    let t = &l.opts.tunables;
+    if t.require_encoding_error_policy_property && encoding.is_some() {
+        ps.req("encodingErrorPolicy")?;
+    }
     let encoding_error_policy =
         ps.enum_or("encodingErrorPolicy", EncodingErrorPolicy::parse, EncodingErrorPolicy::Replace)?;
+    // Bidirectional text (spec 13.3) and floating elements (spec 14.4) are not supported.
+    if encoding.is_some() {
+        only_no(ps, "textBidi", t.require_text_bidi_property)?;
+    }
+    only_no(ps, "floating", t.require_floating_property)?;
     let fill_byte = if has_rep { lower_fill_byte(ps, encoding.as_ref())? } else { None };
     Ok(TermCommon {
         loc: ps.loc.clone(),

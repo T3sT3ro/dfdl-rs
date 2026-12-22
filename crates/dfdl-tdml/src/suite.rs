@@ -191,6 +191,13 @@ impl Suite {
     }
 }
 
+/// Sets a tunable to the text of `n`, if the text is a valid value.
+fn set<T: std::str::FromStr>(tunable: &mut T, n: Node<'_, '_>) {
+    if let Ok(v) = text_of(n).trim().parse() {
+        *tunable = v;
+    }
+}
+
 /// Reads tunables and external variable bindings below `n`.
 pub fn read_config(n: Node<'_, '_>) -> Config {
     let mut c = Config::default();
@@ -209,6 +216,22 @@ pub fn read_config(n: Node<'_, '_>) -> Config {
             }
             "maxBinaryNumberLengthInBits" => {
                 c.tunables.max_binary_number_length_in_bits = text_of(d).trim().parse().ok();
+            }
+            "maxOccursBounds" => set(&mut c.tunables.max_occurs_bounds, d),
+            "maxHexBinaryLengthInBytes" => set(&mut c.tunables.max_hex_binary_length_in_bytes, d),
+            "minBinaryDecimalVirtualPoint" => set(&mut c.tunables.min_binary_decimal_virtual_point, d),
+            "maxBinaryDecimalVirtualPoint" => set(&mut c.tunables.max_binary_decimal_virtual_point, d),
+            "requireTextBidiProperty" => set(&mut c.tunables.require_text_bidi_property, d),
+            "requireFloatingProperty" => set(&mut c.tunables.require_floating_property, d),
+            "requireEncodingErrorPolicyProperty" => set(&mut c.tunables.require_encoding_error_policy_property, d),
+            "invalidRestrictionPolicy" => {
+                use dfdl::InvalidRestrictionPolicy as P;
+                match text_of(d).trim() {
+                    "error" => c.tunables.invalid_restriction_policy = P::Error,
+                    "ignore" => c.tunables.invalid_restriction_policy = P::Ignore,
+                    "validate" => c.tunables.invalid_restriction_policy = P::Validate,
+                    _ => {}
+                }
             }
             "bind" if d.tag_name().namespace() == Some(DAF_NS) => {
                 let name = d.attribute("name").unwrap_or("").trim();
