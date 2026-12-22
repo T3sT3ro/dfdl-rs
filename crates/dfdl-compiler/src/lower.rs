@@ -28,6 +28,8 @@ pub struct Lowerer {
     context: Vec<ElementId>,
     /// The expressions found so far, for the static path checks.
     pub exprs: Vec<paths::ExprUse>,
+    /// The elements that have dfdlx:parseUnparsePolicy, with its value.
+    pub policies: Vec<features::policy::PolicyUse>,
 }
 
 /// One use of an element declaration.
@@ -74,6 +76,7 @@ impl Lowerer {
             stack: Vec::new(),
             context: Vec::new(),
             exprs: Vec::new(),
+            policies: Vec::new(),
         }
     }
 
@@ -93,7 +96,17 @@ impl Lowerer {
                 prefixes.entry(d.tns.clone()).or_insert_with(|| p.to_string());
             }
         }
-        (Schema { elements, roots, variables, tunables: self.opts.tunables, prefixes }, self.warnings)
+        (
+            Schema {
+                elements,
+                roots,
+                variables,
+                tunables: self.opts.tunables,
+                prefixes,
+                parse_unparse_policy: Default::default(),
+            },
+            self.warnings,
+        )
     }
 
     pub fn qname_at(&self, doc: DocId, e: &XmlElement, lexical: &str) -> Result<QName, Diagnostic> {
@@ -196,6 +209,7 @@ impl Lowerer {
         let id = ElementId(self.elements.len() as u32);
         self.elements.push(None);
         self.context.push(id);
+        features::policy::record(self, &ps, id)?;
 
         // Statements from the simple types, the declaration and the reference.
         let mut stmt_sources: Vec<(Arc<XmlElement>, DocId)> = Vec::new();

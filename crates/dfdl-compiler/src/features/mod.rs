@@ -8,6 +8,7 @@ pub mod length;
 pub mod nil;
 pub mod occurs;
 pub mod paths;
+pub mod policy;
 pub mod rep_type;
 pub mod simple;
 pub mod statements;

@@ -75,11 +75,11 @@ fn read_format_element(e: &XmlElement, doc: DocId, map: &mut PropMap) -> Result<
         }
     }
     for p in e.elements() {
-        if p.is(ns::DFDL, "property") || p.is(ns::DFDLX, "property") {
+        if p.is(ns::DFDL, "property") || p.is(ns::DFDLX, "property") || p.is(ns::DAF, "property") {
             let name = p.attr("name").ok_or_else(|| {
                 Diagnostic::sde("dfdl:property requires a name attribute").with_loc(Some(p.loc.clone()))
             })?;
-            let key = if p.name.ns == ns::DFDLX { format!("dfdlx:{name}") } else { name.to_string() };
+            let key = if p.name.ns == ns::DFDL { name.to_string() } else { format!("dfdlx:{name}") };
             insert(map, key, PropVal { value: p.text(), loc: p.loc.clone(), scope: p.scope.clone(), doc })?;
         }
     }
