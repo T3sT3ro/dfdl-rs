@@ -1,12 +1,12 @@
 //! Static checks of the paths in expressions (spec 18 and the list of Schema Definition
 //! Errors in appendix B): every step must name an element that the schema can have at
-//! that place, a relative path must not go above the root, and a predicate can only
-//! index an array.
+//! that place, a relative path must not go above the root, a predicate can only index an
+//! array, and a path where one value is expected must not go to an array without an index.
 
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::{Diagnostic, SchemaLoc};
 use dfdl_expr::CompiledExpr;
-use dfdl_expr::ast::{Axis, Expr, Func, NodeTest, Path, Step};
+use dfdl_expr::ast::{Axis, BinaryOp, Expr, Func, NodeTest, Path, Step};
 use dfdl_ir::{Content, ElementId, Schema, Term};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -117,30 +117,53 @@ struct Checker<'a> {
 }
 
 impl Checker<'_> {
+    /// Checks an expression whose paths must each return at most one element.
     fn expr(&self, e: &Expr) -> Result<(), String> {
+        self.expr_in(e, false)
+    }
+
+    /// Checks an expression. With `many`, a path may return several elements.
+    fn expr_in(&self, e: &Expr, many: bool) -> Result<(), String> {
         match e {
             Expr::Literal(_) | Expr::Variable(_) => Ok(()),
-            Expr::Path(p) => self.path(p).map(drop),
+            Expr::Path(p) => {
+                let (_, array) = self.walk(p)?;
+                match array {
+                    // Spec 18.3: one value is expected, not a sequence of several.
+                    Some(step) if !many => Err(format!(
+                        "Query-style paths are not supported where one value is expected: the path '{p}' can \
+                         return more than one element, because {step} is an array and has no index"
+                    )),
+                    _ => Ok(()),
+                }
+            }
             Expr::Filter { base, predicate } => {
-                self.expr(base)?;
+                self.expr_in(base, many)?;
                 self.expr(predicate)
             }
             Expr::FunctionCall(f) => {
-                f.args.iter().try_for_each(|a| self.expr(a))?;
+                // These functions take a sequence, or its effective boolean value.
+                let many = matches!(
+                    f.func,
+                    Func::Count | Func::Exists | Func::Empty | Func::ExactlyOne | Func::Not | Func::Boolean
+                );
+                f.args.iter().try_for_each(|a| self.expr_in(a, many))?;
                 if f.func == Func::Count {
                     self.count_argument(&f.args[0])?;
                 }
                 Ok(())
             }
             Expr::Unary { operand, .. } => self.expr(operand),
-            Expr::Binary { left, right, .. } => {
-                self.expr(left)?;
-                self.expr(right)
+            Expr::Binary { op, left, right } => {
+                // The operands of 'and' and 'or' are effective boolean values.
+                let many = matches!(op, BinaryOp::And | BinaryOp::Or);
+                self.expr_in(left, many)?;
+                self.expr_in(right, many)
             }
             Expr::If { condition, then_branch, else_branch } => {
-                self.expr(condition)?;
-                self.expr(then_branch)?;
-                self.expr(else_branch)
+                self.expr_in(condition, true)?;
+                self.expr_in(then_branch, many)?;
+                self.expr_in(else_branch, many)
             }
         }
     }
@@ -160,9 +183,17 @@ impl Checker<'_> {
         Ok(())
     }
 
-    /// The element declarations that a path can reach. `None` is the document node.
+    /// The element declarations that a path can reach.
     fn path(&self, p: &Path) -> Result<Vec<ElementId>, String> {
+        self.walk(p).map(|(ids, _)| ids)
+    }
+
+    /// The element declarations that a path can reach, and the first step that goes down to
+    /// an array without an index, if any.
+    fn walk(&self, p: &Path) -> Result<(Vec<ElementId>, Option<String>), String> {
+        // `None` is the document node.
         let mut current: Vec<Option<ElementId>> = if p.absolute { vec![None] } else { vec![Some(self.u.context)] };
+        let mut array = None;
         for step in &p.steps {
             let mut next: Vec<ElementId> = Vec::new();
             for c in &current {
@@ -201,9 +232,13 @@ impl Checker<'_> {
                     ));
                 }
             }
+            let is_array = |id: &ElementId| self.schema.element(*id).occurs.max != Some(1);
+            if array.is_none() && step.axis == Axis::Child && step.predicate.is_none() && next.iter().any(is_array) {
+                array = Some(step.message_name());
+            }
             current = next.into_iter().map(Some).collect();
         }
-        Ok(current.into_iter().flatten().collect())
+        Ok((current.into_iter().flatten().collect(), array))
     }
 
     fn axis(&self, from: Option<ElementId>, step: &Step, p: &Path) -> Result<Vec<ElementId>, String> {
