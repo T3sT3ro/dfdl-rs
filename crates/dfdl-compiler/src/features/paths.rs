@@ -31,11 +31,19 @@ pub fn check(schema: &Schema, uses: &[ExprUse]) -> Result<(), Diagnostic> {
         c.expr(&u.expr.ast).map_err(|m| sde(u, m))?;
     }
     // An expression in a shared group has a use for each place of the group. Its fn:count
-    // argument must be an array or an optional element in at least one of them.
-    for ((.., arg), (repeats, index)) in counts.into_inner() {
-        if !repeats {
+    // argument must be an array in all of them, or in none, as in Daffodil, and an array or
+    // an optional element in at least one.
+    for ((.., arg), c) in counts.into_inner() {
+        if c.array && (c.optional || c.scalar) {
+            let m = format!(
+                "The argument '{arg}' of fn:count is ambiguous: the expression is in a group that is used in \
+                 several places, and the argument is an array in some of them, but not in all"
+            );
+            return Err(sde(&uses[c.index], m));
+        }
+        if !c.array && !c.optional {
             let m = format!("The argument of fn:count must be a path to an array or optional element, not '{arg}'");
-            return Err(sde(&uses[index], m));
+            return Err(sde(&uses[c.index], m));
         }
     }
     Ok(())
@@ -43,6 +51,19 @@ pub fn check(schema: &Schema, uses: &[ExprUse]) -> Result<(), Diagnostic> {
 
 /// A call of fn:count: where its expression is in the schema, and its argument.
 type CountKey = (String, u32, u32, String);
+
+/// What the argument of a call of fn:count is in the places of the expression.
+#[derive(Default)]
+struct CountArg {
+    /// An array in some place.
+    array: bool,
+    /// An optional element in some place.
+    optional: bool,
+    /// Something else in some place.
+    scalar: bool,
+    /// The first use of the expression.
+    index: usize,
+}
 
 /// Checks that every path of a dfdl:occursCount expression starts at the root or with an
 /// upward step. Other relative paths start at the element whose occurrences are counted,
@@ -145,7 +166,7 @@ struct Checker<'a> {
     index: usize,
     /// For each call of fn:count: whether its argument is an array or an optional element
     /// in some use, and the first use.
-    counts: &'a RefCell<BTreeMap<CountKey, (bool, usize)>>,
+    counts: &'a RefCell<BTreeMap<CountKey, CountArg>>,
 }
 
 impl Checker<'_> {
@@ -266,15 +287,23 @@ impl Checker<'_> {
     /// Records whether the argument of fn:count is a path to an array or an optional
     /// element (appendix B).
     fn count_argument(&self, arg: &Expr) -> Result<(), String> {
-        let repeats = match arg {
-            Expr::Path(p) if p.steps.last().is_some_and(|s| s.predicate.is_none()) => {
-                self.path(p)?.iter().any(|id| self.schema.element(*id).is_array_or_optional())
-            }
-            _ => false,
-        };
         let loc = &self.u.loc;
         let key = (loc.doc.to_string(), loc.line, loc.column, arg.to_string());
-        self.counts.borrow_mut().entry(key).or_insert((false, self.index)).0 |= repeats;
+        let mut counts = self.counts.borrow_mut();
+        let c = counts.entry(key).or_insert(CountArg { index: self.index, ..Default::default() });
+        match arg {
+            Expr::Path(p) if p.steps.last().is_some_and(|s| s.predicate.is_none()) => {
+                for id in self.path(p)? {
+                    let e = self.schema.element(id);
+                    match (e.is_array(), e.is_array_or_optional()) {
+                        (true, _) => c.array = true,
+                        (false, true) => c.optional = true,
+                        (false, false) => c.scalar = true,
+                    }
+                }
+            }
+            _ => c.scalar = true,
+        }
         Ok(())
     }
 
