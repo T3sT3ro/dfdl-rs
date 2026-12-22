@@ -114,6 +114,11 @@ impl Infoset {
         InfosetMark { len: self.nodes.len() as u32, parent: parent.map(|p| (p, self.node(p).children.len() as u32)) }
     }
 
+    /// The first node that was added after `mark`.
+    pub fn first_since(&self, mark: InfosetMark) -> Option<NodeId> {
+        ((mark.len as usize) < self.nodes.len()).then_some(NodeId(mark.len))
+    }
+
     /// Removes every node that was added after `mark`.
     pub fn reset(&mut self, mark: InfosetMark) {
         self.nodes.truncate(mark.len as usize);
