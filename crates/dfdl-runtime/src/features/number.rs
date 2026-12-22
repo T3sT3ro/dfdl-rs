@@ -62,7 +62,10 @@ pub fn parse(text: &str, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
         return parse_base(text, prim, n.base);
     }
     let lax = n.check == CheckPolicy::Lax;
-    if n.zero_reps.iter().any(|z| eq(z, text, n.ignore_case) || lax && eq(z.trim(), text.trim(), n.ignore_case)) {
+    if n.zero_reps
+        .iter()
+        .any(|z| z.matches_text(text, n.ignore_case) || lax && z.matches_text(text.trim(), n.ignore_case))
+    {
         return Value::Integer(BigInt::from(0)).cast_to(prim).map_err(|_| fail());
     }
     // Infinity and NaN match without regard to case, as in ICU.
@@ -476,7 +479,7 @@ pub fn format(v: &Value, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
     if let Some(z) = n.zero_reps.first()
         && d.sign() == num_bigint::Sign::NoSign
     {
-        return Ok(z.clone());
+        return Ok(z.unparse_text("\n"));
     }
     if n.pattern.leading_p > 0 {
         return format_leading_p(&d, &n.pattern);

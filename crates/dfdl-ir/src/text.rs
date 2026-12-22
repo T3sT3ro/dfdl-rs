@@ -2,7 +2,7 @@
 
 use crate::Prop;
 use crate::calendar_pattern;
-use crate::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_list};
+use crate::literals::{EntityRules, Literal, LiteralPart, parse_literal, parse_literal_list};
 use crate::number_pattern::NumberPattern;
 use dfdl_core::props::{
     CalendarPatternKind, CheckPolicy, EscapeKind, GenerateEscape, Justification, RoundingMode, TextNumberRep,
@@ -62,7 +62,8 @@ pub struct TextNumber {
     pub exponent_rep: Option<Prop<String>>,
     pub infinity_rep: String,
     pub nan_rep: String,
-    pub zero_reps: Vec<String>,
+    /// textStandardZeroRep. The whitespace classes stay, so that parsing can match them.
+    pub zero_reps: Vec<Literal>,
     /// dfdl:ignoreCase: the reps and the exponent are matched without regard to case.
     pub ignore_case: bool,
     /// textNumberRounding 'explicit' with this mode and increment.
@@ -166,7 +167,7 @@ pub fn separator_char(prop: &str, v: &str) -> Result<char, String> {
 
 /// The value of textStandardZeroRep: a list of literals, decoded to text. The whitespace
 /// classes are allowed; %NL; and byte entities are not.
-pub fn zero_reps(v: &str) -> Result<Vec<String>, String> {
+pub fn zero_reps(v: &str) -> Result<Vec<Literal>, String> {
     let lits = parse_literal_list(v, EntityRules::DELIMITER)?;
     for p in lits.iter().flat_map(|l| &l.parts) {
         match p {
@@ -177,7 +178,7 @@ pub fn zero_reps(v: &str) -> Result<Vec<String>, String> {
             _ => {}
         }
     }
-    Ok(lits.iter().map(|l| l.unparse_text("\n")).collect())
+    Ok(lits)
 }
 
 /// Checks that the text number properties that apply have distinct values (Daffodil
@@ -203,7 +204,7 @@ pub fn check_distinct(
         add("textStandardNaNRep", Some(n.nan_rep.clone()));
     }
     for z in &n.zero_reps {
-        add("textStandardZeroRep", Some(z.clone()));
+        add("textStandardZeroRep", Some(z.unparse_text("\n")));
     }
     let key = |v: &str| if n.ignore_case { v.to_lowercase() } else { v.to_string() };
     let mut clashing: Vec<&str> = Vec::new();
