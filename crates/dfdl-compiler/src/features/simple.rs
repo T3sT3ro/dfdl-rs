@@ -129,7 +129,7 @@ pub fn lower_prefix_element(l: &mut Lowerer, q: &QName, g: Global) -> Result<Ele
     decl.attrs.retain(|a| a.name.local != "type");
     decl.children.push(dfdl_core::xml::XmlNode::Element(st));
     let u = ElemUse { decl: Arc::new(decl), decl_doc: g.doc, global: false, reference: None };
-    let id = l.lower_element(u, Ctx { hidden: true })?;
+    let id = l.lower_element(u, Ctx { hidden: true, prefix: true })?;
     let e = l.elements[id.0 as usize].as_ref().unwrap();
     if !matches!(e.length, dfdl_ir::Length::Explicit { length: dfdl_ir::Prop::Const(_), .. }) {
         return Err(Diagnostic::sde(format!("dfdl:prefixLengthType {q} must have a fixed length"))
