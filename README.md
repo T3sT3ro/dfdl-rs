@@ -128,6 +128,16 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 ./target/release/dfdl test conformance/daffodil/resources --write-baseline conformance/baseline.txt
 ```
 
+### Web visualizer
+
+A page that shows the schema, the infoset and the data side by side. Selecting an element highlights its bytes, and clicking a byte selects the element. The processor runs in the browser as WebAssembly; nothing is uploaded.
+
+```sh
+rustup target add wasm32-unknown-unknown
+./scripts/build-web.sh
+python3 -m http.server -d web    # then open http://localhost:8000
+```
+
 ## Crates
 
 | Crate | Role |
@@ -142,6 +152,7 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 | `dfdl-tdml` | Runner for TDML test files |
 | `dfdl` | Library facade: compile a schema, parse and unparse data |
 | `dfdl-cli` | The `dfdl` command |
+| `dfdl-wasm` | WebAssembly interface for the [web visualizer](web) |
 | `dfdl-codegen` | Code generation (not started) |
 
 See [docs/architecture.md](docs/architecture.md) for how they fit together.

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>dfdl-rs visualizer</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>dfdl-rs visualizer</h1>
+    <label>Example
+      <select id="example">
+        <option value="">Choose…</option>
+      </select>
+    </label>
+    <label>Schema files <input type="file" id="schema-files" multiple accept=".xsd,.xml"></label>
+    <label>Main schema <select id="main"></select></label>
+    <label>Root <select id="root"></select></label>
+    <label>Data <input type="file" id="data-file"></label>
+    <span id="status" role="status">Loading the processor…</span>
+  </header>
+
+  <main>
+    <section>
+      <h2>Schema</h2>
+      <div id="schema-tree" class="tree"></div>
+    </section>
+    <section>
+      <h2>Infoset
+        <span class="tabs">
+          <button type="button" data-view="tree" class="active">Tree</button>
+          <button type="button" data-view="xml">XML</button>
+        </span>
+      </h2>
+      <div id="infoset-tree" class="tree"></div>
+      <pre id="xml" hidden></pre>
+    </section>
+    <section class="data">
+      <h2>Data <span id="data-name" class="muted"></span></h2>
+      <div id="hex" tabindex="0">
+        <div id="hex-spacer"><div id="hex-rows"></div></div>
+      </div>
+      <div id="hover" class="muted"></div>
+    </section>
+  </main>
+
+  <footer>
+    <div id="details" class="muted">Select an element in the schema, the infoset or the data.</div>
+    <ul id="messages"></ul>
+  </footer>
+</body>
+</html>
