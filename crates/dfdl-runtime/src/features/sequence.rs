@@ -27,7 +27,15 @@ pub struct SepState {
 
 impl SepState {
     fn parse_sep(&self, st: &mut PState<'_>) -> PResult<bool> {
-        markup::parse_markup(st, &self.tc, &self.lits)
+        st.align(self.tc.charset.alignment_bits() as u64)?;
+        let Some((_, end)) = markup::match_longest(st, &self.tc, &self.lits, st.pos) else { return Ok(false) };
+        // Spec 12.2: across all delimiter candidates, the longest match is found. A longer
+        // delimiter of an enclosing component at the same position is not this separator.
+        if markup::longest_delimiter(st, &self.tc, st.pos).is_some_and(|(e, _)| e > end) {
+            return Ok(false);
+        }
+        st.pos = end;
+        Ok(true)
     }
 
     fn before(&self, st: &mut PState<'_>) -> PResult<bool> {
@@ -59,7 +67,18 @@ impl SepState {
             SeparatorPosition::Infix => "infix",
             SeparatorPosition::Postfix => "postfix",
         };
-        st.pe_for(&self.what, markup::not_found(st, &self.tc, &format!("{position} separator"), &self.lits))
+        let kind = format!("{position} separator");
+        // A longer delimiter of an enclosing component can hide the separator (spec 12.2).
+        if let Some((_, lit)) = markup::longest_delimiter(st, &self.tc, st.pos)
+            && !self.lits.contains(lit)
+        {
+            let m = format!(
+                "Delimiter not found: was looking for the {kind} {} but found the enclosing delimiter '{lit}' instead",
+                markup::describe(&self.lits)
+            );
+            return st.pe_for(&self.what, m);
+        }
+        st.pe_for(&self.what, markup::not_found(st, &self.tc, &kind, &self.lits))
     }
 }
 

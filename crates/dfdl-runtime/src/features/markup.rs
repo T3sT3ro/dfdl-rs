@@ -203,6 +203,21 @@ pub fn push_frame(st: &mut PState<'_>, kind: DelimKind, delims: Vec<Literal>, tc
     st.delims.push(DelimFrame { kind, delims, charset: tc.charset, ignore_case: tc.ignore_case });
 }
 
+/// The longest in-scope terminating delimiter that matches at `pos`, and the end of its
+/// match.
+pub fn longest_delimiter<'a>(st: &'a PState<'_>, tc: &TextCtx, pos: u64) -> Option<(u64, &'a Literal)> {
+    st.delims
+        .iter()
+        .flat_map(|f| {
+            let ftc = TextCtx { charset: f.charset, ignore_case: f.ignore_case, ..*tc };
+            f.delims
+                .iter()
+                .filter(|l| !l.can_match_empty())
+                .filter_map(move |l| match_literal(st, &ftc, l, pos).map(|end| (end, l)))
+        })
+        .max_by_key(|(end, _)| *end)
+}
+
 /// True if any in-scope terminating delimiter matches at `pos`.
 pub fn delimiter_at(st: &PState<'_>, tc: &TextCtx, pos: u64) -> bool {
     st.delims.iter().rev().any(|f| {

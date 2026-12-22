@@ -286,9 +286,6 @@ org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdm
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: fillByte_04
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: leadingSkip2
 org/apache/daffodil/section12/aligned_data/Aligned_Data.tdml: test_prefix_alignment_0
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Infix
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Postfix
-org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: ReqFieldMissingAndSepIsPrefixOfTerminator_Prefix
 org/apache/daffodil/section12/delimiter_properties/DelimiterProperties.tdml: delims_ignorecase_02
 org/apache/daffodil/section12/lengthKind/DelimitedTests.tdml: NumSeq_10
 org/apache/daffodil/section12/lengthKind/DelimitedTests.tdml: NumSeq_13a
@@ -350,7 +347,6 @@ org/apache/daffodil/section15/choice_groups/choice.tdml: choice_with_inputvaluec
 org/apache/daffodil/section15/choice_groups/choice.tdml: nestedChoice2
 org/apache/daffodil/section15/choice_groups/choice1773.tdml: queryStyle1
 org/apache/daffodil/section15/choice_groups/choice2736.tdml: choiceAmbiguousUPA
-org/apache/daffodil/section16/array_optional_elem/ArrayOptionalElem.tdml: occursCountKindImplicitSeparators05
 org/apache/daffodil/section16/array_optional_elem/UnparseArrayExpressionConstant.tdml: exprReqAbsentArray_01
 org/apache/daffodil/section17/calc_value_properties/AR.tdml: AR000
 org/apache/daffodil/section17/calc_value_properties/inputValueCalc.tdml: InputValueCalc_circular_ref
