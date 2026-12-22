@@ -91,6 +91,17 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep,
     } else {
         BinaryNumberRep::Binary
     };
+    // The spec's table of binaryNumberRep values permits bcd for xs:integer and xs:decimal,
+    // but not for the signed types of fixed size (spec 13.7).
+    if number_rep == BinaryNumberRep::Bcd
+        && matches!(prim, PrimType::Long | PrimType::Int | PrimType::Short | PrimType::Byte)
+    {
+        return Err(ps.sde(format!(
+            "xs:{} is not an allowed type for bcd: binaryNumberRep 'bcd' needs xs:integer, xs:decimal or an \
+             unsigned type",
+            prim.xsd_name()
+        )));
+    }
     let float_rep = if matches!(prim, PrimType::Float | PrimType::Double) {
         ps.enum_or("binaryFloatRep", BinaryFloatRep::parse, BinaryFloatRep::Ieee)?
     } else {

@@ -80,10 +80,6 @@ org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_fac
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_for_annotations
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
 org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
-org/apache/daffodil/section13/packed/packed.tdml: bcdCharset07
-org/apache/daffodil/section13/packed/packed.tdml: bcdCharset08
-org/apache/daffodil/section13/packed/packed.tdml: bcdCharset09
-org/apache/daffodil/section13/packed/packed.tdml: bcdCharset10
 org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: textNumberRoundingIncrement3
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: long_form_pad_char
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: short_form_pad_char
