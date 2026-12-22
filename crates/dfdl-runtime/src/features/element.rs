@@ -821,7 +821,7 @@ fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId, 
     st.infoset.node_mut(node).value_range = Some((start, st.pos));
     if let Some(region) = unparse_region(st, e, node, tc)? {
         let Region::Bits(bits) = region else {
-            return Err(st.sde(what, "lengthUnits 'characters' needs a fixed-width encoding for complex elements"));
+            return Err(st.sde(what, length::characters_of_complex(e, tc)));
         };
         let used = st.pos - start;
         if used > bits {

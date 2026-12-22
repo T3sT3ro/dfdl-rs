@@ -129,6 +129,15 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
     let pattern =
         number_pattern::parse(&pattern_text).map_err(|m| ps.sde(format!("Invalid textNumberPattern: {m}")))?;
     let check = ps.enum_or("textNumberCheckPolicy", CheckPolicy::parse, CheckPolicy::Lax)?;
+    // Spec 13.6.1.1: 'V' and 'P' are only used with decimal, float and double types.
+    let scaled = pattern.virtual_decimals > 0 || pattern.leading_p > 0 || pattern.trailing_p > 0;
+    if scaled && !matches!(prim, PrimType::Decimal | PrimType::Float | PrimType::Double) {
+        return Err(ps.sde(format!(
+            "dfdl:textNumberPattern '{}' has 'V' or 'P', which can only be used with xs:decimal, xs:float and \
+             xs:double, not with {prim}",
+            pattern_text.trim()
+        )));
+    }
     if rep == TextNumberRep::Zoned {
         check_zoned_pattern(ps, &pattern_text, prim, check)?;
     }

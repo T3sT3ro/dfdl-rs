@@ -312,7 +312,12 @@ impl<'a> PState<'a> {
     pub fn use_bit_order(&mut self, bo: BitOrder, what: &str) -> PResult<()> {
         if bo != self.bit_order {
             if !self.pos.is_multiple_of(8) {
-                return Err(self.sde(what, "dfdl:bitOrder can only change on a byte boundary"));
+                let m = format!(
+                    "dfdl:bitOrder can only change on a byte boundary, but the position is bit {} of the data \
+                     (counting from 1)",
+                    self.pos + 1
+                );
+                return Err(self.sde(what, m));
             }
             self.bit_order = bo;
         }
