@@ -76,6 +76,8 @@ pub struct Item<'s> {
     /// The name of an optional element that occurs at most once. In a positional
     /// sequence it must keep its separator unless it is trailing.
     pub single_optional: Option<&'s str>,
+    /// The item is a group, not an element.
+    pub group: bool,
 }
 
 impl<'s> Item<'s> {
@@ -88,9 +90,10 @@ impl<'s> Item<'s> {
                     array: e.occurs.max != Some(1),
                     empty_is_absent: e.empty_is_absent,
                     single_optional: (e.occurs.min == 0 && e.occurs.max == Some(1)).then_some(e.name.local.as_str()),
+                    group: false,
                 }
             }
-            _ => Item { can_be_empty: true, array: false, empty_is_absent: false, single_optional: None },
+            _ => Item { can_be_empty: true, array: false, empty_is_absent: false, single_optional: None, group: true },
         }
     }
 }
@@ -190,7 +193,7 @@ pub fn optional_item(
     f: impl FnOnce(&mut PState<'_>) -> PResult<()>,
 ) -> PResult<Optional> {
     let m = st.mark();
-    st.pous.push(Pou::default());
+    st.pous.push(Pou { resolved: false, group: item.group });
     let r = (|| -> PResult<(u64, u64)> {
         if let Some(s) = sep.as_ref()
             && !s.before(st)?
@@ -279,7 +282,7 @@ fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> P
     let parent = st.parent.ok_or_else(|| st.sde(what, "An unordered sequence must be inside an element"))?;
     let first = st.infoset.node(parent).children.len();
     let mut counts = vec![0u64; members.len()];
-    let item = Item { can_be_empty: false, array: true, empty_is_absent: false, single_optional: None };
+    let item = Item { can_be_empty: false, array: true, empty_is_absent: false, single_optional: None, group: false };
     loop {
         let before = st.pos;
         let mut chosen = None;
