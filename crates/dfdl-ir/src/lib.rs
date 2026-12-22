@@ -326,9 +326,17 @@ pub struct SimpleType {
     /// `dfdlx:objectKind="bytes"`). The data is read and written like xs:hexBinary, and the
     /// infoset holds the URI where a blob store keeps it.
     pub blob: bool,
+    /// Daffodil's `dfdlx:runtimeProperties`: key-value pairs for the infoset adapters.
+    pub runtime_properties: BTreeMap<String, String>,
 }
 
 impl SimpleType {
+    /// An XML infoset holds the value of this string as XML: Daffodil's
+    /// `dfdlx:runtimeProperties="stringAsXml=true"`.
+    pub fn string_as_xml(&self) -> bool {
+        self.prim == PrimType::String && self.runtime_properties.get("stringAsXml").is_some_and(|v| v == "true")
+    }
+
     /// True for numbers and calendars with a packed decimal representation: packed, BCD or
     /// IBM 4690 packed.
     pub fn is_packed(&self) -> bool {

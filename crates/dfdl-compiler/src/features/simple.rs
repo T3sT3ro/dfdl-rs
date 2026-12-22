@@ -9,6 +9,7 @@ use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
 use dfdl_core::{Diagnostic, PrimType, QName, Value};
 use dfdl_ir::{ElementId, Facets, InvalidRestrictionPolicy, SimpleType};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub fn lower(
@@ -18,6 +19,7 @@ pub fn lower(
     facets: Facets,
     has_rep: bool,
 ) -> Result<SimpleType, Diagnostic> {
+    let runtime_properties = runtime_properties(ps)?;
     if !has_rep {
         return Ok(SimpleType {
             prim,
@@ -26,6 +28,7 @@ pub fn lower(
             binary: None,
             facets,
             blob: false,
+            runtime_properties,
         });
     }
     let blob = prim == PrimType::AnyUri && is_blob(ps)?;
@@ -50,7 +53,26 @@ pub fn lower(
     } else {
         None
     };
-    Ok(SimpleType { prim, representation, text, binary, facets, blob })
+    Ok(SimpleType { prim, representation, text, binary, facets, blob, runtime_properties })
+}
+
+/// Daffodil's dfdlx:runtimeProperties, a space-separated list of `key=value` pairs.
+fn runtime_properties(ps: &PropSet) -> Result<BTreeMap<String, String>, Diagnostic> {
+    let mut map = BTreeMap::new();
+    let Some(list) = ps.get("dfdlx:runtimeProperties") else { return Ok(map) };
+    for pair in list.value.split_whitespace() {
+        match pair.split_once('=') {
+            Some((k, v)) if !k.is_empty() && !v.is_empty() && !v.contains('=') => {
+                map.insert(k.to_string(), v.to_string());
+            }
+            _ => {
+                return Err(ps.sde(format!(
+                    "dfdlx:runtimeProperties must be a space-separated list of \"key=value\" pairs: \"{pair}\" is invalid"
+                )));
+            }
+        }
+    }
+    Ok(map)
 }
 
 /// Whether an xs:anyURI element is a large binary object (Daffodil's dfdlx:objectKind).
