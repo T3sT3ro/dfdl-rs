@@ -10,4 +10,4 @@ TDML test suites and base schemas from [Apache Daffodil](https://github.com/apac
 
 The files are unmodified. To update them, run `scripts/fetch-daffodil-tests.sh <tag>`.
 
-`ignored.txt` lists the test cases that Daffodil's tests mark `@Ignore`, so that its build does not run them. `scripts/daffodil-ignored-tests.py` reads them from `daffodil-test/src/test/scala`.
+`ignored.txt` lists the test cases that Daffodil's build does not run: its tests mark them `@Ignore`, or have no test for them. `scripts/daffodil-ignored-tests.py` reads them from `daffodil-test/src/test/scala`.

@@ -52,7 +52,7 @@ struct Args {
     #[arg(long = "report", value_name = "FILE")]
     report: Option<PathBuf>,
 
-    /// Test cases that Daffodil does not run (@Ignore); they count as skipped when they fail
+    /// Test cases that Daffodil's build does not run; they count as skipped when they fail
     #[arg(long = "ignored", value_name = "FILE", default_value = IGNORED)]
     ignored: PathBuf,
 
@@ -103,7 +103,7 @@ fn run(args: Args) -> Result<ExitCode, String> {
         let list = if args.verbose { ":" } else { " (list them with -v)" };
         let _ = writeln!(
             o,
-            "{} of the skipped test cases fail, but Daffodil marks them @Ignore and does not run them either{list}",
+            "{} of the skipped test cases fail, but Daffodil's build does not run them either{list}",
             ignored.len()
         );
         if args.verbose {
@@ -165,7 +165,7 @@ fn skip_ignored(done: &mut [SuiteResult], roots: &[PathBuf], ignored: &BTreeSet<
             if ignored.contains(&case) {
                 let message = r.message.replace('\n', " ");
                 r.status = Status::Skip;
-                r.message = format!("Daffodil does not run this test case (@Ignore). It fails: {message}");
+                r.message = format!("Daffodil's build does not run this test case. It fails: {message}");
                 skipped.push((case, message));
             }
         }
@@ -234,7 +234,7 @@ fn report(
         "# Conformance report\n\nResults of the Apache Daffodil TDML suites: \
          **{tp} passed, {tf} failed, {tk} skipped**. {tw} of the passed test cases report the \
          expected kind of error, but with other text than the test case expects. {ignored} of the \
-         skipped test cases fail, but Daffodil marks them `@Ignore` and does not run them either.\n\n"
+         skipped test cases fail, but Daffodil's build does not run them either.\n\n"
     );
     if let Some(c) = comparison {
         let mut list = |title: &str, cases: &[String], none: &str| {
