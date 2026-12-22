@@ -128,7 +128,7 @@ Schema context: element x Location line 24 column 15 in .../examples/points/poin
 ./target/release/dfdl test conformance/daffodil/resources --write-baseline conformance/baseline.txt
 ```
 
-Error messages are not part of the DFDL spec. A test case that expects an error passes when it gets an error of the expected kind that has most of the expected words and all of the expected numbers, even if the text differs. `--wording` lists these test cases.
+Error messages are not part of the DFDL spec. A test case that expects an error passes when it gets an error of the expected kind, if the test case names one, that has most of the expected words and all of the expected numbers, even if the text differs. `--wording` lists these test cases.
 
 ### Web visualizer
 

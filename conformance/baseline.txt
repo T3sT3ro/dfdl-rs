@@ -12,7 +12,6 @@ org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: parse_charsets3
 org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: unparse_charsets
 org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: unparse_charsets2
 org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: unparse_charsets3
-org/apache/daffodil/charsets/TestBitsCharsetDefinition.tdml: verify_error_message
 org/apache/daffodil/extensions/choiceBranchRanges/choiceBranchKeyRanges.tdml: choiceBranchKeyRanges_01
 org/apache/daffodil/extensions/choiceBranchRanges/choiceBranchKeyRanges.tdml: choiceBranchKeyRanges_badOrder_01
 org/apache/daffodil/extensions/choiceBranchRanges/choiceBranchKeyRanges.tdml: choiceBranchKeyRanges_nonintDispatch_01
@@ -256,8 +255,6 @@ org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_test
 org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_testFacets2_02
 org/apache/daffodil/section02/validation_errors/Validation.tdml: validation_testFacets3_01
 org/apache/daffodil/section05/dfdl_xsdl_subset/DFDLSubset.tdml: badSeq
-org/apache/daffodil/section05/facets/Facets.tdml: checkMaxInclusive_Fail_MaxInt
-org/apache/daffodil/section05/facets/Facets.tdml: checkMinInclusive_Fail_MinInt
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum06
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum08
 org/apache/daffodil/section05/facets/Facets.tdml: facetPattern03
@@ -270,7 +267,6 @@ org/apache/daffodil/section05/facets/Facets.tdml: maxLength07
 org/apache/daffodil/section05/facets/Facets.tdml: maxLength08
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx08
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx08b
-org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx10
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx15
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx16
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx17
@@ -360,9 +356,7 @@ org/apache/daffodil/section06/entities/Entities.tdml: whitespace_01
 org/apache/daffodil/section06/entities/Entities.tdml: whitespace_03
 org/apache/daffodil/section06/entities/Entities.tdml: whitespace_05
 org/apache/daffodil/section06/entities/charClassEntities.tdml: doubleNL2
-org/apache/daffodil/section06/entities/entities_01.tdml: entity_fail_04
 org/apache/daffodil/section06/entities/entities_01.tdml: entity_fail_06
-org/apache/daffodil/section06/namespaces/includeImport.tdml: generalFormat04
 org/apache/daffodil/section06/namespaces/multiFile.tdml: importWithOverlappingNSPrefixes2
 org/apache/daffodil/section06/namespaces/namespaces.tdml: combinations_02
 org/apache/daffodil/section06/namespaces/namespaces.tdml: error_messages_01
@@ -428,7 +422,6 @@ org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: dafProperty2
 org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: dfdlxProperty1
 org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: dfdlxProperty2
 org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: encodingEmptyFail
-org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: overlappingProperties2
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_nonConstantExpression_setVar_err2
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_ref_infoset_err
 org/apache/daffodil/section07/variables/variables.tdml: doubleSetErr
@@ -444,8 +437,6 @@ org/apache/daffodil/section07/variables/variables.tdml: varInstance_10
 org/apache/daffodil/section07/variables/variables.tdml: var_end_path
 org/apache/daffodil/section07/variables/variables.tdml: var_in_path
 org/apache/daffodil/section07/variables/variables_01.tdml: doubleSetErr_d
-org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: property_scoping_09
-org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: property_scoping_10
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: property_scoping_11
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: refElementFormFail
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: unparse_property_scoping_11
@@ -547,7 +538,6 @@ org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_pl_t
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_trailingskip_err
 org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06
-org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_tooLongFailure
 org/apache/daffodil/section13/boolean/boolean.tdml: booleanInputValueCalcError
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_04
 org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
@@ -572,12 +562,9 @@ org/apache/daffodil/section13/text_number_props/TextStandardBase.tdml: non_base_
 org/apache/daffodil/section13/zoned/pv.tdml: bad_byte_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: vpattern_09
 org/apache/daffodil/section13/zoned/pv.tdml: vpattern_ZZZ
-org/apache/daffodil/section13/zoned/pv.tdml: vpattern_bad_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_double_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_float_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01
-org/apache/daffodil/section13/zoned/zoned.tdml: zoned_double_fail01
-org/apache/daffodil/section13/zoned/zoned.tdml: zoned_float_fail01
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail01
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail04
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSign
@@ -618,7 +605,6 @@ org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_14
 org/apache/daffodil/section15/choice_groups/choice.tdml: nestedChoice2
 org/apache/daffodil/section15/choice_groups/choice1773.tdml: queryStyle1
 org/apache/daffodil/section15/choice_groups/choice2736.tdml: choiceAmbiguousUPA
-org/apache/daffodil/section15/choice_groups/testSharedGroups.tdml: badElement
 org/apache/daffodil/section16/array_optional_elem/ArrayOptionalElem.tdml: occursCountKindImplicitSeparators05
 org/apache/daffodil/section16/array_optional_elem/UnparseArrayExpressionConstant.tdml: exprReqAbsentArray_01
 org/apache/daffodil/section17/calc_value_properties/AR.tdml: AR000
@@ -637,7 +623,6 @@ org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: DFDLCheckRange_
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: DFDLCheckRange_08
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: attribute_axis_01
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: comparison_operators_46a
-org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: comparison_operators_75
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: dfdlSelfReferencingExpression1
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: dfdlSelfReferencingExpression2
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: dfdlSelfReferencingExpression3
@@ -648,8 +633,6 @@ org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type_error5
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type_error6
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: expression_type_error7
-org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: idiv13
-org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: idiv14
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: indexLimit
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: internal_space_not_preserved1
 org/apache/daffodil/section23/dfdl_expressions/expressions.tdml: invalid_enum_3
@@ -736,7 +719,6 @@ org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_08
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nilled_09
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: nonNeg_constructor_02a
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: round_07
-org/apache/daffodil/section23/dfdl_functions/Functions.tdml: round_hte_12
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: stringlength_02
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: substringbefore_09
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: valueLength_14
@@ -779,7 +761,6 @@ org/apache/daffodil/udf/udfs.tdml: test_stringParamRetType
 org/apache/daffodil/udf/udfs.tdml: test_udf_defaultNamespace
 org/apache/daffodil/udf/udfs.tdml: test_udf_noArgs
 org/apache/daffodil/udf/udfs.tdml: test_udf_numArgsIncorrect
-org/apache/daffodil/unparser/buildAhead.tdml: eventDrivenInfosetMismatchReportsDataLocation
 org/apache/daffodil/unparser/buildAhead.tdml: layeredSequence
 org/apache/daffodil/unparser/buildAhead.tdml: layeredSequenceLengthMismatchError
 org/apache/daffodil/unparser/envelopePayload.tdml: ep3
