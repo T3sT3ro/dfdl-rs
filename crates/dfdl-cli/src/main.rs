@@ -4,14 +4,13 @@ mod baseline;
 
 use clap::{Args, Parser, Subcommand};
 use dfdl::{ExternalVariable, FileBlobs, Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
-use dfdl_tdml::suite::Suite;
-use dfdl_tdml::{Runner, Status, TestResult};
+use dfdl_tdml::run::{Listing, SuiteResult, find_files, write_results};
+use dfdl_tdml::{Runner, Status};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::Mutex;
 
 #[derive(Parser)]
 #[command(name = "dfdl", version, about = "Parse and unparse data with a DFDL schema, or run TDML test suites.")]
@@ -284,101 +283,20 @@ fn left_over(data: &[u8], consumed: u64) -> String {
     format!("Left over data: {} byte(s) after byte {} were not parsed: {shown}", rest.len(), consumed / 8)
 }
 
-/// Finds the TDML files to run: the file itself, or the *.tdml and *.tdml.xml files in a
-/// directory and its subdirectories.
-fn find_tdml(p: &Path) -> Result<Vec<PathBuf>, String> {
-    if !p.is_dir() {
-        std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
-        return Ok(vec![p.to_path_buf()]);
-    }
-    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-        let mut entries: Vec<PathBuf> =
-            std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-        entries.sort();
-        for e in entries {
-            let name = e.file_name().unwrap_or_default().to_string_lossy();
-            if e.is_dir() {
-                walk(&e, out);
-            } else if name.ends_with(".tdml") || name.ends_with(".tdml.xml") {
-                out.push(e);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(p, &mut out);
-    if out.is_empty() {
-        return Err(format!("{}: the directory has no *.tdml or *.tdml.xml files", p.display()));
-    }
-    Ok(out)
-}
-
-struct SuiteResult {
-    path: PathBuf,
-    results: Result<Vec<TestResult>, String>,
-}
-
 fn test(args: TestArgs) -> Result<ExitCode, String> {
     let resources = args.resources;
-    let files = find_tdml(&args.path)?;
+    let files = find_files(&args.path)?;
     std::panic::set_hook(Box::new(|_| {}));
     let runner = Runner::new(resources.clone());
     let (name, names) = (args.name.clone(), args.names.clone());
     let filter = move |n: &str| {
         name.as_ref().is_none_or(|f| n.contains(f.as_str())) && (names.is_empty() || names.iter().any(|m| m == n))
     };
-    let queue = Mutex::new(files.iter());
-    let done = Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| {
-                loop {
-                    let Some(path) = queue.lock().unwrap().next() else { break };
-                    let results = Suite::load(path).map(|suite| runner.run(&suite, &filter));
-                    done.lock().unwrap().push(SuiteResult { path: path.clone(), results });
-                }
-            });
-        }
-    });
-    let mut done = done.into_inner().unwrap();
-    done.sort_by(|a, b| a.path.cmp(&b.path));
-    let (mut pass, mut wording, mut fail, mut skip) = (0, 0, 0, 0);
+    let done = runner.run_files(&files, &filter);
     let stdout = std::io::stdout();
     let mut o = stdout.lock();
-    for s in &done {
-        match &s.results {
-            Err(m) => {
-                let _ = writeln!(o, "{}: cannot load: {m}", s.path.display());
-            }
-            Ok(rs) => {
-                let c = |st| rs.iter().filter(|r| r.status == st).count();
-                let (w, f, k) = (c(Status::Wording), c(Status::Fail), c(Status::Skip));
-                let p = c(Status::Pass) + w;
-                pass += p;
-                wording += w;
-                fail += f;
-                skip += k;
-                if rs.is_empty() {
-                    continue;
-                }
-                let _ = writeln!(o, "{}: {p} passed, {f} failed, {k} skipped", s.path.display());
-                for r in rs {
-                    let label = match r.status {
-                        Status::Fail => "FAIL",
-                        Status::Wording if args.wording => "WORDING",
-                        Status::Pass | Status::Wording if args.verbose => "PASS",
-                        Status::Skip if args.verbose => "SKIP",
-                        _ => continue,
-                    };
-                    let _ = match r.message.as_str() {
-                        "" => writeln!(o, "  {label} {}", r.name),
-                        m => writeln!(o, "  {label} {}: {}", r.name, m.replace('\n', " ")),
-                    };
-                }
-            }
-        }
-    }
-    let _ = writeln!(o, "\nTotal: {pass} passed, {fail} failed, {skip} skipped");
+    let listing = Listing { failing: true, passing: args.verbose, wording: args.wording };
+    let totals = write_results(&mut o, &done, listing).map_err(|e| format!("stdout: {e}"))?;
     // Test cases that the command line asks for, but that no suite has.
     let ran: BTreeSet<&str> = done.iter().flat_map(|d| d.results.iter().flatten()).map(|r| r.name.as_str()).collect();
     let mut missing: Vec<String> =
@@ -389,12 +307,12 @@ fn test(args: TestArgs) -> Result<ExitCode, String> {
     for m in &missing {
         let _ = writeln!(o, "{m}");
     }
-    let unloaded = done.iter().filter(|d| d.results.is_err()).count();
-    if wording > 0 {
+    if totals.wording > 0 {
         let _ = writeln!(
             o,
-            "{wording} of the passed test cases report the expected kind of error, but with other text \
-             (list them with --wording)"
+            "{} of the passed test cases report the expected kind of error, but with other text \
+             (list them with --wording)",
+            totals.wording
         );
     }
     let (failures, passing) = case_names(&done, &resources);
@@ -430,7 +348,7 @@ fn test(args: TestArgs) -> Result<ExitCode, String> {
     let ok = missing.is_empty()
         && match &comparison {
             Some(c) => c.new.is_empty(),
-            None => fail == 0 && unloaded == 0,
+            None => totals.failed == 0 && totals.unloaded == 0,
         };
     Ok(if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
