@@ -149,8 +149,9 @@ fn walk(st: &PState<'_>, id: NodeId, out: &mut Vec<Diagnostic>) {
                     Some(m) => format!("a minimum of {} and a maximum of {m}", child.occurs.min),
                     None => format!("a minimum of {}", child.occurs.min),
                 };
+                let times = if n == 1 { "time" } else { "times" };
                 out.push(err(format!(
-                    "Element {name} is not valid: it occurred {n} times, but the expected number of occurrences \
+                    "Element {name} is not valid: it occurred {n} {times}, but the expected number of occurrences \
                      is {expected}"
                 )));
             }
