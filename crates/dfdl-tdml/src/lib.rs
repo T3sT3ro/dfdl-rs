@@ -378,7 +378,7 @@ fn expect_errors(t: &TestCase, diags: &[Diagnostic], what: &str) -> (Status, Str
     }
     match match_strings(&t.errors, &errs) {
         Ok(()) => (Status::Pass, String::new()),
-        Err(m) if same_kind(&t.errors, &errs) && similar_text(&t.errors, &errs) => (Status::Wording, m),
+        Err(m) if similar(&t.errors, &errs) => (Status::Wording, m),
         Err(m) => (Status::Fail, format!("wrong error: {m}")),
     }
 }
@@ -397,12 +397,23 @@ const COMMON_WORDS: [&str; 24] = [
     "must", "may", "can", "cannot", "only", "its", "when", "which", "does",
 ];
 
+/// True if the errors mean the same as the expected strings: an error has the kind that the
+/// strings name, if they name one, and the text is similar. When the strings name no kind,
+/// they must have a significant word or a number to compare.
+fn similar(expected: &[String], errors: &[Diagnostic]) -> bool {
+    match same_kind(expected, errors) {
+        Some(false) => false,
+        Some(true) => similar_text(expected, errors, true),
+        None => similar_text(expected, errors, false),
+    }
+}
+
 /// True if the errors say much the same as the expected strings: at least half of the
 /// significant words of the expected strings occur in the messages or schema components of
 /// the errors, and so does every number. Words of three characters or more count, except
 /// common ones. Strings that name a kind of error or a file do not count, and neither do the
 /// file names and locations in the errors.
-fn similar_text(expected: &[String], errors: &[Diagnostic]) -> bool {
+fn similar_text(expected: &[String], errors: &[Diagnostic], allow_no_words: bool) -> bool {
     let all = errors
         .iter()
         .map(|d| format!("{} {}", d.message, d.component.as_deref().unwrap_or("")).to_lowercase())
@@ -423,19 +434,23 @@ fn similar_text(expected: &[String], errors: &[Diagnostic]) -> bool {
                 .collect::<Vec<_>>()
         })
         .collect();
-    if words.iter().any(|w| w.chars().all(|c| c.is_ascii_digit()) && !numbers.contains(&w.as_str())) {
+    let is_number = |w: &String| w.chars().all(|c| c.is_ascii_digit());
+    if words.iter().any(|w| is_number(w) && !numbers.contains(&w.as_str())) {
         return false;
     }
     let significant: Vec<&String> =
         words.iter().filter(|w| w.chars().count() >= 3 && !COMMON_WORDS.contains(&w.as_str())).collect();
+    if significant.is_empty() && !words.iter().any(is_number) {
+        return allow_no_words;
+    }
     let found = significant.iter().filter(|w| all.contains(w.as_str())).count();
     2 * found >= significant.len()
 }
 
-/// True if the expected strings name a kind of error, and one of the errors is of that kind.
-/// A schema definition error that is found while processing data counts as one that is found
-/// while compiling the schema, and the other way round.
-fn same_kind(expected: &[String], errors: &[Diagnostic]) -> bool {
+/// Whether an error is of each kind that the expected strings name, or `None` if they name
+/// no kind. A schema definition error that is found while processing data counts as one that
+/// is found while compiling the schema, and the other way round.
+fn same_kind(expected: &[String], errors: &[Diagnostic]) -> Option<bool> {
     let kinds: Vec<&[DiagKind]> = expected
         .iter()
         .filter_map(|e| {
@@ -443,7 +458,7 @@ fn same_kind(expected: &[String], errors: &[Diagnostic]) -> bool {
             KINDS.iter().find(|(name, _)| e.contains(name)).map(|(_, k)| *k)
         })
         .collect();
-    !kinds.is_empty() && kinds.iter().all(|k| errors.iter().any(|d| k.contains(&d.kind)))
+    (!kinds.is_empty()).then(|| kinds.iter().all(|k| errors.iter().any(|d| k.contains(&d.kind))))
 }
 
 #[cfg(test)]
@@ -460,15 +475,17 @@ mod tests {
             [Diagnostic::new(DiagKind::RuntimeSchemaDefinitionError, "a binary xs:float must be 32 bits long, not 64")];
         let expected = strings(&["Schema Definition Error", "binary xs:float must be 32 bits. Length in bits was 64"]);
         assert!(match_strings(&expected, &errs).is_err());
-        assert!(same_kind(&expected, &errs) && similar_text(&expected, &errs));
+        assert!(similar(&expected, &errs));
+        assert!(similar(&strings(&["Binary xs:float must be 32 bits"]), &errs));
     }
 
     #[test]
     fn other_kind_or_meaning_is_not_wording() {
         let errs = [Diagnostic::new(DiagKind::ParseError, "insufficient bits in data. needed 16 bit(s)")];
-        assert!(!same_kind(&strings(&["Schema Definition Error"]), &errs));
-        assert!(!similar_text(&strings(&["Insufficient data", "20"]), &errs));
-        assert!(!similar_text(&strings(&["Invalid dfdl annotation", "xs:format"]), &errs));
+        assert!(!similar(&strings(&["Schema Definition Error"]), &errs));
+        assert!(!similar(&strings(&["Parse Error", "Insufficient data", "20"]), &errs));
+        assert!(!similar(&strings(&["Parse Error", "Invalid dfdl annotation", "xs:format"]), &errs));
+        assert!(!similar(&strings(&["%%"]), &errs));
     }
 
     #[test]
