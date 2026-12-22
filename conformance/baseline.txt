@@ -373,12 +373,7 @@ org/apache/daffodil/section13/zoned/pv.tdml: zoned_double_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_float_vpattern_01
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01
 org/apache/daffodil/section13/zoned/zoned.tdml: zoned_textNumberPattern_fail01
-org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSign
 org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSignBadDigit
-org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICLeadingOverpunchedSign_B5
-org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICTrailingOverpunchedSign
-org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICTrailingOverpunchedSignBadDigit
-org/apache/daffodil/section13/zoned/zoned2.tdml: ZonedEBCDICTrailingOverpunchedSign_B2
 org/apache/daffodil/section14/occursCountKind/ockImplicit.tdml: ockImplicit12
 org/apache/daffodil/section14/sequence_groups/HiddenSequences.tdml: ComplexTypeWithHiddenGroupRefSequence1
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: emptySequenceSDE

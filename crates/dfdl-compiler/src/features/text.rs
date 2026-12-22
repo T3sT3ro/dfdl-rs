@@ -148,6 +148,8 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
         }
     };
     let zoned_sign_style = ps.enum_or("textZonedSignStyle", ZonedSignStyle::parse, ZonedSignStyle::AsciiStandard)?;
+    let zoned_ebcdic = rep == TextNumberRep::Zoned
+        && ps.get("encoding").and_then(|v| dfdl_io::Charset::from_name(&v.value)) == Some(dfdl_io::Charset::Ibm037);
     let n = TextNumber {
         rep,
         pattern_text,
@@ -163,6 +165,7 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
         ignore_case: ps.yes_no("ignoreCase", false)?,
         rounding,
         zoned_sign_style,
+        zoned_ebcdic,
     };
     if standard {
         let c = |p: &Option<Prop<char>>| p.as_ref().and_then(Prop::as_const).map(|c| c.to_string());
