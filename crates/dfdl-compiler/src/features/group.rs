@@ -66,7 +66,7 @@ pub fn lower_model_group(
         if let Some(sep) = &separator
             && sep.suppression != SeparatorSuppressionPolicy::AnyEmpty
         {
-            check_positional(l, &ps, &children)?;
+            check_positional(l, &ps, &children, sep.suppression == SeparatorSuppressionPolicy::Never)?;
         }
         let seq_kind = ps.enum_or("sequenceKind", SequenceKind::parse, SequenceKind::Ordered)?;
         if seq_kind == SequenceKind::Unordered {
@@ -170,22 +170,38 @@ fn check_initiated(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) ->
     Ok(())
 }
 
-/// Maps the deprecated dfdl:separatorPolicy to a suppression policy.
 /// In a positional sequence an unbounded array with occursCountKind 'implicit' must be
-/// the last element: there is no way to tell where it ends otherwise.
-fn check_positional(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) -> Result<(), Diagnostic> {
-    for (t, _) in children.iter().rev().skip(1) {
-        if let Term::Element(id) = t
-            && let Some(Some(e)) = l.elements.get(id.0 as usize)
+/// the last element: there is no way to tell where it ends otherwise. With
+/// separatorSuppressionPolicy 'never' it is not allowed at all (spec 14.2.2). Elements with
+/// dfdl:inputValueCalc after the array do not count, because they have no representation.
+fn check_positional(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)], never: bool) -> Result<(), Diagnostic> {
+    let element = |t: &Term| match t {
+        Term::Element(id) => l.elements.get(id.0 as usize).and_then(Option::as_ref),
+        _ => None,
+    };
+    let represented = |t: &Term| element(t).is_none_or(|e| e.input_value_calc.is_none());
+    let mut followed = false;
+    for (t, _) in children.iter().rev() {
+        if let Some(e) = element(t)
             && e.occurs.kind == OccursCountKind::Implicit
             && e.occurs.max.is_none()
         {
-            return Err(ps.sde(format!(
-                "occursCountKind='implicit' with unbounded maxOccurs only allowed for last element of a \
-                 positional sequence, but element {} is followed by other terms",
-                e.name.local
-            )));
+            if never {
+                return Err(ps.sde(format!(
+                    "occursCountKind='implicit' with unbounded maxOccurs is not allowed when \
+                     separatorSuppressionPolicy is 'never', but element {} has it",
+                    e.name.local
+                )));
+            }
+            if followed {
+                return Err(ps.sde(format!(
+                    "occursCountKind='implicit' with unbounded maxOccurs only allowed for last element of a \
+                     positional sequence, but element {} is followed by other terms",
+                    e.name.local
+                )));
+            }
         }
+        followed |= represented(t);
     }
     Ok(())
 }
@@ -253,6 +269,7 @@ fn check_unordered(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) ->
     Ok(())
 }
 
+/// Maps the deprecated dfdl:separatorPolicy to a suppression policy.
 fn legacy_separator_policy(ps: &PropSet) -> Result<SeparatorSuppressionPolicy, Diagnostic> {
     Ok(match ps.get("separatorPolicy").map(|v| v.value.trim()) {
         Some("required") => SeparatorSuppressionPolicy::Never,
