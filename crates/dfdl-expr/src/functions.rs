@@ -258,7 +258,7 @@ impl Func {
             ValueLength | ContentLength => match &args[1] {
                 Expr::Literal(Value::String(u)) if dfdl_core::props::LengthUnits::parse(u).is_none() => {
                     return Err(ExprError::static_err(format!(
-                        "The length units of {lexical} must be 'bytes', 'characters' or 'bits', but are '{u}'"
+                        "Unknown value for the lengthUnits argument of {lexical}: '{u}'. It must be 'bytes', 'characters' or 'bits'"
                     )));
                 }
                 _ => {}

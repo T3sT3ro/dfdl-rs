@@ -47,7 +47,9 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
     let pos = st.pos;
     let bo = || -> PResult<ByteOrder> {
         expr_ctx::prop(st, &b.byte_order, Some(node), what, |v| {
-            ByteOrder::parse(&v.to_canonical_string()).ok_or_else(|| format!("Invalid byteOrder '{v}'"))
+            ByteOrder::parse(&v.to_canonical_string()).ok_or_else(|| {
+                format!("Unknown value for the byteOrder property: '{v}'. It must be 'bigEndian' or 'littleEndian'")
+            })
         })
     };
     let value = match s.prim {
@@ -450,7 +452,9 @@ pub fn unparse(
 ) -> PResult<()> {
     let b = s.binary.as_ref().expect("binary representation");
     let bo = expr_ctx::prop(st, &b.byte_order, Some(node), what, |v| {
-        ByteOrder::parse(&v.to_canonical_string()).ok_or_else(|| format!("Invalid byteOrder '{v}'"))
+        ByteOrder::parse(&v.to_canonical_string()).ok_or_else(|| {
+            format!("Unknown value for the byteOrder property: '{v}'. It must be 'bigEndian' or 'littleEndian'")
+        })
     })?;
     let need =
         |st: &PState<'_>| bits.ok_or_else(|| st.sde(what, format!("The length of a binary {} is not known", s.prim)));

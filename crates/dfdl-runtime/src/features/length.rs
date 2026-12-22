@@ -40,7 +40,7 @@ pub fn simple_region(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<
     let cur = Some(NodeRef::Real(node));
     match &e.length {
         Length::Explicit { length, units } => {
-            let n = expr_ctx::prop(st, length, cur, what, expr_ctx::to_u64)?;
+            let n = expr_ctx::prop(st, length, cur, what, expr_ctx::non_negative("dfdl:length"))?;
             in_units(st, n, *units, tc, what)
         }
         Length::Delimited => Ok(Region::Delimited),
@@ -68,14 +68,9 @@ pub fn complex_end(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&T
         }
         Some(Region::Delimited) | None => return Ok(None),
     };
-    let end = st.pos + bits;
-    if end > st.limit {
-        return Err(st.pe_for(
-            what,
-            format!("Insufficient bits in data. Needed {bits} bit(s) but found only {} available", st.remaining()),
-        ));
-    }
-    Ok(Some(end))
+    // The end can be past the data. The content is parsed first, so that an error names the
+    // child that is missing data.
+    Ok(Some(st.pos + bits))
 }
 
 fn simple_or_complex_bits(
@@ -116,7 +111,7 @@ fn prefix_length(
         validation::check_range(&s.facets, &value)
             .map_err(|m| st.pe_for(what, format!("The length prefix is not valid: {m}")))?;
     }
-    let mut n = expr_ctx::to_u64(&value).map_err(|m| st.pe_for(what, m))?;
+    let mut n = expr_ctx::non_negative("The length prefix")(&value).map_err(|m| st.pe_for(what, m))?;
     if includes {
         let (s, e) = range.unwrap_or((0, 0));
         let prefix_units = match units {

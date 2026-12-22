@@ -32,7 +32,7 @@ pub fn parse(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, ini
         OccursCountKind::Expression => {
             let p = o.count.as_ref().ok_or_else(|| st.sde(what, "Property occursCount is not defined."))?;
             let cur = Some(NodeRef::Pending { parent: st.parent, decl: id });
-            let n = expr_ctx::prop(st, p, cur, what, expr_ctx::to_u64)?;
+            let n = expr_ctx::prop(st, p, cur, what, expr_ctx::non_negative("dfdl:occursCount"))?;
             (n, Some(n))
         }
         OccursCountKind::Implicit => (o.min, o.max),

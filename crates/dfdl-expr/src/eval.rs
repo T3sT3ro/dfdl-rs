@@ -268,7 +268,7 @@ impl<'c, C: Context> Evaluator<'c, C> {
     pub fn length_units(&self, units: &str, func: &str) -> Result<LengthUnits, ExprError> {
         LengthUnits::parse(units).ok_or_else(|| {
             ExprError::runtime_sde(format!(
-                "The length units of {func} must be 'bytes', 'characters' or 'bits', but are '{units}'"
+                "Unknown value for the lengthUnits argument of {func}: '{units}'. It must be 'bytes', 'characters' or 'bits'"
             ))
         })
     }
