@@ -561,6 +561,14 @@ impl Lowerer {
                 } else {
                     ElemUse { decl: Arc::new(x.clone()), decl_doc: doc, global: false, reference: None }
                 };
+                // Spec 15.1: the key of a referenced element is on the reference.
+                if u.global && find_prop(&[Some(&*u.decl)], &[ns::DFDL], "choiceBranchKey").is_some() {
+                    return Err(Diagnostic::sde(
+                        "dfdl:choiceBranchKey cannot be specified on a global element. Put it on the element \
+                         reference instead",
+                    )
+                    .with_loc(Some(u.decl.loc.clone())));
+                }
                 let key = branch_key(&[u.reference.as_ref().map(|r| &*r.0), Some(&*u.decl)]);
                 let id = self.lower_element(u, ctx)?;
                 Ok((Term::Element(id), key))
@@ -666,6 +674,14 @@ fn group_model(g: &XmlElement) -> Result<&XmlElement, Diagnostic> {
     let m = g.elements().find(|c| c.is(ns::XSD, "sequence") || c.is(ns::XSD, "choice")).ok_or_else(|| {
         Diagnostic::sde("A global group must contain a sequence or a choice").with_loc(Some(g.loc.clone()))
     })?;
+    // Spec 15.1: the key of a group is on the group reference.
+    if find_prop(&[Some(m)], &[ns::DFDL], "choiceBranchKey").is_some() {
+        return Err(Diagnostic::sde(
+            "dfdl:choiceBranchKey cannot be specified on a sequence or choice that is the child of a global group \
+             definition. Put it on the group reference instead",
+        )
+        .with_loc(Some(m.loc.clone())));
+    }
     // A group reference cannot carry dfdl:hiddenGroupRef (spec 14.5).
     if m.attr_ns(ns::DFDL, "hiddenGroupRef").is_some() || hidden_ref_long_form(m).is_some() {
         return Err(Diagnostic::sde(

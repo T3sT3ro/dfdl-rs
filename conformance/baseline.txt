@@ -356,8 +356,6 @@ org/apache/daffodil/section15/choice_groups/ChoiceBranches.tdml: choiceBranch_e6
 org/apache/daffodil/section15/choice_groups/HiddenChoices.tdml: unparseIVCinHiddenContext
 org/apache/daffodil/section15/choice_groups/choice-unparse2.tdml: choice_with_presence_bits_followed_by_array
 org/apache/daffodil/section15/choice_groups/choice.tdml: choice_with_inputvaluecalc
-org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_09
-org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_10
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_13
 org/apache/daffodil/section15/choice_groups/choice.tdml: direct_dispatch_14
 org/apache/daffodil/section15/choice_groups/choice.tdml: nestedChoice2
