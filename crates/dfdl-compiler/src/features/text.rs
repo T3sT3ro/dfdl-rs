@@ -8,7 +8,7 @@ use dfdl_core::props::{
 };
 use dfdl_core::qname::ns;
 use dfdl_core::{Diagnostic, PrimType};
-use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text_with};
+use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text_with, is_dfdl_whitespace};
 use dfdl_ir::text::{self, EscapeScheme, Padding, TextBoolean, TextCalendar, TextNumber};
 use dfdl_ir::{Prop, TextRep};
 use dfdl_ir::{calendar_pattern, number_pattern};
@@ -301,7 +301,23 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
     let kind = get("escapeKind")
         .and_then(|k| EscapeKind::parse(&k))
         .ok_or_else(|| ps.sde(format!("dfdl:escapeScheme {q} needs a valid escapeKind")))?;
+    // A DFDL String Literal cannot contain the space character (spec 6.3.1), but surrounding
+    // whitespace is removed as for xs:token.
+    let check_space = |n: &str, s: &str| -> Result<(), Diagnostic> {
+        let t = s.trim();
+        if !t.starts_with('{') && t.chars().any(is_dfdl_whitespace) {
+            return Err(ps.sde(format!(
+                "The string ({}) of dfdl:{n} in dfdl:escapeScheme {q} must not contain any whitespace. Use DFDL \
+                 entities such as %SP; for whitespace",
+                t
+            )));
+        }
+        Ok(())
+    };
     let opt_prop = |n: &str| -> Result<Option<Prop<String>>, Diagnostic> {
+        if let Some(s) = get(n) {
+            check_space(n, &s)?;
+        }
         match get(n) {
             Some(s) if !s.is_empty() && s.trim().is_empty() => Err(whitespace_literal(ps, n)),
             Some(s) if !s.trim().is_empty() => {
@@ -315,9 +331,9 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
     let escape_char = opt_prop("escapeCharacter")?;
     let escape_escape_char = opt_prop("escapeEscapeCharacter")?;
     let dec = |n: &str| -> Result<String, Diagnostic> {
-        get(n)
-            .map(|s| decode_text_with(s.trim(), EntityRules::ESCAPE).map_err(|m| ps.sde(m)))
-            .unwrap_or(Ok(String::new()))
+        let Some(s) = get(n) else { return Ok(String::new()) };
+        check_space(n, &s)?;
+        decode_text_with(s.trim(), EntityRules::ESCAPE).map_err(|m| ps.sde(m))
     };
     let mut extra = Vec::new();
     for s in get("extraEscapedCharacters").unwrap_or_default().split_whitespace() {
