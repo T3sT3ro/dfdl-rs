@@ -378,8 +378,6 @@ org/apache/daffodil/section06/entities/charClassEntities.tdml: doubleNL2
 org/apache/daffodil/section06/entities/entities_01.tdml: entity_fail_04
 org/apache/daffodil/section06/entities/entities_01.tdml: entity_fail_05
 org/apache/daffodil/section06/entities/entities_01.tdml: entity_fail_06
-org/apache/daffodil/section06/entities/entities_01.tdml: entity_success_05
-org/apache/daffodil/section06/entities/entities_01.tdml: entity_success_06
 org/apache/daffodil/section06/namespaces/includeImport.tdml: generalFormat04
 org/apache/daffodil/section06/namespaces/multiFile.tdml: importWithOverlappingNSPrefixes2
 org/apache/daffodil/section06/namespaces/namespaces.tdml: combinations_02
@@ -597,7 +595,6 @@ org/apache/daffodil/section13/boolean/boolean.tdml: booleanDefaultSDE
 org/apache/daffodil/section13/boolean/boolean.tdml: booleanInputValueCalcError
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_03
 org/apache/daffodil/section13/nillable/literal-character-nils.tdml: text_04
-org/apache/daffodil/section13/nillable/literal-value-nils.tdml: binary_01
 org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
 org/apache/daffodil/section13/nillable/nillable.tdml: litNil4b
 org/apache/daffodil/section13/packed/packed.tdml: bcdCharset07
