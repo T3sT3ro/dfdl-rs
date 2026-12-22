@@ -119,6 +119,17 @@ pub fn lower(
                             .with_loc(Some(a.loc.clone())));
                     }
                     let var = variable(l, ps, a, *doc)?;
+                    // Spec 7.7: the dfdl:setVariable statements of one annotation point must
+                    // be for distinct variables.
+                    if st.set_variables.iter().any(|s| s.var == var) {
+                        let name = a.attr("ref").unwrap_or_default().trim();
+                        return Err(ps
+                            .sde(format!(
+                                "Variables set with dfdl:setVariable at the same location must be distinct, but \
+                                 {name} is set more than once"
+                            ))
+                            .with_loc(Some(a.loc.clone())));
+                    }
                     let value = attr_or_body(ps, a, "value")?.unwrap_or_default();
                     let value = ps.prop(&pv(value), |s| Ok(s.to_string()))?;
                     st.set_variables.push(SetVariable { var, value, loc: a.loc.clone() });

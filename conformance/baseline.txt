@@ -264,8 +264,6 @@ org/apache/daffodil/section07/external_variables/external_variables.tdml: overri
 org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: encodingEmptyFail
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_nonConstantExpression_setVar_err2
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_ref_infoset_err
-org/apache/daffodil/section07/variables/variables.tdml: doubleSetErr
-org/apache/daffodil/section07/variables/variables.tdml: multiSetErr
 org/apache/daffodil/section07/variables/variables.tdml: setVarOnGroupRef
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_1
 org/apache/daffodil/section07/variables/variables.tdml: varDirection_err1
@@ -276,7 +274,6 @@ org/apache/daffodil/section07/variables/variables.tdml: varInstance_08
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_10
 org/apache/daffodil/section07/variables/variables.tdml: var_end_path
 org/apache/daffodil/section07/variables/variables.tdml: var_in_path
-org/apache/daffodil/section07/variables/variables_01.tdml: doubleSetErr_d
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: property_scoping_11
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: refElementFormFail
 org/apache/daffodil/section08/property_scoping/PropertyScoping_01.tdml: unparse_property_scoping_11
