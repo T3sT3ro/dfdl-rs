@@ -9,7 +9,7 @@ use dfdl_core::infoset::NodeId;
 use dfdl_core::props::{DelimiterPolicy, LengthUnits, NilKind, Representation};
 use dfdl_core::{PrimType, Value};
 use dfdl_io::Charset;
-use dfdl_ir::literals::Literal;
+use dfdl_ir::literals::{Literal, LiteralPart};
 use dfdl_ir::markup::zero_length_initiator;
 use dfdl_ir::{Content, Element, ElementId, Length, SimpleType, Term};
 
@@ -121,7 +121,32 @@ fn escape_chars(st: &PState<'_>, e: &Element, s: &SimpleType, node: NodeId) -> P
             }
         }
     };
-    Ok((one(&es.escape_char)?, one(&es.escape_escape_char)?))
+    let chars = (one(&es.escape_char)?, one(&es.escape_escape_char)?);
+    // The escape characters cannot start an in-scope separator or terminator (spec 13.2.1).
+    for c in [chars.0, chars.1].into_iter().flatten() {
+        for f in &st.delims {
+            let starts = |d: &&Literal| match d.parts.first() {
+                Some(LiteralPart::Char(first)) => {
+                    *first == c || f.ignore_case && first.to_lowercase().eq(c.to_lowercase())
+                }
+                _ => false,
+            };
+            if let Some(d) = f.delims.iter().find(starts) {
+                let kind = match f.kind {
+                    DelimKind::Separator => "separator",
+                    DelimKind::Terminator => "terminator",
+                };
+                return Err(st.sde(
+                    what,
+                    format!(
+                        "dfdl:terminator and dfdl:separator may not begin with the dfdl:escapeCharacter or \
+                         dfdl:escapeEscapeCharacter, but the {kind} '{d}' begins with '{c}'"
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(chars)
 }
 
 fn simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
