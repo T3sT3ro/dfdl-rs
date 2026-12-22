@@ -8,15 +8,17 @@ use dfdl_core::{Calendar, PrimType, Value};
 use std::cmp::Ordering;
 
 /// Returns a description of the first difference. The data of blobs is compared with the
-/// data of the blobs that the expected infoset names.
-pub fn compare(actual: &Infoset, expected: &ENode, blobs: &Blobs) -> Result<(), String> {
+/// data of the blobs that the expected infoset names. The strings of the element declarations
+/// for which `as_xml` is true are compared as XML documents (Daffodil's `stringAsXml`).
+pub fn compare(actual: &Infoset, expected: &ENode, blobs: &Blobs, as_xml: &dyn Fn(u32) -> bool) -> Result<(), String> {
     let root = actual.root().ok_or("The parse produced no infoset")?;
-    let cx = Cx { blobs: blobs.0.as_deref() };
+    let cx = Cx { blobs: blobs.0.as_deref(), as_xml };
     cx.node(actual, root, expected, &format!("/{}", expected.local))
 }
 
 struct Cx<'a> {
     blobs: Option<&'a dyn BlobStore>,
+    as_xml: &'a dyn Fn(u32) -> bool,
 }
 
 fn visible_children(a: &Infoset, id: NodeId) -> Vec<NodeId> {
@@ -31,6 +33,11 @@ impl Cx<'_> {
         }
         if n.nilled != e.nil {
             return Err(format!("{path}: expected nilled={}, found nilled={}", e.nil, n.nilled));
+        }
+        if let (Some(xml), Some(Value::String(s))) = (&e.xml, &n.value)
+            && (self.as_xml)(n.decl)
+        {
+            return dfdl_xml::string_as_xml::same_xml(xml, s).map_err(|m| format!("{path}: {m}"));
         }
         let kids = visible_children(a, id);
         if !e.children.is_empty() || !kids.is_empty() {

@@ -89,6 +89,8 @@ pub struct ENode {
     pub nil_attr: Option<String>,
     pub text: String,
     pub children: Vec<ENode>,
+    /// The string that the element holds as XML, in a `stringAsXml` child element.
+    pub xml: Option<String>,
 }
 
 impl ENode {
@@ -99,7 +101,7 @@ impl ENode {
             nil: self.nil_attr.clone(),
             text: self.text.chars().map(dfdl_xml::from_xml_char).collect(),
             children: self.children.iter().map(ENode::to_input).collect(),
-            xml: None,
+            xml: self.xml.clone(),
         }
     }
 }
@@ -385,5 +387,6 @@ fn enode(n: Node<'_, '_>) -> ENode {
         nil_attr,
         text: if children.is_empty() { text_of(n) } else { String::new() },
         children,
+        xml: dfdl_xml::string_as_xml::wrapped_xml(n),
     }
 }
