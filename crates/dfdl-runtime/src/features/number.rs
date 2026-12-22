@@ -56,7 +56,7 @@ pub fn symbols(st: &PState<'_>, n: &TextNumber, node: NodeId, what: &str) -> PRe
 pub fn parse(text: &str, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Result<Value, String> {
     let fail = || format!("Unable to parse {prim} from text '{text}'");
     if n.rep == TextNumberRep::Zoned {
-        return parse_zoned(text, prim, n).ok_or_else(fail);
+        return parse_zoned(text, prim, n).map_err(|m| format!("{}: {m}", fail()));
     }
     if n.base != 10 {
         return parse_base(text, prim, n.base);
@@ -328,34 +328,36 @@ fn parse_base(text: &str, prim: PrimType, base: u32) -> Result<Value, String> {
 }
 
 /// Zoned decimal: the sign is overpunched in the first or last digit (textZonedSignStyle).
-fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber) -> Option<Value> {
+/// Returns why the text is not a zoned number.
+fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber) -> Result<Value, String> {
     let chars: Vec<char> = text.chars().collect();
     let sign_first = n.pattern_text.trim_start().starts_with('+');
-    let idx = if sign_first { 0 } else { chars.len().checked_sub(1)? };
+    let idx = if sign_first { 0 } else { chars.len().checked_sub(1).ok_or("there are no digits")? };
     let mut digits = String::new();
     let mut neg = false;
     for (i, c) in chars.iter().enumerate() {
         if i == idx {
-            let (d, ng) = unpunch(*c, n.zoned_sign_style)?;
+            let (d, ng) = unpunch(*c, n.zoned_sign_style)
+                .ok_or_else(|| format!("Invalid zoned digit '{c}': it is not a digit with an overpunched sign"))?;
             neg = ng;
             digits.push(d);
         } else if c.is_ascii_digit() {
             digits.push(*c);
         } else {
-            return None;
+            return Err(format!("Invalid zoned digit '{c}'"));
         }
     }
-    let mut d = BigDecimal::from_str(&digits).ok()?;
+    let mut d = BigDecimal::from_str(&digits).map_err(|e| e.to_string())?;
     if n.pattern.virtual_decimals > 0 {
         d = d / pow10(n.pattern.virtual_decimals);
     }
     if neg {
         if prim.is_unsigned() {
-            return None;
+            return Err(format!("the sign is negative, but the type {prim} is unsigned"));
         }
         d = -d;
     }
-    Value::Decimal(d).cast_to(prim).ok()
+    Value::Decimal(d).cast_to(prim)
 }
 
 /// Formats a zoned decimal (unparsing), the inverse of [`parse_zoned`].

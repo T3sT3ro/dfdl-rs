@@ -171,21 +171,23 @@ fn check_number_length(
 /// Decodes packed decimal, BCD and IBM 4690 packed digits (spec 13.7).
 pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Result<BigInt, String> {
     let nibbles: Vec<u8> = bytes.iter().flat_map(|x| [x >> 4, x & 0xF]).collect();
-    let digits_to_int = |ds: &[u8]| -> Result<BigInt, String> {
+    // The digits are the nibbles from `start` on; the first nibble of each byte is the high one.
+    let digits_to_int = |ds: &[u8], start: usize| -> Result<BigInt, String> {
         let mut v = BigInt::from(0);
-        for d in ds {
+        for (i, d) in ds.iter().enumerate() {
             if *d > 9 {
-                return Err(format!("Invalid digit nibble 0x{d:X} in {rep} number"));
+                let half = if (start + i).is_multiple_of(2) { "high" } else { "low" };
+                return Err(format!("Invalid {half} nibble 0x{d:X}: it is not a decimal digit of a {rep} number"));
             }
             v = v * 10 + *d;
         }
         Ok(v)
     };
     match rep {
-        BinaryNumberRep::Bcd => digits_to_int(&nibbles),
+        BinaryNumberRep::Bcd => digits_to_int(&nibbles, 0),
         BinaryNumberRep::Packed => {
             let (sign, digits) = nibbles.split_last().ok_or("A packed decimal needs at least one byte")?;
-            let v = digits_to_int(digits)?;
+            let v = digits_to_int(digits, 0)?;
             let c = &b.packed_sign_codes;
             if c.negative.contains(sign) {
                 Ok(-v)
@@ -209,7 +211,7 @@ pub fn decode_packed(rep: BinaryNumberRep, bytes: &[u8], b: &BinaryRep) -> Resul
                 neg = true;
                 ds = rest;
             }
-            let v = digits_to_int(ds)?;
+            let v = digits_to_int(ds, nibbles.len() - ds.len())?;
             Ok(if neg { -v } else { v })
         }
         BinaryNumberRep::Binary => unreachable!(),
