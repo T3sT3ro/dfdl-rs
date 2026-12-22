@@ -6,8 +6,12 @@ use std::sync::Arc;
 /// Parses XML text. `uri` identifies the document in diagnostics and resolves relative
 /// schema locations.
 pub fn read_document(text: &str, uri: &str) -> Result<XmlDocument, String> {
-    let opts = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
-    let doc = roxmltree::Document::parse_with_options(text, opts).map_err(|e| format!("{uri}: {e}"))?;
+    // A DOCTYPE is disallowed, so that entities cannot expand or read other files.
+    let opts = roxmltree::ParsingOptions { allow_dtd: false, ..Default::default() };
+    let doc = roxmltree::Document::parse_with_options(text, opts).map_err(|e| match e {
+        roxmltree::Error::DtdDetected => format!("{uri}: DOCTYPE is disallowed in DFDL schemas and XML infosets"),
+        e => format!("{uri}: {e}"),
+    })?;
     // Namespaces in XML 1.0, section 3: roxmltree checks the URI of xmlns, but not the prefix.
     if doc.descendants().any(|n| n.namespaces().any(|ns| ns.name() == Some("xmlns"))) {
         return Err(format!("{uri}: The prefix \"xmlns\" cannot be bound to a namespace explicitly"));
@@ -89,6 +93,12 @@ fn convert(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doctype_is_disallowed() {
+        let e = read_document("<!DOCTYPE a [<!ENTITY x \"y\">]><a>&x;</a>", "t.xsd").unwrap_err();
+        assert!(e.contains("DOCTYPE is disallowed"), "{e}");
+    }
 
     #[test]
     fn decodes_utf16_and_latin1() {
