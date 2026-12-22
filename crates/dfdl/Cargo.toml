@@ -13,6 +13,7 @@ dfdl-ir.workspace = true
 dfdl-io.workspace = true
 dfdl-expr.workspace = true
 dfdl-xml.workspace = true
+dfdl-json.workspace = true
 dfdl-daffodil = { workspace = true, optional = true }
 
 [features]

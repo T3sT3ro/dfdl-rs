@@ -1,6 +1,6 @@
 //! dfdl-rs: compile DFDL schemas, and parse and unparse data with them.
 //!
-//! This crate wires the adapters (file-based schema loading, XML output) to the schema
+//! This crate wires the adapters (file-based schema loading, XML and JSON infosets) to the schema
 //! compiler and the runtime. With the feature `daffodil`, which is on by default, it also
 //! adds the extensions of Apache Daffodil: its layers (`dfdlx:layer`) and their schemas.
 //!
@@ -126,6 +126,12 @@ impl Processor {
         dfdl_xml::infoset_to_xml(infoset, &self.schema.prefixes)
     }
 
+    /// Writes the visible part of an infoset as indented JSON, in the format of Daffodil.
+    pub fn to_json(&self, infoset: &Infoset) -> String {
+        let schema = &self.schema;
+        dfdl_json::infoset_to_json(infoset, &|decl| schema.element(ElementId(decl)).is_array())
+    }
+
     /// Writes an infoset as data.
     pub fn unparse(&self, input: &InputElement, opts: &UnparseOptions) -> UnparseOutcome {
         dfdl_runtime::unparse(&self.schema, self.root, input, opts)
@@ -135,6 +141,12 @@ impl Processor {
 /// Reads an XML infoset as input for [`Processor::unparse`].
 pub fn from_xml(text: &str) -> Result<InputElement, String> {
     dfdl_xml::read_infoset(text)
+}
+
+/// Reads a JSON infoset as input for [`Processor::unparse`]. Its elements have no namespace,
+/// so unparse it with [`UnparseOptions::match_local_names`].
+pub fn from_json(text: &str) -> Result<InputElement, String> {
+    dfdl_json::read_infoset(text)
 }
 
 /// Writes the visible part of an infoset as indented XML.

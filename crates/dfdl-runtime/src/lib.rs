@@ -116,6 +116,9 @@ pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: 
 pub struct UnparseOptions {
     /// Values for external variables (spec 7.7.1).
     pub variables: Vec<ExternalVariable>,
+    /// Match the elements of the input by local name only, for infosets without namespaces
+    /// such as JSON ones.
+    pub match_local_names: bool,
     /// Where the data of blobs comes from (Daffodil's `dfdlx:objectKind="bytes"`).
     pub blobs: Blobs,
 }
@@ -140,6 +143,7 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
     st.limit = u64::MAX;
     st.unparsing = true;
     st.blobs = opts.blobs.0.clone();
+    st.match_local_names = opts.match_local_names;
     let r = supports(schema, ParseUnparsePolicy::ParseOnly, "unparse")
         .and_then(|()| bind_variables(&mut st, &opts.variables))
         .and_then(|()| features::augment::build(&mut st, root, input))

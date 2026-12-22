@@ -11,8 +11,8 @@ pub mod run;
 pub mod suite;
 
 use dfdl::{
-    ChainResolver, CompileOptions, Diagnostic, EmbeddedResolver, FileResolver, Functions, Infoset, Layers,
-    ParseOptions, Processor, SchemaResolver, UnparseOptions, UnparseOutcome, ValidationMode,
+    ChainResolver, CompileOptions, Diagnostic, EmbeddedResolver, FileResolver, Functions, Infoset, InputElement,
+    Layers, ParseOptions, Processor, SchemaResolver, UnparseOptions, UnparseOutcome, ValidationMode,
 };
 use dfdl_core::DiagKind;
 use dfdl_core::xml::XmlDocument;
@@ -245,11 +245,40 @@ impl Runner {
             Some(Err(m)) => return (Status::Fail, format!("bad expected infoset: {m}")),
             None => None,
         };
+        if let Err(m) = check_json(&processor, &out.infoset) {
+            return (Status::Fail, format!("JSON infoset: {m}"));
+        }
         match round_trip_parsed(t.round_trip, &processor, &out.infoset, &data, expected, &opts) {
             Ok(()) => status,
             Err(m) => (Status::Fail, format!("round trip: {m}")),
         }
     }
+}
+
+/// Checks that the JSON infoset holds what the XML infoset holds, as Daffodil's runner checks
+/// all of its infoset outputters: read back, both give the same elements, apart from their
+/// namespaces.
+fn check_json(processor: &Processor, infoset: &Infoset) -> Result<(), String> {
+    let json = dfdl::from_json(&processor.to_json(infoset))?;
+    let xml = dfdl::from_xml(&processor.to_xml(infoset)).map_err(|m| format!("the XML infoset: {m}"))?;
+    same_elements(&json, &xml, "")
+}
+
+fn same_elements(json: &InputElement, xml: &InputElement, path: &str) -> Result<(), String> {
+    let path = format!("{path}/{}", xml.name.local);
+    if json.name.local != xml.name.local {
+        return Err(format!("{path}: the JSON infoset has {}", json.name.local));
+    }
+    if json.nil.is_some() != xml.nil.is_some() {
+        return Err(format!("{path}: nilled in only one of the infosets"));
+    }
+    if json.children.len() != xml.children.len() {
+        return Err(format!("{path}: {} children in JSON, {} in XML", json.children.len(), xml.children.len()));
+    }
+    if xml.children.is_empty() && json.text != xml.text {
+        return Err(format!("{path}: '{}' in JSON, '{}' in XML", json.text, xml.text));
+    }
+    json.children.iter().zip(&xml.children).try_for_each(|(j, x)| same_elements(j, x, &path))
 }
 
 /// The round trip of a parser test case whose parse passed.
@@ -283,7 +312,7 @@ fn round_trip_parsed(
 
 /// The options of the unparser that match the options of the parser.
 fn unparse_options(opts: &ParseOptions) -> UnparseOptions {
-    UnparseOptions { variables: opts.variables.clone(), blobs: opts.blobs.clone() }
+    UnparseOptions { variables: opts.variables.clone(), blobs: opts.blobs.clone(), ..Default::default() }
 }
 
 /// Unparses the visible part of a parsed infoset.

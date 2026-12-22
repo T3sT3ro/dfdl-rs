@@ -230,7 +230,7 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
     let Some(p) = compile(&args.schema, Some(root))? else { return Ok(ExitCode::FAILURE) };
     // Relative blob URIs are relative to the current directory.
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(std::env::temp_dir()))));
-    let out = p.unparse(&input, &UnparseOptions { variables: variables(&args.schema), blobs });
+    let out = p.unparse(&input, &UnparseOptions { variables: variables(&args.schema), blobs, ..Default::default() });
     for d in &out.diagnostics {
         eprintln!("{d}");
     }

@@ -9,7 +9,8 @@ dfdl-rs follows a hexagonal layout: the processor in the middle does no I/O, and
   │           XmlInfoset-    │   │   (SchemaResolver)   │   │ dfdl-core     │
   │           Writer      ◄──┼───│ dfdl-runtime         │◄──│ dfdl-expr     │
   │ dfdl-daffodil  layers ───┼──►│   (InfosetOutputter, │   │ dfdl-io       │
-  │ dfdl-tdml, dfdl-cli,     │   │    Layer)            │   │               │
+  │ dfdl-json  JSON infosets │   │    Layer)            │   │               │
+  │ dfdl-tdml, dfdl-cli,     │   │                      │   │               │
   │ dfdl-wasm,               │   │                      │   │               │
   │ dfdl-conformance         │   │                      │   │               │
   └──────────────────────────┘   └──────────────────────┘   └───────────────┘
