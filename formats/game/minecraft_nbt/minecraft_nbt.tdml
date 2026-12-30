@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="minecraft_nbt"
+                defaultRoundTrip="onePass">
+  <!-- Made by hand, with every type of tag. -->
+  <tdml:parserTestCase name="every_tag_nbt" root="minecraft_nbt" model="minecraft_nbt.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">every_tag.nbt</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">every_tag.nbt.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="root_is_not_a_compound" root="minecraft_nbt" model="minecraft_nbt.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">01 00 00 05</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>must be a compound</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="too_many_levels" root="minecraft_nbt" model="minecraft_nbt.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">0a 00 00 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 0a 00 01 64 01 00 01 78 01 00 00 00 00 00 00 00 00 00 00 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>does not match the key of any branch</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_compound" root="minecraft_nbt" model="minecraft_nbt.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">0a 00 00 01 00 01 61</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
