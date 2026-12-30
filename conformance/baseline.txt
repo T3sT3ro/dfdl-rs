@@ -81,7 +81,6 @@ org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01
 org/apache/daffodil/section14/occursCountKind/ockImplicit.tdml: ockImplicit12
 org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupIgnoredProps
 org/apache/daffodil/section14/sequence_groups/SequenceGroupNestedArray.tdml: csv_nohang_1
-org/apache/daffodil/section14/unordered_sequences/UnorderedSequences.tdml: test_simple_invalid_path_to_branch
 org/apache/daffodil/section15/choice_groups/ChoiceBranches.tdml: choiceBranch_e6
 org/apache/daffodil/section15/choice_groups/choice-unparse2.tdml: choice_with_presence_bits_followed_by_array
 org/apache/daffodil/section15/choice_groups/choice.tdml: choice_with_inputvaluecalc

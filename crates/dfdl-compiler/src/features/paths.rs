@@ -4,7 +4,7 @@
 //! array, a path where one value is expected must not go to an array without an index, and
 //! a path whose value is used must not lead to a complex element.
 
-use dfdl_core::props::OccursCountKind;
+use dfdl_core::props::{OccursCountKind, SequenceKind};
 use dfdl_core::{Diagnostic, PrimType, SchemaLoc};
 use dfdl_expr::CompiledExpr;
 use dfdl_expr::ast::{Axis, BinaryOp, Expr, Func, NodeTest, Path, Step};
@@ -135,15 +135,26 @@ impl Tree {
 fn collect(t: &Term, path: &mut Vec<(usize, usize)>, out: &mut impl FnMut(ElementId, &[(usize, usize)])) {
     match t {
         Term::Element(id) => out(*id, path),
-        Term::Sequence(s) => s.children.iter().for_each(|c| collect(c, path, out)),
-        Term::Choice(c) => {
-            let key = &**c as *const _ as usize;
-            for (i, b) in c.branches.iter().enumerate() {
-                path.push((key, i));
-                collect(b, path, out);
-                path.pop();
-            }
+        // An unordered sequence is a repeating choice of its members (spec 14.3.2).
+        Term::Sequence(s) if s.kind == SequenceKind::Unordered => {
+            collect_branches(&**s as *const _ as usize, &s.children, path, out)
         }
+        Term::Sequence(s) => s.children.iter().for_each(|c| collect(c, path, out)),
+        Term::Choice(c) => collect_branches(&**c as *const _ as usize, &c.branches, path, out),
+    }
+}
+
+/// `key` is the address of the choice or the unordered sequence.
+fn collect_branches(
+    key: usize,
+    branches: &[Term],
+    path: &mut Vec<(usize, usize)>,
+    out: &mut impl FnMut(ElementId, &[(usize, usize)]),
+) {
+    for (i, b) in branches.iter().enumerate() {
+        path.push((key, i));
+        collect(b, path, out);
+        path.pop();
     }
 }
 
@@ -254,6 +265,7 @@ impl Checker<'_> {
     }
 
     /// Spec 15: a path in a branch of a choice cannot refer to another branch of the choice.
+    /// The members of an unordered sequence are such branches (spec 14.3.2).
     fn check_branches(&self, p: &Path, ids: &[ElementId]) -> Result<(), String> {
         let Some(from) = self.tree.branches.get(&self.u.context) else { return Ok(()) };
         for id in ids {
@@ -262,7 +274,7 @@ impl Checker<'_> {
             if other {
                 return Err(format!(
                     "The path '{p}' leads from a branch of a choice to the element {}, which is in another branch \
-                     of the same choice",
+                     of the same choice (the members of an unordered sequence are the branches of a choice)",
                     self.schema.element(*id).name.expanded()
                 ));
             }

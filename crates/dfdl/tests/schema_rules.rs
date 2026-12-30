@@ -101,6 +101,20 @@ fn zero_rep_with_whitespace_classes() {
     assert!(parse(body, "ZZ").contains(">0<"));
 }
 
+/// An unordered sequence is a repeating choice of its members (spec 14.3.2).
+#[test]
+fn path_to_another_member_of_an_unordered_sequence() {
+    let e = compile_error(
+        r#"<xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType>
+             <xs:sequence dfdl:sequenceKind="unordered">
+               <xs:element name="a" type="xs:int" dfdl:length="1" dfdl:initiator="a"/>
+               <xs:element name="b" type="xs:string" dfdl:length="{ ../a }" dfdl:initiator="b"/>
+             </xs:sequence>
+           </xs:complexType></xs:element>"#,
+    );
+    assert!(e.contains("another branch of the same choice"), "{e}");
+}
+
 /// Spec 12.1.2.
 #[test]
 fn text_with_an_alignment_of_one_bit() {
