@@ -44,7 +44,7 @@ impl ExprCtx<'_, '_> {
         {
             let node = self.st.infoset.node(o);
             if o == id {
-                return Err(ExprError::deadlock(format!(
+                return Err(ExprError::always_sde(format!(
                     "{kind} length unknown: the expression is inside the element {}, whose content is not complete",
                     node.name
                 )));
@@ -215,7 +215,7 @@ pub fn expr_err(e: ExprError, what: &str, pos: u64) -> PErr {
     let d = |k| Diagnostic::new(k, e.message.clone()).with_component(what.to_string()).at_bit(pos);
     match e.kind {
         ExprErrorKind::Dynamic => PErr::Parse(d(DiagKind::ParseError)),
-        ExprErrorKind::Static | ExprErrorKind::RuntimeSde | ExprErrorKind::Deadlock => {
+        ExprErrorKind::Static | ExprErrorKind::RuntimeSde | ExprErrorKind::AlwaysSde => {
             PErr::Sde(d(DiagKind::RuntimeSchemaDefinitionError))
         }
     }
@@ -234,11 +234,11 @@ pub fn eval_bool(st: &PState<'_>, e: &CompiledExpr, current: Option<NodeRef>, wh
 
 /// Evaluates the test of a discriminator. A test that cannot be evaluated, for example
 /// because a path names an element that was not parsed, says that the branch is wrong, so it
-/// is a parse error. A deadlock stays a Schema Definition Error.
+/// is a parse error. Some errors stay Schema Definition Errors; see [`ExprErrorKind::AlwaysSde`].
 pub fn eval_discriminator(st: &PState<'_>, e: &CompiledExpr, current: Option<NodeRef>, what: &str) -> PResult<bool> {
     let ctx = ExprCtx { st, current };
     e.evaluate_bool(&ctx).map_err(|mut err| {
-        if err.kind != ExprErrorKind::Deadlock {
+        if err.kind != ExprErrorKind::AlwaysSde {
             err.kind = ExprErrorKind::Dynamic;
         }
         expr_err(err, what, st.pos)

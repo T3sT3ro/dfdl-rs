@@ -217,7 +217,7 @@ impl<'c, C: Context> Evaluator<'c, C> {
         match values.len() {
             0 => Ok(None),
             1 => Ok(values.pop()),
-            n => Err(ExprError::runtime_sde(format!("'{e}' returned {n} values where a single value is required"))),
+            n => Err(ExprError::always_sde(format!("'{e}' returned {n} values where a single value is required"))),
         }
     }
 
@@ -322,7 +322,7 @@ pub fn evaluate<C: Context>(e: &Expr, ctx: &C) -> Result<Value, ExprError> {
                 }
             }
         },
-        n => Err(ExprError::runtime_sde(format!(
+        n => Err(ExprError::always_sde(format!(
             "The expression '{e}' returned {n} items, but a DFDL expression must return a single value"
         ))),
     }
