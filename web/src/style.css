@@ -23,7 +23,7 @@ body {
   margin: 0;
   height: 100dvh;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) minmax(8rem, 28dvh);
+  grid-template: auto minmax(0, 1fr) minmax(8rem, 28dvh) / minmax(0, 1fr);
   background: var(--bg);
   color: var(--fg);
   font: 14px/1.4 system-ui, sans-serif;
@@ -88,6 +88,12 @@ small,
 main {
   display: flex;
   min-height: 0;
+}
+
+/* The old result is dimmed during a run that takes longer than a moment. */
+body:has(#busy:not([hidden])) :is(main, footer) {
+  opacity: 0.4;
+  transition: opacity 0.2s 0.2s;
 }
 
 section {
