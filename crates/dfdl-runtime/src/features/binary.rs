@@ -7,7 +7,7 @@ use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteO
 use dfdl_core::value::check_integer_range;
 use dfdl_core::{Calendar, DiagKind, Diagnostic, PrimType, Value};
 use dfdl_io::BitOrder;
-use dfdl_ir::{BinaryRep, SimpleType};
+use dfdl_ir::{BinaryRep, FillByte, SimpleType};
 use num_bigint::{BigInt, Sign};
 
 fn io_byte_order(b: ByteOrder) -> dfdl_io::ByteOrder {
@@ -484,7 +484,7 @@ fn write_bytes(
     s: &SimpleType,
     bytes: &[u8],
     bits: Option<u64>,
-    fill: Option<u8>,
+    fill: FillByte,
     what: &str,
 ) -> PResult<()> {
     let len = bytes.len() as u64 * 8;
@@ -530,7 +530,7 @@ pub fn unparse(
     v: &Value,
     bits: Option<u64>,
     node: NodeRef,
-    fill: Option<u8>,
+    fill: FillByte,
     what: &str,
 ) -> PResult<()> {
     let b = s.binary.as_ref().expect("binary representation");

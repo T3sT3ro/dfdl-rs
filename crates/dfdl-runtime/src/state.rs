@@ -3,8 +3,8 @@
 use dfdl_core::infoset::{Infoset, InfosetMark, NodeId};
 use dfdl_core::{Check, Diagnostic, Value};
 use dfdl_io::{BitOrder, BitReader, BitWriter, ByteOrder, Charset};
-use dfdl_ir::Schema;
 use dfdl_ir::literals::Literal;
+use dfdl_ir::{FillByte, NoFillByte, Schema};
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
@@ -294,11 +294,20 @@ impl<'a> PState<'a> {
     }
 
     /// Writes `bits` bits of the fill byte (unparsing).
-    pub fn write_fill(&mut self, bits: u64, fill: Option<u8>, what: &str) -> PResult<()> {
+    pub fn write_fill(&mut self, bits: u64, fill: FillByte, what: &str) -> PResult<()> {
         if bits == 0 {
             return Ok(());
         }
-        let fill = fill.ok_or_else(|| self.sde(what, "Property fillByte is not defined."))?;
+        let fill = fill.map_err(|e| {
+            let m = match e {
+                NoFillByte::NotDefined => "Property fillByte is not defined".to_string(),
+                NoFillByte::NotOneByte(cs) => format!(
+                    "Property fillByte must be a byte entity or a single-byte character in the encoding {}",
+                    cs.name()
+                ),
+            };
+            self.sde(what, m)
+        })?;
         // Like Daffodil, fills up to the next byte boundary first, and writes the low bits of
         // the fill byte where less than a byte is filled.
         let mut left = bits;
@@ -314,7 +323,7 @@ impl<'a> PState<'a> {
     }
 
     /// Writes fill up to the next multiple of `bits` (unparsing).
-    pub fn write_align(&mut self, bits: u64, fill: Option<u8>, what: &str) -> PResult<()> {
+    pub fn write_align(&mut self, bits: u64, fill: FillByte, what: &str) -> PResult<()> {
         if bits > 1 && !self.pos.is_multiple_of(bits) {
             return self.write_fill(bits - self.pos % bits, fill, what);
         }

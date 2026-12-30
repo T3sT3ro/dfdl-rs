@@ -46,6 +46,23 @@ fn parse(body: &str, data: &str) -> String {
     dfdl_xml::infoset_to_xml(&out.infoset, &BTreeMap::new())
 }
 
+/// The unparser needs dfdl:fillByte only for the first of these elements.
+#[test]
+fn fill_byte_that_the_encoding_does_not_have() {
+    let element = |length: u32| {
+        format!(
+            r#"<xs:element name="r" type="xs:string" dfdl:encoding="X-DFDL-BITS-MSBF" dfdl:fillByte="%NUL;"
+                 dfdl:lengthUnits="bits" dfdl:length="{length}" dfdl:alignmentUnits="bits"/>"#
+        )
+    };
+    let unparse = |length| {
+        let input = dfdl::from_xml("<r>101</r>").unwrap();
+        compile(&element(length)).unwrap().unparse(&input, &dfdl::UnparseOptions::default()).error
+    };
+    assert!(unparse(4).unwrap().to_string().contains("fillByte"));
+    assert_eq!(unparse(3), None);
+}
+
 /// The branches of two occurrences of a choice can differ.
 #[test]
 fn path_to_another_occurrence_of_a_choice() {

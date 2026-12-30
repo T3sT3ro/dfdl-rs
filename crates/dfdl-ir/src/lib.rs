@@ -209,6 +209,17 @@ impl Schema {
     }
 }
 
+/// The value of dfdl:fillByte, or why there is none. This is an error only when the unparser
+/// needs the byte, because formats define one dfdl:fillByte for terms with other encodings.
+pub type FillByte = Result<u8, NoFillByte>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoFillByte {
+    NotDefined,
+    /// The character is not one byte in the encoding.
+    NotOneByte(Charset),
+}
+
 /// Properties that every term (element, sequence or choice) has.
 #[derive(Clone, Debug)]
 pub struct TermCommon {
@@ -225,9 +236,8 @@ pub struct TermCommon {
     pub encoding: Option<Prop<Charset>>,
     pub encoding_error_policy: EncodingErrorPolicy,
     pub bit_order: BitOrder,
-    /// dfdl:fillByte: fills alignment, skips and unused space when unparsing. `None` if
-    /// the property is not defined.
-    pub fill_byte: Option<u8>,
+    /// dfdl:fillByte: fills alignment, skips and unused space when unparsing.
+    pub fill_byte: FillByte,
     pub statements: Statements,
 }
 

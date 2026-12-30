@@ -7,7 +7,7 @@ use dfdl_io::{BitOrder, Charset, Decoded};
 use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal, parse_literal_list};
 use dfdl_ir::markup::DelimList;
 use dfdl_ir::text::EscapeScheme;
-use dfdl_ir::{Prop, TermCommon};
+use dfdl_ir::{FillByte, Prop, TermCommon};
 
 /// How to decode text at the current term.
 #[derive(Clone, Copy, Debug)]
@@ -16,7 +16,7 @@ pub struct TextCtx {
     pub bit_order: BitOrder,
     pub ignore_case: bool,
     /// dfdl:fillByte, which fills the alignment of text (unparsing).
-    pub fill: Option<u8>,
+    pub fill: FillByte,
     /// dfdl:encodingErrorPolicy is 'replace': a character that the encoding does not have
     /// is written as its replacement character (unparsing), and a partial character at the
     /// end of a text field is read as U+FFFD (parsing).
