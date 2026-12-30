@@ -93,6 +93,46 @@ fn separators_of_counted_arrays() {
     round_trip(&p, b"2,5,6,x", "<r><n>2</n><a>5</a><a>6</a><b>x</b></r>");
 }
 
+/// Spec 13.15: a logical nil value is written like any other value.
+#[test]
+fn logical_nil() {
+    let element = |ty: &str, props: &str| {
+        format!(
+            r#"<xs:element name="r" type="xs:{ty}" nillable="true" dfdl:nilKind="logicalValue"
+                 dfdl:lengthKind="explicit" {props}/>"#
+        )
+    };
+    let nil = r#"<r xsi:nil="true"></r>"#;
+    let body = element("unsignedByte", r#"dfdl:representation="binary" dfdl:length="1" dfdl:nilValue="255""#);
+    round_trip(&compile("nil-binary", "", &body), b"\xff", nil);
+    let packed = r#"dfdl:representation="binary" dfdl:length="2" dfdl:nilValue="999" dfdl:binaryNumberRep="packed"
+        dfdl:binaryPackedSignCodes="C D F C""#;
+    round_trip(&compile("nil-packed", "", &element("int", packed)), b"\x99\x9c", nil);
+    let date = r#"dfdl:representation="text" dfdl:length="8" dfdl:nilValue="1900-01-01"
+        dfdl:calendarPatternKind="explicit" dfdl:calendarPattern="yyyyMMdd""#;
+    round_trip(&compile("nil-date", "", &element("date", date)), b"19000101", nil);
+}
+
+/// Spec 6.3.1.3: `%#r` stands for a raw byte, which need not be a character of the encoding.
+#[test]
+fn nil_of_raw_bytes() {
+    let element = |kind: &str, props: &str| {
+        format!(
+            r#"<xs:element name="r" type="xs:int" nillable="true" dfdl:lengthKind="explicit" dfdl:length="2"
+                 dfdl:nilKind="{kind}" {props}/>"#
+        )
+    };
+    let nil = r#"<r xsi:nil="true"></r>"#;
+    let format = r#"representation="binary" encoding="US-ASCII""#;
+    let value = element("literalValue", r#"dfdl:nilValue="%#rFF;%#rFE;""#);
+    round_trip(&compile("nil-bytes", format, &value), b"\xff\xfe", nil);
+    let character = element("literalCharacter", r#"dfdl:nilValue="%#rFF;""#);
+    round_trip(&compile("nil-byte", format, &character), b"\xff\xff", nil);
+    let text = element("literalValue", r#"dfdl:nilValue="%#r2D;" dfdl:textNumberPadCharacter="0""#);
+    let p = compile("nil-text", r#"representation="text" textPadKind="padChar" textTrimKind="padChar""#, &text);
+    round_trip(&p, b"0-", nil);
+}
+
 /// Spec 12.3.6, 11.2 and 6.3.1.
 #[test]
 fn other_features() {
