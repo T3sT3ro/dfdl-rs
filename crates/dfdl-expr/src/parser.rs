@@ -837,8 +837,6 @@ mod tests {
             "dfdl:int(dfdl:hexBinary(127))",
             "dfdl:testBit(5, 0)",
             "dfdl:valueLength(., 'wrong')",
-            "fn:exists(.)",
-            "fn:count(..)",
             "dfdlx:bitAnd(xs:long(1), xs:unsignedLong(1))",
             "dfdlx:leftShift(xs:integer(1), 1)",
             "fn:year-from-date(xs:time('10:00:00'))",

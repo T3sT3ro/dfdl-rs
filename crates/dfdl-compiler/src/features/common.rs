@@ -75,7 +75,12 @@ pub fn lower_term_common(
             _ => None,
         }
     };
-    let bit_order = match ps.enum_or("bitOrder", BitOrder::parse, BitOrder::MostSignificantBitFirst)? {
+    let bit_order = if has_rep {
+        ps.needed_enum("bitOrder", BitOrder::parse, "mostSignificantBitFirst")?
+    } else {
+        ps.enum_or("bitOrder", BitOrder::parse, BitOrder::MostSignificantBitFirst)?
+    };
+    let bit_order = match bit_order {
         BitOrder::MostSignificantBitFirst => dfdl_io::BitOrder::MostSignificantBitFirst,
         BitOrder::LeastSignificantBitFirst => dfdl_io::BitOrder::LeastSignificantBitFirst,
     };
@@ -83,9 +88,16 @@ pub fn lower_term_common(
     if t.require_encoding_error_policy_property && encoding.is_some() {
         ps.req("encodingErrorPolicy")?;
     }
-    let encoding_error_policy =
-        ps.enum_or("encodingErrorPolicy", EncodingErrorPolicy::parse, EncodingErrorPolicy::Replace)?;
+    let has_text = has_rep && (needs_text || has_markup);
+    let encoding_error_policy = if has_text {
+        ps.needed_enum("encodingErrorPolicy", EncodingErrorPolicy::parse, "replace")?
+    } else {
+        ps.enum_or("encodingErrorPolicy", EncodingErrorPolicy::parse, EncodingErrorPolicy::Replace)?
+    };
     // Bidirectional text (spec 13.3) and floating elements (spec 14.4) are not supported.
+    if has_text {
+        ps.needed("textBidi", "no")?;
+    }
     if encoding.is_some() {
         only_no(ps, "textBidi", t.require_text_bidi_property)?;
     }
@@ -147,6 +159,9 @@ pub fn lower(
         && ps.get("lengthKind").is_some_and(|v| matches!(v.value.trim(), "explicit" | "prefixed"));
     let delimited = ps.get("lengthKind").is_some_and(|v| v.value.trim() == "delimited") && simple.is_some();
     let mut c = lower_term_common(l, ps, description, statements, has_rep, text_content || char_units || delimited)?;
+    if has_rep {
+        ps.needed("floating", "no")?;
+    }
     if ps.get("alignment").is_some_and(|v| v.value.trim() == "implicit")
         && let Some(b) = simple.and_then(|s| s.binary.as_ref().map(|b| (s.prim, b)))
     {
@@ -236,13 +251,23 @@ fn lower_markup(ps: &PropSet) -> Result<Markup, Diagnostic> {
                 .map(|l| l.unparse_text("\n"))
                 .map_err(|m| format!("Invalid dfdl:outputNewLine: {m}"))
         })?,
-        None => Prop::Const("\n".to_string()),
+        None => {
+            if ["initiator", "terminator"].iter().any(|p| uses_new_line(ps, p)) {
+                ps.needed_to_unparse("outputNewLine", "%LF;");
+            }
+            Prop::Const("\n".to_string())
+        }
     };
-    Ok(Markup {
-        initiator,
-        terminator,
-        ignore_case,
-        output_new_line,
-        document_final_terminator_can_be_missing: ps.yes_no("documentFinalTerminatorCanBeMissing", false)?,
-    })
+    let document_final_terminator_can_be_missing = if terminator.is_some() {
+        ps.needed_yes_no("documentFinalTerminatorCanBeMissing", false)?
+    } else {
+        ps.yes_no("documentFinalTerminatorCanBeMissing", false)?
+    };
+    Ok(Markup { initiator, terminator, ignore_case, output_new_line, document_final_terminator_can_be_missing })
+}
+
+/// True if the delimiters of the property contain %NL;, for which the unparser writes
+/// dfdl:outputNewLine.
+pub fn uses_new_line(ps: &PropSet, name: &str) -> bool {
+    ps.get(name).is_some_and(|v| v.value.contains("%NL;"))
 }

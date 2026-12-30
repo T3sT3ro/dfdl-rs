@@ -3,7 +3,8 @@
 use crate::lower::{Lowerer, TypeInfo};
 use crate::props::{PropSet, parse_u64};
 use dfdl_core::props::{BinaryCalendarRep, BinaryNumberRep, LengthKind, LengthUnits, Representation};
-use dfdl_core::{Diagnostic, PrimType};
+use dfdl_core::{Check, Diagnostic, PrimType};
+use dfdl_io::Charset;
 use dfdl_ir::regex::DfdlRegex;
 use dfdl_ir::{Length, Prop, SimpleType, TermCommon};
 
@@ -12,7 +13,7 @@ pub fn lower(
     ps: &PropSet,
     simple: Option<&SimpleType>,
     has_rep: bool,
-    _common: &TermCommon,
+    common: &TermCommon,
 ) -> Result<Length, Diagnostic> {
     if !has_rep {
         return Ok(Length::Implicit);
@@ -43,6 +44,16 @@ pub fn lower(
                      binary xs:{}",
                     s.prim.xsd_name()
                 )));
+            }
+            if simple.is_some_and(|s| s.prim == PrimType::HexBinary)
+                && let Some(Prop::Const(cs)) = &common.encoding
+                && *cs != Charset::Iso8859_1
+            {
+                let m = format!(
+                    "Delimited xs:hexBinary has the encoding {}, but Daffodil only supports ISO-8859-1",
+                    cs.name()
+                );
+                ps.report(Check::DelimitedHexBinaryEncoding, ps.sde(m))?;
             }
             Length::Delimited
         }

@@ -1,7 +1,7 @@
 //! The function library (spec 18.5): XSD and DFDL constructors, the XPath functions that
 //! DFDL allows, the DFDL functions, and the common Daffodil extensions (`dfdlx:`).
 
-use crate::ast::{Axis, Expr, Func, FunctionCall, NodeTest};
+use crate::ast::{Expr, Func, FunctionCall};
 use crate::eval::{EmptyPaths, Evaluator, Item, Seq};
 use crate::{Context, ExprError, ops};
 use bigdecimal::{BigDecimal, RoundingMode};
@@ -268,22 +268,6 @@ impl Func {
                 }
                 _ => {}
             },
-            Empty | Exists | ExactlyOne | Count => {
-                if let Expr::Path(p) = &args[0] {
-                    let only_up = !p.absolute
-                        && p.steps
-                            .iter()
-                            .all(|s| matches!(s.axis, Axis::SelfAxis | Axis::Parent) && s.test == NodeTest::AnyNode)
-                        // The schema checks report a predicate on these steps.
-                        && p.steps.iter().all(|s| s.predicate.is_none());
-                    if only_up {
-                        return Err(ExprError::static_err(format!(
-                            "The function {lexical} cannot be applied to the current element or one of its ancestors ('{}')",
-                            args[0]
-                        )));
-                    }
-                }
-            }
             YearFromDateTime | MonthFromDateTime | DayFromDateTime | HoursFromDateTime | MinutesFromDateTime
             | SecondsFromDateTime | TimeZoneFromDateTime => {
                 require(0, &|t| t == PrimType::DateTime, "an argument of type xs:dateTime")?

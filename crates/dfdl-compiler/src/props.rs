@@ -5,7 +5,8 @@ use crate::annotations::{self, PropMap, PropVal};
 use crate::schema_set::{DocId, SchemaSet};
 use dfdl_core::ports::Functions;
 use dfdl_core::props::LengthUnits;
-use dfdl_core::{Diagnostic, QName, SchemaLoc};
+use dfdl_core::rules::Level;
+use dfdl_core::{Check, Diagnostic, QName, Rules, SchemaLoc};
 use dfdl_expr::{CompiledExpr, StaticContext, UnqualifiedPathStepPolicy};
 use dfdl_ir::Prop;
 use std::cell::RefCell;
@@ -21,6 +22,11 @@ pub struct PropSet {
     pub loc: SchemaLoc,
     pub policy: UnqualifiedPathStepPolicy,
     pub functions: Functions,
+    pub rules: Rules,
+    /// Warnings of the rules. The lowerer collects them.
+    pub warnings: RefCell<Vec<Diagnostic>>,
+    /// Problems that only matter if the schema is used to unparse.
+    pub unparse_problems: RefCell<Vec<Diagnostic>>,
     /// The character sets that the schema defines.
     pub charsets: dfdl_io::Charsets,
     /// The expressions compiled so far, with the location of their property. The lowerer
@@ -73,6 +79,9 @@ impl PropSet {
             loc,
             policy: opts.unqualified_path_step_policy,
             functions: opts.functions.clone(),
+            rules: opts.rules,
+            warnings: RefCell::new(Vec::new()),
+            unparse_problems: RefCell::new(Vec::new()),
             charsets: set.charsets.clone(),
             compiled: RefCell::new(Vec::new()),
         })
@@ -100,6 +109,55 @@ impl PropSet {
         self.get(name).ok_or_else(|| self.sde(format!("Property {name} is not defined.")))
     }
 
+    /// Reports a problem that `check` found, with the level of the check.
+    pub fn report(&self, check: Check, d: Diagnostic) -> Result<(), Diagnostic> {
+        self.rules.report(check, d, &mut self.warnings.borrow_mut())
+    }
+
+    /// The value of a property that is needed to parse. The spec has no default values (spec
+    /// 10), so this reports a property that is not defined, and returns `fallback`.
+    pub fn needed<'a>(&'a self, name: &str, fallback: &'a str) -> Result<&'a str, Diagnostic> {
+        if let Some(v) = self.get(name) {
+            return Ok(v.value.as_str());
+        }
+        self.report(Check::UndefinedProperty, self.undefined(name, fallback))?;
+        Ok(fallback)
+    }
+
+    /// Reports a property that is needed to unparse, but not to parse, if it is not defined.
+    /// `fallback` is the value that the unparser uses.
+    pub fn needed_to_unparse(&self, name: &str, fallback: &str) {
+        if self.get(name).is_none() {
+            let mut problems = self.unparse_problems.borrow_mut();
+            if let Err(d) = self.rules.report(Check::UndefinedProperty, self.undefined(name, fallback), &mut problems) {
+                problems.push(d);
+            }
+        }
+    }
+
+    fn undefined(&self, name: &str, fallback: &str) -> Diagnostic {
+        self.sde(match self.rules.level(Check::UndefinedProperty) {
+            Level::Error => format!("Property {name} is not defined"),
+            _ => format!("Property {name} is not defined, so dfdl-rs uses '{fallback}'"),
+        })
+    }
+
+    /// An enumerated property that is needed to parse; see [`needed`](Self::needed).
+    pub fn needed_enum<T>(&self, name: &str, parse: fn(&str) -> Option<T>, fallback: &str) -> Result<T, Diagnostic> {
+        self.needed(name, fallback)?;
+        match self.get(name) {
+            Some(_) => self.req_enum(name, parse),
+            None => Ok(parse(fallback).expect("the fallback is a value of the property")),
+        }
+    }
+
+    /// A property with the values 'yes' and 'no' that is needed to parse; see
+    /// [`needed`](Self::needed).
+    pub fn needed_yes_no(&self, name: &str, fallback: bool) -> Result<bool, Diagnostic> {
+        self.needed(name, if fallback { "yes" } else { "no" })?;
+        self.yes_no(name, fallback)
+    }
+
     pub fn str_or<'a>(&'a self, name: &str, default: &'a str) -> &'a str {
         self.get(name).map(|v| v.value.as_str()).unwrap_or(default)
     }
@@ -122,8 +180,8 @@ impl PropSet {
         self.u64_or(name, 0)
     }
 
-    /// An optional enumerated property with a default. The spec has no default values, so this
-    /// is only for properties that parsing does not need, or that Daffodil does not require.
+    /// An enumerated property that the schema may leave out, because it is not needed or
+    /// because the caller reports it.
     pub fn enum_or<T>(&self, name: &str, parse: fn(&str) -> Option<T>, default: T) -> Result<T, Diagnostic> {
         match self.get(name) {
             None => Ok(default),

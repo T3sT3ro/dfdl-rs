@@ -552,7 +552,8 @@ fn sequence_functions() {
     assert_eq!(ok("fn:exactly-one(../ex:idx)"), Value::int(2));
     assert_eq!(err("fn:exactly-one(../ex:arr)").kind, ExprErrorKind::RuntimeSde);
     assert_eq!(s("fn:data(../ex:arr[1])"), "a");
-    assert_eq!(err("fn:count(.)").kind, ExprErrorKind::Static);
+    // The compiler reports this argument, with the level of its rule.
+    assert_eq!(ok("fn:count(.)"), Value::int(1));
 }
 
 #[test]

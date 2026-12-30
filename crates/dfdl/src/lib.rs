@@ -24,6 +24,7 @@ pub use blobs::FileBlobs;
 pub use dfdl_compiler::CompileOptions;
 pub use dfdl_core::infoset::{Infoset, InputElement};
 pub use dfdl_core::ports::{BlobStore, Function, Functions, Layer, Layers, SchemaResolver};
+pub use dfdl_core::rules::{self, Behavior, Category, Check, Level, Profile, Rules};
 pub use dfdl_core::{DiagKind, Diagnostic};
 pub use dfdl_expr::UnqualifiedPathStepPolicy;
 pub use dfdl_io::{CharTable, Charset, Charsets};
