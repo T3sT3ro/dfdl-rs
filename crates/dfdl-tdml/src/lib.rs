@@ -123,6 +123,23 @@ impl Runner {
         out
     }
 
+    /// Calls `visit` with the name, the compiled schema and the data of each parser test case
+    /// whose schema compiles, for tests that compare another parser with [`Processor::parse`].
+    pub fn parser_inputs(&self, suite: &Suite, visit: &mut dyn FnMut(&str, &Arc<Processor>, &document::Data)) {
+        let mut cache = Cache::new();
+        for t in suite.tests.iter().filter(|t| t.kind == TestKind::Parser) {
+            let Ok(config) = self.config(suite, t) else { continue };
+            let key = (t.model.clone(), t.root.clone(), t.config.clone());
+            let compile = || self.compile(suite, t, &config).unwrap_or_else(|m| Err(vec![Diagnostic::sde(m)]));
+            let Ok(processor) = cache.entry(key).or_insert_with(compile) else { continue };
+            let base = suite.path.to_string_lossy();
+            let locate = |f: &str| self.resolver.locate(f, Some(&base));
+            if let Some(Ok(data)) = t.document.as_deref().map(|p| document::build(p, &locate)) {
+                visit(&t.name, processor, &data);
+            }
+        }
+    }
+
     fn config(&self, suite: &Suite, t: &TestCase) -> Result<Config, String> {
         let Some(name) = &t.config else { return Ok(Config::default()) };
         if let Some(c) = suite.configs.get(name) {

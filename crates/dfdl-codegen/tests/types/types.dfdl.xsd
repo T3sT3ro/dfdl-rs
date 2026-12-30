@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- One element for each kind of field that a Wireshark dissector can have. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:fn="http://www.w3.org/2005/xpath-functions">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="GeneralFormat" representation="binary" lengthKind="implicit" lengthUnits="bytes"
+                   alignmentUnits="bits" encoding="UTF-8" binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"
+                   useNilForDefault="no"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="types">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="u8" type="xs:unsignedByte"/>
+        <xs:element name="u16" type="xs:unsignedShort" dfdl:byteOrder="littleEndian"/>
+        <xs:element name="u32" type="xs:unsignedInt"/>
+        <xs:element name="u64" type="xs:unsignedLong"/>
+        <xs:element name="i8" type="xs:byte"/>
+        <xs:element name="i16" type="xs:short"/>
+        <xs:element name="i32" type="xs:int"/>
+        <xs:element name="i64" type="xs:long"/>
+        <xs:element name="u24" type="xs:nonNegativeInteger" dfdl:lengthKind="explicit" dfdl:length="3"/>
+        <xs:element name="u128" type="xs:nonNegativeInteger" dfdl:lengthKind="explicit" dfdl:length="16"/>
+        <xs:element name="price" type="xs:decimal" dfdl:lengthKind="explicit" dfdl:length="4"
+                    dfdl:binaryDecimalVirtualPoint="2"/>
+        <xs:element name="f32" type="xs:float"/>
+        <xs:element name="f64" type="xs:double"/>
+        <xs:element name="flags">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="yes" type="xs:boolean" dfdl:lengthKind="explicit" dfdl:length="1" dfdl:lengthUnits="bits"/>
+              <xs:element name="no" type="xs:boolean" dfdl:lengthKind="explicit" dfdl:length="1" dfdl:lengthUnits="bits"/>
+              <xs:element name="bits" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="12" dfdl:lengthUnits="bits"/>
+              <xs:element name="rest" type="xs:unsignedByte" dfdl:lengthKind="explicit" dfdl:length="2" dfdl:lengthUnits="bits"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="text" type="xs:string" dfdl:alignment="8" dfdl:lengthKind="prefixed"
+                    dfdl:prefixLengthType="length" dfdl:prefixIncludesPrefixLength="no"/>
+        <xs:element name="line" type="xs:string" dfdl:alignment="8" dfdl:lengthKind="delimited"
+                    dfdl:terminator="%NUL;"/>
+        <xs:element name="nothing" type="xs:unsignedByte" nillable="true" dfdl:nilKind="logicalValue" dfdl:nilValue="0"/>
+        <xs:sequence dfdl:hiddenGroupRef="hidden"/>
+        <xs:element name="item" minOccurs="2" maxOccurs="2" dfdl:occursCountKind="implicit">
+          <xs:complexType>
+            <xs:choice>
+              <xs:element name="number" type="xs:unsignedByte" dfdl:initiator="n"/>
+              <xs:element name="letter" type="xs:string" dfdl:alignment="8" dfdl:initiator="l"
+                          dfdl:lengthKind="explicit" dfdl:length="1"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="bytes" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../count }"/>
+        <xs:element name="empty" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="0"/>
+        <xs:element name="sum" type="xs:unsignedLong" dfdl:inputValueCalc="{ ../u64 - ../u8 }"/>
+        <xs:element name="double" type="xs:string" dfdl:inputValueCalc="{ fn:concat(../text, ../text) }"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="length" dfdl:lengthKind="implicit">
+    <xs:restriction base="xs:unsignedShort"/>
+  </xs:simpleType>
+
+  <xs:group name="hidden">
+    <xs:sequence>
+      <xs:element name="count" type="xs:unsignedByte" dfdl:outputValueCalc="{ 3 }"/>
+    </xs:sequence>
+  </xs:group>
+</xs:schema>

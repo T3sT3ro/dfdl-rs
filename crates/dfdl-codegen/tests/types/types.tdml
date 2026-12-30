@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Data for types.dfdl.xsd. The tests compare what a generated dissector shows with what
+     dfdl parse finds, so the test cases have no infosets. -->
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData">
+  <tdml:parserTestCase name="every_type" root="types" model="types.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">C8</tdml:documentPart> <!-- u8 -->
+      <tdml:documentPart type="byte">3412</tdml:documentPart> <!-- u16 -->
+      <tdml:documentPart type="byte">EE6B2800</tdml:documentPart> <!-- u32 -->
+      <tdml:documentPart type="byte">FFFFFFFFFFFFFFFF</tdml:documentPart> <!-- u64 -->
+      <tdml:documentPart type="byte">80</tdml:documentPart> <!-- i8 -->
+      <tdml:documentPart type="byte">FFFE</tdml:documentPart> <!-- i16 -->
+      <tdml:documentPart type="byte">80000000</tdml:documentPart> <!-- i32 -->
+      <tdml:documentPart type="byte">8000000000000000</tdml:documentPart> <!-- i64 -->
+      <tdml:documentPart type="byte">010203</tdml:documentPart> <!-- u24 -->
+      <tdml:documentPart type="byte">FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF</tdml:documentPart> <!-- u128 -->
+      <tdml:documentPart type="byte">FFFFCFC7</tdml:documentPart> <!-- price -->
+      <tdml:documentPart type="byte">3FC00000</tdml:documentPart> <!-- f32 -->
+      <tdml:documentPart type="byte">3FB999999999999A</tdml:documentPart> <!-- f64 -->
+      <tdml:documentPart type="byte">ABCD</tdml:documentPart> <!-- flags -->
+      <tdml:documentPart type="byte">00066E61C3AF7665</tdml:documentPart> <!-- text -->
+      <tdml:documentPart type="byte">6C696E6500</tdml:documentPart> <!-- line -->
+      <tdml:documentPart type="byte">00</tdml:documentPart> <!-- nothing -->
+      <tdml:documentPart type="byte">03</tdml:documentPart> <!-- count -->
+      <tdml:documentPart type="byte">6E07</tdml:documentPart> <!-- item -->
+      <tdml:documentPart type="byte">6C78</tdml:documentPart> <!-- item -->
+      <tdml:documentPart type="byte">AABBCC</tdml:documentPart> <!-- bytes -->
+    </tdml:document>
+  </tdml:parserTestCase>
+  <tdml:parserTestCase name="data_too_short" root="types" model="types.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">C8</tdml:documentPart> <!-- u8 -->
+      <tdml:documentPart type="byte">3412</tdml:documentPart> <!-- u16 -->
+      <tdml:documentPart type="byte">EE6B2800</tdml:documentPart> <!-- u32 -->
+      <tdml:documentPart type="byte">FFFFFFFFFFFFFFFF</tdml:documentPart> <!-- u64 -->
+      <tdml:documentPart type="byte">80</tdml:documentPart> <!-- i8 -->
+      <tdml:documentPart type="byte">FFFE</tdml:documentPart> <!-- i16 -->
+      <tdml:documentPart type="byte">80000000</tdml:documentPart> <!-- i32 -->
+      <tdml:documentPart type="byte">8000000000000000</tdml:documentPart> <!-- i64 -->
+      <tdml:documentPart type="byte">010203</tdml:documentPart> <!-- u24 -->
+      <tdml:documentPart type="byte">FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF</tdml:documentPart> <!-- u128 -->
+      <tdml:documentPart type="byte">FFFFCFC7</tdml:documentPart> <!-- price -->
+      <tdml:documentPart type="byte">3FC00000</tdml:documentPart> <!-- f32 -->
+      <tdml:documentPart type="byte">3FB999999999999A</tdml:documentPart> <!-- f64 -->
+      <tdml:documentPart type="byte">ABCD</tdml:documentPart> <!-- flags -->
+      <tdml:documentPart type="byte">00066E61C3AF7665</tdml:documentPart> <!-- text -->
+      <tdml:documentPart type="byte">6C696E6500</tdml:documentPart> <!-- line -->
+      <tdml:documentPart type="byte">00</tdml:documentPart> <!-- nothing -->
+      <tdml:documentPart type="byte">03</tdml:documentPart> <!-- count -->
+      <tdml:documentPart type="byte">6E07</tdml:documentPart> <!-- item -->
+      <tdml:documentPart type="byte">6C78</tdml:documentPart> <!-- item -->
+      <tdml:documentPart type="byte">AABB</tdml:documentPart> <!-- bytes, without its last byte -->
+    </tdml:document>
+  </tdml:parserTestCase>
+</tdml:testSuite>
