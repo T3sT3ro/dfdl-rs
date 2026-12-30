@@ -147,6 +147,18 @@ Schema context: element x Location line 29 column 15 in .../points.dfdl.xsd
 
 `dfdl rules` lists all rules with their values in each profile. The `daffodil` profile only covers the differences that have a rule. The library has the same settings in `CompileOptions::rules`.
 
+### Encodings
+
+`dfdl:encoding` takes an IANA name or a CCSID, in upper or lower case:
+
+- Unicode: UTF-8, UTF-16 and UTF-32
+- ASCII and pages that extend it: ISO-8859-1 to ISO-8859-16, `windows-1250` to `windows-1258`, DOS pages such as `IBM437` and `IBM850`, `KOI8-R`, `KOI8-U`, `macintosh`, `TIS-620`
+- EBCDIC: `IBM037`, `IBM273`, `IBM500`, `IBM1047`, `IBM01140` and others
+- Japanese, Chinese and Korean: `Shift_JIS`, `Windows-31J`, `EUC-JP`, `GB2312`, `GBK`, `GB18030`, `Big5`, `EUC-KR`, `windows-949`
+- DFDL and Daffodil encodings that start with `X-DFDL-`
+
+`Shift_JIS` and `EUC-JP` have only the characters of the Japanese standards. Text from Windows usually needs `Windows-31J`.
+
 ### Run TDML test suites
 
 `dfdl test` runs a TDML file, or every `*.tdml` and `*.tdml.xml` file in a directory, and lists the failing test cases with the reason. Names after the file pick test cases, `-n TEXT` picks the test cases whose name contains the text, and `-v` lists the passing test cases too.
@@ -185,7 +197,7 @@ python3 -m http.server -d web    # then open http://localhost:8000
 | Crate | Role |
 |---|---|
 | `dfdl-core` | Shared domain types: values, names, diagnostics, the infoset, ports |
-| `dfdl-io` | Bit-level reading and writing, character sets; no dependencies |
+| `dfdl-io` | Bit-level reading and writing, character sets |
 | `dfdl-expr` | The DFDL expression language |
 | `dfdl-ir` | The compiled schema that the runtime interprets and code generators translate |
 | `dfdl-compiler` | DFDL schema (XSD) to IR |

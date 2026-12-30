@@ -8,8 +8,15 @@ use crate::{BitOrder, BitReader};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+#[cfg(feature = "multibyte")]
+mod multibyte;
+#[cfg(not(feature = "multibyte"))]
+#[path = "charset/no_multibyte.rs"]
+mod multibyte;
 mod pages;
 mod tables;
+
+pub use multibyte::MultiByte;
 
 /// A supported character set encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -33,6 +40,8 @@ pub enum Charset {
     },
     /// An encoding whose code units all have the same width and map to characters by a table.
     Table(&'static CharTable),
+    /// An encoding for Japanese, Chinese or Korean text.
+    MultiByte(MultiByte),
 }
 
 /// A character set whose code units all have the same width and map to characters by a
@@ -161,8 +170,11 @@ impl Charset {
             "X-DFDL-BITS-LSBF" => Charset::Radix { bits: 1, bit_order: BitOrder::LeastSignificantBitFirst },
             _ => {
                 let table = tables::TABLES.iter().copied().find(|t| t.name.eq_ignore_ascii_case(&n));
-                let table = table.or_else(|| pages::by_name(&n));
-                return table.map(Charset::Table).or_else(|| Charset::from_ccsid(&n));
+                return table
+                    .or_else(|| pages::by_name(&n))
+                    .map(Charset::Table)
+                    .or_else(|| MultiByte::by_name(&n).map(Charset::MultiByte))
+                    .or_else(|| Charset::from_ccsid(&n));
             }
         })
     }
@@ -183,7 +195,10 @@ impl Charset {
             1202 | 1203 => Charset::Utf16Le,
             1232 | 1233 => Charset::Utf32Be,
             1234 | 1235 => Charset::Utf32Le,
-            n => return pages::by_ccsid(n).map(Charset::Table),
+            n => {
+                let page = pages::by_ccsid(n).map(Charset::Table);
+                return page.or_else(|| MultiByte::by_ccsid(n).map(Charset::MultiByte));
+            }
         })
     }
 
@@ -216,6 +231,7 @@ impl Charset {
             Charset::Radix { bit_order: BitOrder::MostSignificantBitFirst, .. } => "X-DFDL-BITS-MSBF",
             Charset::Radix { .. } => "X-DFDL-BITS-LSBF",
             Charset::Table(t) => t.name,
+            Charset::MultiByte(m) => m.name(),
         }
     }
 
@@ -223,7 +239,7 @@ impl Charset {
     pub fn fixed_width(self) -> Option<u32> {
         match self {
             Charset::UsAscii | Charset::Iso8859_1 => Some(8),
-            Charset::Utf8 => None,
+            Charset::Utf8 | Charset::MultiByte(_) => None,
             // Surrogate pairs make UTF-16 variable unless dfdl:utf16Width is 'fixed'.
             Charset::Utf16Be | Charset::Utf16Le => Some(16),
             Charset::Utf32Be | Charset::Utf32Le => Some(32),
@@ -342,6 +358,7 @@ impl Charset {
                 },
                 None => Decoded::Truncated(avail as u32),
             },
+            Charset::MultiByte(m) => m.decode(byte, avail as u32),
         }
     }
 
@@ -434,6 +451,13 @@ impl Charset {
                     None => false,
                 }
             }
+            Charset::MultiByte(m) => match m.encode(c) {
+                Some(bytes) => {
+                    bytes.into_iter().for_each(|b| emit(b as u32, 8));
+                    true
+                }
+                None => false,
+            },
         }
     }
 
@@ -571,6 +595,16 @@ mod tests {
         assert_eq!(dfi.decode(&BitReader::with_bit_len(&[27], 5), 0, msb), Decoded::Malformed(5));
     }
 
+    /// The characters that a page has for the bytes, with U+FFFD for the undefined ones.
+    #[cfg(feature = "multibyte")]
+    fn all_bytes(cs: Charset) -> Vec<char> {
+        let decode = |b: u8| match cs.decode(&BitReader::new(&[b]), 0, BitOrder::MostSignificantBitFirst) {
+            Decoded::Char(c, 8) => c,
+            _ => char::REPLACEMENT_CHARACTER,
+        };
+        (0..=255).map(decode).collect()
+    }
+
     fn encoded(cs: Charset, s: &str) -> Option<Vec<u8>> {
         let mut out = vec![];
         s.chars().all(|c| cs.encode(c, |unit, _| out.push(unit as u8))).then_some(out)
@@ -591,6 +625,8 @@ mod tests {
         ] {
             assert_eq!(names.map(name), [Some(expected); 3], "{names:?}");
         }
+        #[cfg(feature = "multibyte")]
+        assert_eq!(["csWindows31J", "MS932", "943"].map(name), [Some("Windows-31J"); 3]);
         for unknown in ["", "0", "IBM", "CP", "99999", "99999999999", "ISO-8859-12", "ISO-2022-JP", "-37"] {
             assert_eq!(name(unknown), None, "{unknown}");
         }
@@ -598,6 +634,39 @@ mod tests {
         assert!(all.iter().all(|n| name(n).is_some()));
         all.sort();
         assert!(all.windows(2).all(|w| w[0] != w[1]), "a name stands for one page");
+    }
+
+    /// Compares the pages with the Encoding Standard, which has 26 of them.
+    #[test]
+    #[cfg(feature = "multibyte")]
+    fn pages_are_like_in_encoding_rs() {
+        let mut compared = 0;
+        for page in pages::PAGES {
+            let name = page.table.name;
+            let chars = all_bytes(Charset::Table(&page.table));
+            for c in chars.iter().filter(|c| **c != char::REPLACEMENT_CHARACTER) {
+                assert_eq!(
+                    encoded(Charset::Table(&page.table), &c.to_string()).map(|b| b.len()),
+                    Some(1),
+                    "{name} {c:?}"
+                );
+            }
+            let Some(other) = encoding_rs::Encoding::for_label(name.as_bytes()) else { continue };
+            // The standard replaces ISO-8859-9, ISO-8859-11 and TIS-620 by the Windows pages.
+            if !other.name().eq_ignore_ascii_case(name) {
+                continue;
+            }
+            compared += 1;
+            for (b, c) in chars.into_iter().enumerate() {
+                let theirs = other.decode_without_bom_handling(&[b as u8]).0.chars().next();
+                // The standard gives bytes that are undefined on Windows a control character.
+                let undefined = c == char::REPLACEMENT_CHARACTER && theirs == char::from_u32(b as u32);
+                // It has one more Hebrew vowel, and two letters where RFC 2319 has box drawings.
+                let differs = matches!((name, b), ("windows-1255", 0xCA) | ("KOI8-U", 0xAE | 0xBE));
+                assert!(undefined || differs || theirs == Some(c), "{name} {b:02X}: {c:?} and {theirs:?}");
+            }
+        }
+        assert_eq!(compared, 26);
     }
 
     #[test]
@@ -611,5 +680,42 @@ mod tests {
         assert_eq!((encoded(page("IBM037"), "€"), encoded(page("IBM01140"), "€")), (None, Some(vec![0x9F])));
         assert!(page("IBM500").ebcdic().is_some());
         assert!(page("IBM850").ebcdic().is_none() && Charset::UsAscii.ebcdic().is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "multibyte")]
+    fn multi_byte_encodings() {
+        let msb = BitOrder::MostSignificantBitFirst;
+        for (name, text, bytes) in [
+            ("Shift_JIS", "ｱ表A〜", &[0xB1, 0x95, 0x5C, b'A', 0x81, 0x60][..]),
+            ("Windows-31J", "①～", &[0x87, 0x40, 0x81, 0x60]),
+            ("EUC-JP", "ｱ日丂", &[0x8E, 0xB1, 0xC6, 0xFC, 0x8F, 0xB0, 0xA1]),
+            ("GB2312", "中文", &[0xD6, 0xD0, 0xCE, 0xC4]),
+            ("GBK", "€丂", &[0x80, 0x81, 0x40]),
+            ("GB18030", "€丂ß😀", &[0xA2, 0xE3, 0x81, 0x40, 0x81, 0x30, 0x89, 0x38, 0x94, 0x39, 0xFC, 0x36]),
+            ("Big5", "中文", &[0xA4, 0xA4, 0xA4, 0xE5]),
+            ("EUC-KR", "한글", &[0xC7, 0xD1, 0xB1, 0xDB]),
+            ("windows-949", "갂", &[0x81, 0x41]),
+        ] {
+            let cs = Charset::from_name(name).unwrap();
+            assert_eq!(decode_all(cs, bytes, msb), text, "{name}");
+            assert_eq!(encoded(cs, text).as_deref(), Some(bytes), "{name}");
+            assert_eq!(cs.fixed_width(), None);
+        }
+        // Characters that only the Windows variant or a larger encoding has.
+        for (name, text) in
+            [("Shift_JIS", "①"), ("Shift_JIS", "～"), ("EUC-JP", "①"), ("GB2312", "丂"), ("EUC-KR", "갂")]
+        {
+            assert_eq!(encoded(Charset::from_name(name).unwrap(), text), None, "{name} {text}");
+        }
+        let first = |name: &str, bytes: &[u8]| Charset::from_name(name).unwrap().decode(&BitReader::new(bytes), 0, msb);
+        assert_eq!(first("Shift_JIS", &[0x95]), Decoded::Truncated(8));
+        assert_eq!(first("GB18030", &[0x81, 0x30, 0x89]), Decoded::Truncated(24));
+        assert_eq!(first("EUC-JP", &[0x8F, 0xB0]), Decoded::Truncated(16));
+        // The byte after an invalid first byte stays, if it can be a character of its own.
+        assert_eq!(first("Shift_JIS", b"\x95,"), Decoded::Malformed(8));
+        assert_eq!(first("Shift_JIS", &[0x87, 0x40]), Decoded::Malformed(8));
+        assert_eq!(first("EUC-KR", &[0xC9, 0xA1]), Decoded::Malformed(16));
+        assert_eq!(first("GBK", &[0xFF, 0xA1]), Decoded::Malformed(8));
     }
 }
