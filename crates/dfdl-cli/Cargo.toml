@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 clap.workspace = true
 dfdl.workspace = true
+dfdl-codegen.workspace = true
 dfdl-tdml.workspace = true
 
 [features]

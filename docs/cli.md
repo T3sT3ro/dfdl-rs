@@ -1,6 +1,6 @@
 # The `dfdl` command
 
-`dfdl parse` reads data, `dfdl unparse` writes data, `dfdl test` runs TDML tests, and `dfdl rules` lists the settings for conformance. Run the examples on this page in the root of the repository. Build the command first:
+`dfdl parse` reads data, `dfdl unparse` writes data, `dfdl generate` writes code for other programs, `dfdl test` runs TDML tests, and `dfdl rules` lists the settings for conformance. Run the examples on this page in the root of the repository. Build the command first:
 
 ```sh
 cargo build --release -p dfdl-cli
@@ -116,6 +116,25 @@ printf '<ex:points xmlns:ex="urn:example:points"><point><name>a</name><x>abc</x>
 Unparse Error: Cannot convert 'abc' to xs:int: it is not a valid xs:int
 Schema context: element x Location line 29 column 15 in .../examples/points/points.dfdl.xsd
 ```
+
+## Generate a Wireshark dissector
+
+`dfdl generate wireshark` turns a schema into a dissector, so that [Wireshark](https://www.wireshark.org) shows the elements of a message as fields. The result is one Lua file that needs nothing else:
+
+```sh
+./target/release/dfdl generate wireshark -s examples/readings/readings.dfdl.xsd --name readings --udp-port 5000 --tcp-port 5000 -o readings.lua
+```
+
+Copy the file to the folder of the personal Lua plugins, which Wireshark lists in *Help → About Wireshark → Folders*, or load it for one run with `wireshark -X lua_script:readings.lua` (or `tshark`). On Ubuntu 26.04, AppArmor does not let `tshark` read files in your home folder: copy the script and the capture to `/tmp`.
+
+- `--name` is the name of the protocol, and starts the names of the fields in display filters: `readings.count > 2`. Choose a name that Wireshark does not use yet.
+- `--udp-port` and `--tcp-port` say which packets to dissect. A UDP datagram holds one message. In a TCP stream, messages can follow each other and can continue in the next segment. Both options can be repeated. Without them, select the protocol with *Decode As*.
+- `--link-type`, from 147 to 162, is for captures that contain only the protocol, for example from a serial line.
+- `-D` sets external variables. Their values are fixed in the dissector.
+
+A dissector shows hidden elements and length prefixes too. Data that does not match the schema gets the expert information "Malformed data".
+
+The generator supports a part of DFDL: binary numbers, text, bytes, bit fields, lengths and counts from expressions, choices, optional elements, arrays, assertions, discriminators, variables, initiators, terminators and most regular expressions. It does not support separators, numbers and dates that are written as text, packed decimals, unordered sequences, layers and encodings from expressions. If a schema uses one of these, the command lists all the places and writes no file.
 
 ## Profiles and rules
 

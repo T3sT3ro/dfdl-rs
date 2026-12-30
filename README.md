@@ -37,7 +37,7 @@ The same works for binary formats with lengths, counts, checksums and compressed
 
 Code that reads a format, code that writes it and the document that describes it are often three separate things, and they stop matching over time. A DFDL schema replaces all three.
 
-The established DFDL processor is [Apache Daffodil](https://daffodil.apache.org). It runs on Java. dfdl-rs brings DFDL to Rust programs, small command line tools and web pages. The next goal is to generate Rust code from a schema, so that a program can read and write a format without a schema processor inside it.
+The established DFDL processor is [Apache Daffodil](https://daffodil.apache.org). It runs on Java. dfdl-rs brings DFDL to Rust programs, small command line tools and web pages. It also turns a schema into a [dissector for Wireshark](docs/cli.md#generate-a-wireshark-dissector). The next goal is to generate Rust code from a schema, so that a program can read and write a format without a schema processor inside it.
 
 ## Why choose it over Daffodil?
 
@@ -49,7 +49,7 @@ The established DFDL processor is [Apache Daffodil](https://daffodil.apache.org)
 | Features of the spec that only one has | Default values when writing, `endOfParent` lengths, stop values, logical nil values, IBM 390 floats, errors for undecodable text | None that we know of |
 | Validation | The checks that the spec lists, when reading | Also full XML Schema and Schematron, when reading |
 | Compiled schemas can be saved | No | Yes |
-| Code generation | Planned, for Rust | C, for a part of DFDL |
+| Code generation | [Wireshark dissectors](docs/cli.md#generate-a-wireshark-dissector), for a part of DFDL; Rust is planned | C, for a part of DFDL |
 | Maturity | New | Used and maintained for years |
 
 **Choose dfdl-rs** if you do not want to depend on Java, if you write Rust, if you need DFDL in a web page, or if your schema uses one of the features that Daffodil does not have.
@@ -68,6 +68,7 @@ Last update: 2026-12-31.
 | Writing data | ✅ The same |
 | Command line, Rust library, [web page](https://dashunderdash.com/dfdl-rs/) | ✅ |
 | Schemas for [27 formats and data types](formats) | ✅ ZIP, gzip, WAV, SQLite, Protocol Buffers and others |
+| Wireshark dissectors | 🚧 Binary formats; no separators and no numbers written as text |
 | Generated Rust code | ❌ Not started |
 
 dfdl-rs runs the test suites of Daffodil. Of the 4843 test cases:

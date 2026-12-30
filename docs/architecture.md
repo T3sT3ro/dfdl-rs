@@ -21,7 +21,7 @@ dfdl-rs follows a hexagonal layout: the processor in the middle does no I/O, and
 - **The runtime** (`dfdl-runtime`) interprets the IR with recursive descent. Points of uncertainty save and restore the parser state (position, bit order, infoset, variables).
 - **Daffodil extensions** that can be separated live in the adapter crate `dfdl-daffodil`: its layers implement the `Layer` port, and it holds the schemas that define their variables. The facade `dfdl` adds them with the cargo feature `daffodil`, which is on by default; the compiler and the runtime only know the port.
 - **Rules** (`dfdl-core/src/rules.rs`) are the places where the spec, Daffodil and real schemas differ. The compiler and the runtime report such a problem through `Rules::report`, which applies its level, or ask `Rules::like_daffodil` which behavior to follow. A new difference from Daffodil needs an entry in that file and a test in `crates/dfdl/tests/rules.rs`.
-- **Code generation** (planned, `dfdl-codegen`) will translate the same IR into Rust code. Generated code depends only on `dfdl-io`, which has no dependencies without its feature `multibyte` (Japanese, Chinese and Korean encodings), so it stays small.
+- **Code generation** (`dfdl-codegen`) translates the same IR into other languages. The generator for Wireshark writes one Lua file: a parser that is the same for all schemas (`parser.lua`), tables that describe the schema, and the code that shows the fields in Wireshark (`dissector.lua`). It reports every feature that it does not support as an error, so that a dissector never shows other values than `dfdl parse`. A generator for Rust is planned. Its code will depend only on `dfdl-io`, which has no dependencies without its feature `multibyte` (Japanese, Chinese and Korean encodings), so it stays small.
 
 ## Crates
 
@@ -41,7 +41,7 @@ dfdl-rs follows a hexagonal layout: the processor in the middle does no I/O, and
 | `dfdl` | Library facade: compile a schema, parse and unparse data |
 | `dfdl-cli` | The `dfdl` command |
 | `dfdl-wasm` | WebAssembly interface for the [web visualizer](../web) |
-| `dfdl-codegen` | Code generation (not started) |
+| `dfdl-codegen` | Code generation: Wireshark dissectors in Lua |
 
 ## Feature slices
 

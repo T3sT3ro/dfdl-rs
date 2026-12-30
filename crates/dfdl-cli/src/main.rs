@@ -1,4 +1,5 @@
-//! The `dfdl` command: parse and unparse data with a DFDL schema, or run TDML test suites.
+//! The `dfdl` command: parse and unparse data with a DFDL schema, generate code from it, or run
+//! TDML test suites.
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand};
@@ -6,6 +7,7 @@ use dfdl::{
     Behavior, Category, Check, DiagKind, Diagnostic, ExternalVariable, FileBlobs, Options, ParseOptions, Processor,
     Profile, Rules, UnparseOptions, ValidationMode,
 };
+use dfdl_codegen::wireshark;
 use dfdl_tdml::Runner;
 use dfdl_tdml::run::{Listing, find_files, write_results};
 use std::collections::BTreeSet;
@@ -15,7 +17,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(name = "dfdl", version, about = "Parse and unparse data with a DFDL schema, or run TDML test suites.")]
+#[command(
+    name = "dfdl",
+    version,
+    about = "Parse and unparse data with a DFDL schema, generate code from it, or run TDML test suites."
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -27,10 +33,20 @@ enum Command {
     Parse(ParseArgs),
     /// Write data from an XML or JSON infoset with a DFDL schema.
     Unparse(UnparseArgs),
+    /// Generate code from a DFDL schema.
+    #[command(subcommand)]
+    Generate(Generate),
     /// Run TDML test suites.
     Test(TestArgs),
     /// List the rules, which say how strict dfdl is and where it follows Apache Daffodil.
     Rules,
+}
+
+#[derive(Subcommand)]
+enum Generate {
+    /// Generate a Wireshark dissector in Lua. Without a port or a link type, choose the
+    /// protocol in Wireshark with "Decode As".
+    Wireshark(WiresharkArgs),
 }
 
 /// The rules that a schema is compiled and used with.
@@ -148,6 +164,37 @@ struct UnparseArgs {
 }
 
 #[derive(Args)]
+struct WiresharkArgs {
+    #[command(flatten)]
+    schema: SchemaArgs,
+
+    /// The root element; NAME can be {NAMESPACE}NAME (default: the first global element)
+    #[arg(short = 'r', long = "root", value_name = "NAME")]
+    root: Option<String>,
+
+    /// Write the dissector to this file (default: stdout)
+    #[arg(short = 'o', long = "output", value_name = "FILE")]
+    output: Option<PathBuf>,
+
+    /// The name of the protocol, also in display filters (default: the name of the root element)
+    #[arg(long = "name", value_name = "NAME")]
+    name: Option<String>,
+
+    /// A UDP port of the protocol; each datagram is one message
+    #[arg(long = "udp-port", value_name = "PORT")]
+    udp_ports: Vec<u16>,
+
+    /// A TCP port of the protocol; the messages follow each other in the stream
+    #[arg(long = "tcp-port", value_name = "PORT")]
+    tcp_ports: Vec<u16>,
+
+    /// The link type of captures that contain only the protocol: 147 to 162, which are for
+    /// private use
+    #[arg(long = "link-type", value_name = "NUMBER", value_parser = clap::value_parser!(u8).range(147..=162))]
+    link_type: Option<u8>,
+}
+
+#[derive(Args)]
 struct TestArgs {
     /// A directory that schema locations resolve against
     #[arg(long = "resources", value_name = "DIR")]
@@ -176,6 +223,7 @@ fn main() -> ExitCode {
     let res = match cli.command {
         Command::Parse(args) => parse(args),
         Command::Unparse(args) => unparse(args),
+        Command::Generate(Generate::Wireshark(args)) => generate_wireshark(args),
         Command::Test(args) => test(args),
         Command::Rules => list_rules(),
     };
@@ -387,6 +435,28 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn generate_wireshark(args: WiresharkArgs) -> Result<ExitCode, String> {
+    let Some(p) = compile(&args.schema, args.root.as_deref().map(qualified))? else { return Ok(ExitCode::FAILURE) };
+    let variable = |v: ExternalVariable| wireshark::ExternalVariable { ns: v.ns, local: v.local, value: v.value };
+    let options = wireshark::Options {
+        name: args.name,
+        udp_ports: args.udp_ports,
+        tcp_ports: args.tcp_ports,
+        user_link: args.link_type.map(|n| n - 147),
+        variables: variables(&args.schema).into_iter().map(variable).collect(),
+    };
+    match wireshark::generate(p.schema(), p.root(), &options) {
+        Ok(lua) => {
+            Output::new(args.output.as_deref()).write(lua.as_bytes())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(problems) => {
+            problems.0.iter().for_each(|d| eprintln!("{d}"));
+            Ok(ExitCode::FAILURE)
+        }
+    }
 }
 
 /// Describes the data after the parsed part, in bytes if the parser stopped at a byte.
