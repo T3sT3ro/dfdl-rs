@@ -1,0 +1,9 @@
+<au:au xmlns:au="urn:dfdl-rs:formats:au">
+  <header>
+    <data_size>4294967295</data_size>
+    <encoding>1</encoding>
+    <sample_rate>8000</sample_rate>
+    <num_channels>1</num_channels>
+  </header>
+  <streamed_data>FF7FFE</streamed_data>
+</au:au>
