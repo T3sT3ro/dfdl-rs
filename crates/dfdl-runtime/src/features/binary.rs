@@ -41,10 +41,6 @@ fn check_hex_binary_length(st: &PState<'_>, bytes: u64, what: &str) -> PResult<(
     Ok(())
 }
 
-fn is_signed(prim: PrimType) -> bool {
-    !prim.is_unsigned()
-}
-
 /// Parses a simple element with binary representation from `bits` bits at the current
 /// position.
 pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what: &str) -> PResult<Value> {
@@ -187,26 +183,11 @@ fn check_number_length(
     bits: u64,
     what: &str,
 ) -> PResult<(bool, Option<Diagnostic>)> {
-    let decimal = p == PrimType::Decimal;
-    let signed = if decimal { b.decimal_signed } else { is_signed(p) };
-    let (sign, kind) = (if signed { "signed" } else { "unsigned" }, if decimal { "number" } else { "integer" });
-    let min = if signed { 2 } else { 1 };
-    let allow_1_bit = st.schema.tunables.allow_signed_integer_length_1_bit;
-    if bits == 0 || (signed && bits == 1 && !allow_1_bit) {
-        let m = format!("Minimum length for {sign} binary {kind} is {min} bit(s), number of bits {bits} out of range");
-        // Daffodil finds this for integers when it compiles the schema.
-        return Err(if decimal { st.pe_for(what, m) } else { st.sde(what, m) });
-    }
-    let max = match p.fixed_bits() {
-        Some(n) => Some(n as u64),
-        None => st.schema.tunables.max_binary_number_length_in_bits,
-    };
-    if let Some(max) = max
-        && bits > max
-    {
-        return Err(st.pe_for(what, format!("Number of bits {bits} out of range, must be between 1 and {max} bits")));
-    }
-    let warning = (signed && bits == 1 && !decimal).then(|| {
+    // The compiler has checked the constant length of an integer, so this length comes from an
+    // expression or a length prefix, where the spec calls it a Processing Error (12.3.7.2).
+    b.check_number_length(p, bits, &st.schema.tunables).map_err(|m| st.pe_for(what, m))?;
+    let signed = b.is_signed(p);
+    let warning = (signed && bits == 1 && p != PrimType::Decimal).then(|| {
         let m = "Minimum length for signed binary integer is 2 bit(s), number of bits 1 out of range. \
                  The value is read as an unsigned integer";
         Diagnostic { kind: DiagKind::SchemaDefinitionWarning, ..st.sde(what, m).diagnostic().clone() }
@@ -289,7 +270,7 @@ pub fn min_bits(st: &PState<'_>, s: &SimpleType, v: &Value, what: &str) -> PResu
         (PrimType::Boolean, _) => 64 - (b.boolean_false | b.boolean_true.unwrap_or(0)).leading_zeros() as u64,
         (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep == BinaryNumberRep::Binary => {
             let int = scaled_integer(st, b, v, what)?;
-            let signed = if p == PrimType::Decimal { b.decimal_signed } else { is_signed(p) };
+            let signed = b.is_signed(p);
             match (signed, int.sign() == Sign::Minus) {
                 (true, true) => (-int - 1u32).bits() + 1,
                 (true, false) => int.bits() + 1,
@@ -608,7 +589,7 @@ pub fn unparse(
             // bit pattern, as Daffodil does. The spec does not say what happens there.
             let (lo, hi) = if signed {
                 (-(BigInt::from(1) << (n - 1)), (BigInt::from(1) << n) - 1)
-            } else if n == 1 && is_signed(p) {
+            } else if n == 1 && b.is_signed(p) {
                 // A 1-bit signed integer is read as unsigned (a Daffodil tunable). Both -1
                 // and 1 are written as the bit 1.
                 (BigInt::from(-1), BigInt::from(1))

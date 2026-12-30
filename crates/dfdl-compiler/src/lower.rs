@@ -402,6 +402,9 @@ impl Lowerer {
             features::binary::check_packed(&ps, s, common.alignment_bits, &length)?;
             features::binary::check_calendar_length(&ps, s, &length)?;
             features::binary::check_float_length(&ps, s, &length)?;
+            if has_rep {
+                features::binary::check_integer_length(&ps, s, &length, &self.opts.tunables)?;
+            }
         }
         if let Some(b) = simple_info.as_ref().and_then(|s| s.binary.as_ref())
             && common.bit_order == dfdl_io::BitOrder::LeastSignificantBitFirst
