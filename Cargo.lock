@@ -220,6 +220,7 @@ dependencies = [
  "clap",
  "dfdl",
  "dfdl-core",
+ "dfdl-daffodil",
  "dfdl-io",
  "dfdl-tdml",
 ]

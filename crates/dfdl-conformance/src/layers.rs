@@ -4,13 +4,14 @@
 
 use dfdl_core::ports::{Decoded, Encoded, Layer, LayerError, Layers};
 use dfdl_core::{PrimType, QName, Value};
+use dfdl_daffodil::Ipv4Checksum;
 use dfdl_io::{BitOrder, BitReader, Charset};
 use std::sync::Arc;
 
 /// The test layers.
 pub fn layers() -> Layers {
     let all: Vec<Arc<dyn Layer>> = vec![
-        Arc::new(Ipv4Checksum),
+        Arc::new(Ipv4Checksum { namespace: "urn:org.apache.daffodil.layers.IPv4Checksum" }),
         Arc::new(CheckDigit),
         Arc::new(AisPayloadArmor),
         Arc::new(BombOut),
@@ -69,60 +70,6 @@ fn checked(data: &[u8], len: usize, unparsing: bool) -> Result<&[u8], LayerError
         return Err(LayerError::Processing(format!("Written data amount exceeded fixed layer length of {len}.")));
     }
     Ok(&data[..len.min(data.len())])
-}
-
-/// The checksum of an IPv4 header (RFC 791): its 20 bytes as 16-bit words, without the
-/// checksum field. Parsing sets the variable `IPv4Checksum` to it, and unparsing also writes
-/// it into the checksum field.
-pub struct Ipv4Checksum;
-
-const IPV4_LEN: usize = 20;
-/// The index of the checksum field in 16-bit words.
-const IPV4_CHECKSUM_WORD: usize = 5;
-
-impl Ipv4Checksum {
-    fn checksum(header: &[u8]) -> u16 {
-        let mut sum: u32 = header
-            .chunks(2)
-            .enumerate()
-            .filter(|(i, _)| *i != IPV4_CHECKSUM_WORD)
-            .map(|(_, w)| u32::from(u16::from_be_bytes([w[0], *w.get(1).unwrap_or(&0)])))
-            .sum();
-        while sum > 0xffff {
-            sum = (sum & 0xffff) + (sum >> 16);
-        }
-        !(sum as u16)
-    }
-}
-
-impl Layer for Ipv4Checksum {
-    fn name(&self) -> QName {
-        QName::new("urn:org.apache.daffodil.layers.IPv4Checksum", "IPv4Checksum")
-    }
-
-    fn results(&self) -> &[(&str, PrimType)] {
-        &[("IPv4Checksum", PrimType::UnsignedShort)]
-    }
-
-    fn decode(&self, _: &[Value], data: &[u8]) -> Result<Decoded, LayerError> {
-        let header = checked(data, IPV4_LEN, false)?;
-        let sum = Self::checksum(header);
-        Ok(Decoded { data: header.to_vec(), consumed: IPV4_LEN, results: vec![Value::int(sum)] })
-    }
-
-    fn encode(&self, _: &[Value], data: &[u8]) -> Result<Encoded, LayerError> {
-        let mut header = checked(data, IPV4_LEN, true)?.to_vec();
-        if header.len() < IPV4_LEN {
-            return Err(LayerError::Processing(format!(
-                "The IPv4 header has {} bytes, but it must have {IPV4_LEN}",
-                header.len()
-            )));
-        }
-        let sum = Self::checksum(&header);
-        let at = IPV4_CHECKSUM_WORD * 2;
-        header[at..at + 2].copy_from_slice(&sum.to_be_bytes());
-        Ok(Encoded { data: header, results: vec![Value::int(sum)] })
-    }
 }
 
 /// A check digit: the last digit of the sum of the digits in the data. The variable `length`

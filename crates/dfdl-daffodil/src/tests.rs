@@ -72,7 +72,21 @@ fn fixed_length() {
 
 #[test]
 fn schemas_define_the_layer_namespaces() {
-    for name in layers().names() {
+    // The schemas that bring a layer as a plugin define its namespace themselves.
+    for name in layers().names().filter(|n| n.ns.starts_with("urn:org.apache.daffodil.")) {
         assert!(SCHEMAS.iter().any(|(_, text)| text.contains(&format!("targetNamespace=\"{}\"", name.ns))), "{name}");
     }
+}
+
+#[test]
+fn ipv4_checksum() {
+    // A UDP packet from 192.168.0.1 to 192.168.0.199.
+    let header: Vec<u8> =
+        vec![0x45, 0, 0, 0x73, 0, 0, 0x40, 0, 0x40, 0x11, 0xb8, 0x61, 0xc0, 0xa8, 0, 1, 0xc0, 0xa8, 0, 0xc7];
+    let layer = Ipv4Checksum::ETHERNET_IP;
+    let mut unset = header.clone();
+    unset[10..12].fill(0);
+    assert_eq!(layer.decode(&[], &unset).unwrap().results, [Value::int(0xb861)]);
+    assert_eq!(layer.encode(&[], &unset).unwrap().data, header);
+    assert!(layer.decode(&[], &header[..19]).is_err());
 }
