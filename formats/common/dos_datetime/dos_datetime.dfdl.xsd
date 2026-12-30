@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The date and time of MS-DOS in 4 bytes, as in FAT file systems and ZIP files. It has a
+     resolution of 2 seconds and no time zone. The ranges are checked only when validating,
+     because some programs write zeros if they do not know the time. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:dos="urn:dfdl-rs:formats:dos_datetime"
+           targetNamespace="urn:dfdl-rs:formats:dos_datetime">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="dos:GeneralFormat" representation="binary" lengthKind="implicit" lengthUnits="bits"
+                   alignmentUnits="bits" byteOrder="littleEndian" bitOrder="leastSignificantBitFirst"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="dos_datetime" type="dos:dos_datetime"/>
+
+  <xs:complexType name="dos_datetime">
+    <xs:sequence>
+      <xs:element name="time">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:sequence dfdl:hiddenGroupRef="dos:second_div_2"/>
+            <xs:element name="minute" type="dos:minute" dfdl:length="6"/>
+            <xs:element name="hour" type="dos:hour" dfdl:length="5"/>
+            <xs:element name="second" type="xs:unsignedInt" dfdl:inputValueCalc="{ ../second_div_2 * 2 }"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="date">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="day" type="dos:day" dfdl:length="5"/>
+            <xs:element name="month" type="dos:month" dfdl:length="4"/>
+            <xs:sequence dfdl:hiddenGroupRef="dos:year_minus_1980"/>
+            <xs:element name="year" type="xs:unsignedInt" dfdl:inputValueCalc="{ ../year_minus_1980 + 1980 }"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="second_div_2">
+    <xs:sequence>
+      <xs:element name="second_div_2" type="dos:bits" dfdl:length="5"
+                  dfdl:outputValueCalc="{ ../second idiv 2 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="year_minus_1980">
+    <xs:sequence>
+      <xs:element name="year_minus_1980" type="dos:bits" dfdl:length="7"
+                  dfdl:outputValueCalc="{ ../year - 1980 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:simpleType name="bits" dfdl:lengthKind="explicit">
+    <xs:restriction base="xs:unsignedInt"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="minute">
+    <xs:restriction base="dos:bits">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="59"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="hour">
+    <xs:restriction base="dos:bits">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="23"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="day">
+    <xs:restriction base="dos:bits">
+      <xs:minInclusive value="1"/>
+      <xs:maxInclusive value="31"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="month">
+    <xs:restriction base="dos:bits">
+      <xs:minInclusive value="1"/>
+      <xs:maxInclusive value="12"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>
