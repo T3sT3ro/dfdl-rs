@@ -29,7 +29,7 @@ pub struct ExprCtx<'s, 'a> {
 impl ExprCtx<'_, '_> {
     /// An error for a value that is not known yet. Unparsing counts these, because a later
     /// pass may know the value.
-    fn not_yet(&self, msg: String) -> ExprError {
+    pub fn not_yet(&self, msg: String) -> ExprError {
         self.st.pending.set(self.st.pending.get() + 1);
         ExprError::dynamic(msg)
     }

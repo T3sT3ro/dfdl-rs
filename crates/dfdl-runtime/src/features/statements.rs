@@ -58,8 +58,12 @@ pub fn read_variable_id(st: &PState<'_>, id: VariableId) -> Result<Value, ExprEr
             dir.name()
         )));
     }
-    let current = st.vars.borrow().stacks[i].last().and_then(|v| v.value.clone());
-    let value = match current {
+    let current = st.vars.borrow().stacks[i].last().cloned().unwrap_or_default();
+    if current.unknown {
+        let ctx = expr_ctx::ExprCtx { st, current: None };
+        return Err(ctx.not_yet(format!("The value of variable {name} is not known yet")));
+    }
+    let value = match current.value {
         Some(v) => v,
         None => {
             let def = &st.schema.variables[i];
@@ -105,18 +109,27 @@ pub fn before_group(
 pub fn enter_group(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>) -> PResult<()> {
     for nv in &s.new_variables {
         let applies = st.schema.variables[nv.var.0 as usize].direction.applies(st.unparsing);
+        let mut unknown = false;
         let value = match &nv.default {
             // The default of a variable for the other direction is not computed.
             Some(_) if !applies => None,
-            Some(p) => Some(lexical_value(st, nv.var, p, current).map_err(|e| {
-                let w = format!("dfdl:newVariableInstance of {}", what(st, nv.var));
-                expr_ctx::expr_err(e, &w, st.pos).with_loc(&nv.loc)
-            })?),
+            // The spec does not allow references to elements that come later (spec 7.7.2),
+            // but Daffodil does, and schemas use them to calculate a length only once.
+            Some(p) => {
+                let value = st.pending_failure(|st| {
+                    lexical_value(st, nv.var, p, current).map_err(|e| {
+                        let w = format!("dfdl:newVariableInstance of {}", what(st, nv.var));
+                        expr_ctx::expr_err(e, &w, st.pos).with_loc(&nv.loc)
+                    })
+                })?;
+                unknown = value.is_err();
+                value.ok()
+            }
             // Without a default, the instance inherits the value that was provided
             // externally, if any (spec 7.7.2).
             None => st.vars.borrow().external.get(nv.var.0 as usize).cloned().flatten(),
         };
-        st.vars.borrow_mut().stacks[nv.var.0 as usize].push(VarInstance { value, set: false, read: false });
+        st.vars.borrow_mut().stacks[nv.var.0 as usize].push(VarInstance { value, set: false, read: false, unknown });
     }
     set_variables(st, s, current)
 }
@@ -162,6 +175,7 @@ fn assign(st: &mut PState<'_>, var: VariableId, v: Value) -> PResult<()> {
     let inst = vars.stacks[var.0 as usize].last_mut().expect("every variable has an instance");
     inst.value = Some(v);
     inst.set = true;
+    inst.unknown = false;
     Ok(())
 }
 
