@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An AVI file with one RIFF chunk. Lists can be nested on three levels, which is what AVI files
+     use. The formats of streams, the frames and the index are given as bytes. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:avi="urn:dfdl-rs:formats:avi"
+           xmlns:riff="urn:dfdl-rs:formats:riff"
+           targetNamespace="urn:dfdl-rs:formats:avi">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:riff"
+             schemaLocation="../../common/riff/riff.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="avi:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="avi" dfdl:initiator="RIFF">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+        <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+          <xs:complexType>
+            <xs:sequence dfdl:initiator="AVI%SP;">
+              <xs:element name="entries" type="avi:block_level_1" minOccurs="0" maxOccurs="unbounded">
+                <xs:annotation>
+                  <xs:appinfo source="http://www.ogf.org/dfdl/">
+                    <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                  </xs:appinfo>
+                </xs:annotation>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="block_level_1">
+    <xs:sequence>
+      <xs:element name="four_cc" type="riff:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../four_cc eq 'LIST') then 'list' else if (../four_cc eq 'avih') then 'avih' else if (../four_cc eq 'strh') then 'strh' else 'bytes' }">
+            <xs:element name="list" type="avi:list_body_level_1" dfdl:choiceBranchKey="list"/>
+            <xs:element name="avih" type="avi:avih_body" dfdl:choiceBranchKey="avih"/>
+            <xs:element name="strh" type="avi:strh_body" dfdl:choiceBranchKey="strh"/>
+            <xs:element name="bytes" type="avi:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_body_level_1">
+    <xs:sequence>
+      <xs:element name="list_type" type="riff:fourcc"/>
+      <xs:element name="data">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="entries" type="avi:block_level_2" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="block_level_2">
+    <xs:sequence>
+      <xs:element name="four_cc" type="riff:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../four_cc eq 'LIST') then 'list' else if (../four_cc eq 'avih') then 'avih' else if (../four_cc eq 'strh') then 'strh' else 'bytes' }">
+            <xs:element name="list" type="avi:list_body_level_2" dfdl:choiceBranchKey="list"/>
+            <xs:element name="avih" type="avi:avih_body" dfdl:choiceBranchKey="avih"/>
+            <xs:element name="strh" type="avi:strh_body" dfdl:choiceBranchKey="strh"/>
+            <xs:element name="bytes" type="avi:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_body_level_2">
+    <xs:sequence>
+      <xs:element name="list_type" type="riff:fourcc"/>
+      <xs:element name="data">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="entries" type="avi:block_level_3" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="block_level_3">
+    <xs:sequence>
+      <xs:element name="four_cc" type="riff:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../four_cc eq 'LIST') then 'list' else if (../four_cc eq 'avih') then 'avih' else if (../four_cc eq 'strh') then 'strh' else 'bytes' }">
+            <xs:element name="list" type="avi:list_body_level_3" dfdl:choiceBranchKey="list"/>
+            <xs:element name="avih" type="avi:avih_body" dfdl:choiceBranchKey="avih"/>
+            <xs:element name="strh" type="avi:strh_body" dfdl:choiceBranchKey="strh"/>
+            <xs:element name="bytes" type="avi:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_body_level_3">
+    <xs:sequence>
+      <xs:element name="list_type" type="riff:fourcc"/>
+      <xs:element name="data" type="avi:bytes"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="avih_body">
+    <xs:sequence>
+      <xs:element name="micro_sec_per_frame" type="xs:unsignedInt"/>
+      <xs:element name="max_bytes_per_sec" type="xs:unsignedInt"/>
+      <xs:element name="padding_granularity" type="xs:unsignedInt"/>
+      <xs:element name="flags" type="xs:unsignedInt"/>
+      <xs:element name="total_frames" type="xs:unsignedInt"/>
+      <xs:element name="initial_frames" type="xs:unsignedInt"/>
+      <xs:element name="streams" type="xs:unsignedInt"/>
+      <xs:element name="suggested_buffer_size" type="xs:unsignedInt"/>
+      <xs:element name="width" type="xs:unsignedInt"/>
+      <xs:element name="height" type="xs:unsignedInt"/>
+      <xs:element name="reserved" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="16"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="strh_body">
+    <xs:sequence>
+      <xs:element name="fcc_type" type="riff:fourcc"/>
+      <xs:element name="fcc_handler" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="4"/>
+      <xs:element name="flags" type="xs:unsignedInt"/>
+      <xs:element name="priority" type="xs:unsignedShort"/>
+      <xs:element name="language" type="xs:unsignedShort"/>
+      <xs:element name="initial_frames" type="xs:unsignedInt"/>
+      <xs:element name="scale" type="xs:unsignedInt"/>
+      <xs:element name="rate" type="xs:unsignedInt"/>
+      <xs:element name="start" type="xs:unsignedInt"/>
+      <xs:element name="length" type="xs:unsignedInt"/>
+      <xs:element name="suggested_buffer_size" type="xs:unsignedInt"/>
+      <xs:element name="quality" type="xs:unsignedInt"/>
+      <xs:element name="sample_size" type="xs:unsignedInt"/>
+      <!-- Some programs leave this out. -->
+      <xs:element name="frame" type="avi:rect" minOccurs="0">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="rect">
+    <xs:sequence>
+      <xs:element name="left" type="xs:short"/>
+      <xs:element name="top" type="xs:short"/>
+      <xs:element name="right" type="xs:short"/>
+      <xs:element name="bottom" type="xs:short"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>

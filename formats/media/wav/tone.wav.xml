@@ -1,0 +1,23 @@
+<wav:wav xmlns:wav="urn:dfdl-rs:formats:wav">
+  <data>
+    <chunks>
+      <id>fmt </id>
+      <data>
+        <fmt>
+          <format_tag>1</format_tag>
+          <channels>1</channels>
+          <samples_per_sec>8000</samples_per_sec>
+          <avg_bytes_per_sec>8000</avg_bytes_per_sec>
+          <block_align>1</block_align>
+          <bits_per_sample>8</bits_per_sample>
+        </fmt>
+      </data>
+    </chunks>
+    <chunks>
+      <id>data</id>
+      <data>
+        <samples>6465666768696A6B6C6D</samples>
+      </data>
+    </chunks>
+  </data>
+</wav:wav>
