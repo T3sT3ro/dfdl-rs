@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="wav"
+                defaultRoundTrip="onePass">
+  <!-- Written by the module wave of Python. -->
+  <tdml:parserTestCase name="tone_wav" root="wav" model="wav.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">tone.wav</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">tone.wav.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Written by FFmpeg from a generated tone. Samples of 24 bits need the extensible format. -->
+  <tdml:parserTestCase name="extensible_wav" root="wav" model="wav.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">extensible.wav</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">extensible.wav.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Made by hand, with a cue point and an odd number of samples. -->
+  <tdml:parserTestCase name="cue_wav" root="wav" model="wav.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">cue.wav</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">cue.wav.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="no_wave_form" root="wav" model="wav.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 49 46 46 04 00 00 00 41 56 49 20</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_chunk" root="wav" model="wav.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 49 46 46 0e 00 00 00 57 41 56 45 66 6d 74 20 10 00 00 00 01 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

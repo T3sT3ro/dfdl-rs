@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A WAV file. The names of the elements follow the RIFF/WAVE specification of Microsoft and IBM.
+     The schema does not follow the definition of Kaitai, which has another license. The samples
+     are given as bytes. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:wav="urn:dfdl-rs:formats:wav"
+           xmlns:riff="urn:dfdl-rs:formats:riff"
+           targetNamespace="urn:dfdl-rs:formats:wav">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:riff"
+             schemaLocation="../../common/riff/riff.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="wav:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="wav" dfdl:initiator="RIFF">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+        <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+          <xs:complexType>
+            <xs:sequence dfdl:initiator="WAVE">
+              <xs:element name="chunks" type="wav:chunk" minOccurs="0" maxOccurs="unbounded">
+                <xs:annotation>
+                  <xs:appinfo source="http://www.ogf.org/dfdl/">
+                    <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                  </xs:appinfo>
+                </xs:annotation>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="chunk">
+    <xs:sequence>
+      <xs:element name="id" type="riff:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../id eq 'fmt ') then 'fmt' else if (../id eq 'fact') then 'fact' else if (../id eq 'cue ') then 'cue' else if (../id eq 'data') then 'data' else if (../id eq 'LIST') then 'list' else 'bytes' }">
+            <xs:element name="fmt" type="wav:fmt" dfdl:choiceBranchKey="fmt"/>
+            <xs:element name="fact" type="wav:fact" dfdl:choiceBranchKey="fact"/>
+            <xs:element name="cue" type="wav:cue" dfdl:choiceBranchKey="cue"/>
+            <xs:element name="samples" type="wav:bytes" dfdl:choiceBranchKey="data"/>
+            <xs:element name="list" type="riff:list_level_1" dfdl:choiceBranchKey="list"/>
+            <xs:element name="bytes" type="wav:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="fmt">
+    <xs:sequence>
+      <!-- 1: PCM, 3: IEEE float, 6: A-law, 7: mu-law, 65534: extensible -->
+      <xs:element name="format_tag" type="xs:unsignedShort"/>
+      <xs:element name="channels" type="xs:unsignedShort"/>
+      <xs:element name="samples_per_sec" type="xs:unsignedInt"/>
+      <xs:element name="avg_bytes_per_sec" type="xs:unsignedInt"/>
+      <xs:element name="block_align" type="xs:unsignedShort"/>
+      <xs:element name="bits_per_sample" type="xs:unsignedShort"/>
+      <xs:element name="extension" type="wav:extension" minOccurs="0">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="extension">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="wav:cb_size"/>
+      <xs:element name="content" dfdl:lengthKind="explicit" dfdl:length="{ ../cb_size }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../../format_tag eq 65534) then 'extensible' else 'bytes' }">
+            <xs:sequence dfdl:choiceBranchKey="extensible">
+              <xs:element name="valid_bits_per_sample" type="xs:unsignedShort"/>
+              <xs:element name="channel_mask" type="xs:unsignedInt"/>
+              <!-- A GUID. Its first two bytes are the format tag. -->
+              <xs:element name="sub_format" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="16"/>
+            </xs:sequence>
+            <xs:element name="bytes" type="wav:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="cb_size">
+    <xs:sequence>
+      <xs:element name="cb_size" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../content, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="fact">
+    <xs:sequence>
+      <xs:element name="sample_length" type="xs:unsignedInt"/>
+      <xs:element name="rest" type="wav:bytes" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="cue">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="wav:num_points"/>
+      <xs:element name="points" type="wav:cue_point" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_points }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="num_points">
+    <xs:sequence>
+      <xs:element name="num_points" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ fn:count(../points) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="cue_point">
+    <xs:sequence>
+      <xs:element name="name" type="xs:unsignedInt"/>
+      <xs:element name="position" type="xs:unsignedInt"/>
+      <xs:element name="chunk" type="riff:fourcc"/>
+      <xs:element name="chunk_start" type="xs:unsignedInt"/>
+      <xs:element name="block_start" type="xs:unsignedInt"/>
+      <xs:element name="sample_offset" type="xs:unsignedInt"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>

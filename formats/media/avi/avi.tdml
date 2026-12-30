@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="avi"
+                defaultRoundTrip="onePass">
+  <!-- Made by hand, with one uncompressed frame of 2x2 pixels. -->
+  <tdml:parserTestCase name="raw_avi" root="avi" model="avi.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">raw.avi</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">raw.avi.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="no_avi_form" root="avi" model="avi.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 49 46 46 04 00 00 00 57 41 56 45</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_block" root="avi" model="avi.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 49 46 46 0c 00 00 00 41 56 49 20 4a 55 4e 4b 01 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
