@@ -3,7 +3,7 @@
 use crate::expr_ctx::{self, NodeRef};
 use crate::state::{DelimFrame, DelimKind, PResult, PState};
 use dfdl_core::props::{EncodingErrorPolicy, EscapeKind, GenerateEscape};
-use dfdl_io::{BitOrder, Charset, Decoded};
+use dfdl_io::{BitOrder, BitReader, Charset, Decoded};
 use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal, parse_literal_list};
 use dfdl_ir::markup::DelimList;
 use dfdl_ir::text::EscapeScheme;
@@ -404,6 +404,22 @@ impl TextCtx {
     /// The number of bits that `c` takes when it is written, or 8 if it cannot be written.
     pub fn output_bits(&self, c: char) -> u64 {
         self.charset.encoded_bits(self.output_char(c)).unwrap_or(8) as u64
+    }
+}
+
+/// The number of characters that were written since the position `from` (unparsing).
+pub fn written_characters(st: &PState<'_>, tc: &TextCtx, from: u64) -> u64 {
+    if let Some(width) = tc.charset.fixed_width() {
+        return (st.pos - from) / width as u64;
+    }
+    let out = BitReader::with_bit_len(st.out.as_bytes(), st.pos);
+    let (mut n, mut pos) = (0, from);
+    loop {
+        match tc.charset.decode(&out, pos, tc.bit_order) {
+            Decoded::Char(_, bits) | Decoded::Malformed(bits) | Decoded::Truncated(bits) => pos += bits as u64,
+            Decoded::End => return n,
+        }
+        n += 1;
     }
 }
 
