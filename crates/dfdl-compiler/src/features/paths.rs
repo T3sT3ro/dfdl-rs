@@ -10,7 +10,7 @@ use dfdl_expr::CompiledExpr;
 use dfdl_expr::ast::{Axis, BinaryOp, Expr, Func, NodeTest, Path, Step};
 use dfdl_ir::{Content, ElementId, Schema, Term};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 /// An expression and the element that is the current element when it is evaluated.
@@ -106,6 +106,8 @@ struct Tree {
     branches: HashMap<ElementId, Vec<(usize, usize)>>,
     /// The element that contains a choice, by the address of the choice.
     choice_owner: HashMap<usize, ElementId>,
+    /// The addresses of the unordered sequences among the choices.
+    unordered: HashSet<usize>,
 }
 
 impl Tree {
@@ -116,11 +118,13 @@ impl Tree {
             children: HashMap::new(),
             branches: HashMap::new(),
             choice_owner: HashMap::new(),
+            unordered: HashSet::new(),
         };
         let mut todo = schema.roots.clone();
         while let Some(id) = todo.pop() {
             let mut kids = Vec::new();
             if let Content::Complex(term) = &schema.element(id).content {
+                collect_unordered(term, &mut t.unordered);
                 let outer = t.branches.get(&id).cloned().unwrap_or_default();
                 collect(term, &mut outer.clone(), &mut |k, path| {
                     kids.push(k);
@@ -149,6 +153,20 @@ fn collect(t: &Term, path: &mut Vec<(usize, usize)>, out: &mut impl FnMut(Elemen
         }
         Term::Sequence(s) => s.children.iter().for_each(|c| collect(c, path, out)),
         Term::Choice(c) => collect_branches(&**c as *const _ as usize, &c.branches, path, out),
+    }
+}
+
+/// The addresses of the unordered sequences in a term, without going into elements.
+fn collect_unordered(t: &Term, out: &mut HashSet<usize>) {
+    match t {
+        Term::Element(_) => {}
+        Term::Sequence(s) => {
+            if s.kind == SequenceKind::Unordered {
+                out.insert(&**s as *const _ as usize);
+            }
+            s.children.iter().for_each(|c| collect_unordered(c, out));
+        }
+        Term::Choice(c) => c.branches.iter().for_each(|b| collect_unordered(b, out)),
     }
 }
 
@@ -297,16 +315,23 @@ impl Checker<'_> {
         let Some(from) = self.tree.branches.get(&self.u.context) else { return Ok(()) };
         for id in ids {
             let Some(to) = self.tree.branches.get(id) else { continue };
-            let other = from
-                .iter()
-                .any(|(choice, b)| to.iter().any(|(c, b2)| c == choice && b2 != b) && self.same_occurrence(p, *choice));
-            if other {
+            let shared = from.iter().find(|(choice, b)| {
+                to.iter().any(|(c, b2)| c == choice && b2 != b) && self.same_occurrence(p, *choice)
+            });
+            let Some((choice, _)) = shared else { continue };
+            let name = self.schema.element(*id).name.expanded();
+            if self.tree.unordered.contains(choice) {
                 return Err(format!(
-                    "The path '{p}' leads from a branch of a choice to the element {}, which is in another branch \
-                     of the same choice (the members of an unordered sequence are the branches of a choice)",
-                    self.schema.element(*id).name.expanded()
+                    "The path '{p}' leads from a member of an unordered sequence to the element {name}, which is \
+                     another member of the same sequence (these members are the branches of a choice)"
                 ));
             }
+            let m = format!(
+                "The path '{p}' leads from a branch of a choice to the element {name}, which is in another branch \
+                 of the same choice"
+            );
+            self.problems.borrow_mut().push((Check::PathToOtherBranch, m));
+            break;
         }
         Ok(())
     }

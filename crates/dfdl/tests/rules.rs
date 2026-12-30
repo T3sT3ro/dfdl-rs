@@ -162,6 +162,19 @@ fn count_of_an_ancestor() {
 }
 
 #[test]
+fn path_to_another_branch() {
+    let member = r#"<xs:element name="a" type="xs:string" dfdl:initiator="a"/>
+        <xs:sequence>
+          <xs:element name="b" type="xs:string" dfdl:initiator="b"/>
+          <xs:element name="c" type="xs:boolean" dfdl:inputValueCalc="{ fn:exists(../a) }"/>
+        </xs:sequence>"#;
+    let body = complex("", &format!("<xs:choice>{member}</xs:choice>"));
+    check_spec_problem("", &body, "path-to-other-branch", "which is in another branch of the same choice");
+    let p = compile("", &body, rules(Profile::Default, &[])).unwrap();
+    assert_eq!(parse(&p, "bx").unwrap(), "<r><b>x</b><c>false</c></r>");
+}
+
+#[test]
 fn limits_of_daffodil() {
     let two_as = r#"<xs:sequence dfdl:separator=",">
         <xs:element name="a" type="xs:string"/><xs:element name="a" type="xs:string"/>
