@@ -1,7 +1,7 @@
 //! Binary numbers, booleans, hexBinary and calendars (spec 13.7 to 13.10, 13.13).
 
 use crate::expr_ctx::{self, NodeRef};
-use crate::state::{PResult, PState};
+use crate::state::{PErr, PResult, PState};
 use bigdecimal::BigDecimal;
 use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder, CheckPolicy};
 use dfdl_core::value::check_integer_range;
@@ -100,7 +100,7 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
             }
             let raw =
                 st.input.read_unsigned(pos, bits as u32, io_byte_order(bo()?), bit_order).expect("checked length");
-            match (b.float_rep, s.prim) {
+            match (float_rep(st, b, node, what)?, s.prim) {
                 (BinaryFloatRep::Ieee, PrimType::Float) => Value::Float(f32::from_bits(raw as u32)),
                 (BinaryFloatRep::Ieee, _) => Value::Double(f64::from_bits(raw)),
                 (BinaryFloatRep::Ibm390Hex, PrimType::Float) => Value::Float(ibm_hex_to_f64(raw, 32) as f32),
@@ -362,6 +362,48 @@ fn ibm_hex_to_f64(raw: u64, bits: u32) -> f64 {
     if sign == 1 { -v } else { v }
 }
 
+/// The inverse of [`ibm_hex_to_f64`], rounded to the nearest number with a normalized
+/// fraction. `None` if there is none: the exponent is too large or too small, or the value is
+/// NaN or infinite.
+fn f64_to_ibm_hex(v: f64, bits: u32) -> Option<u64> {
+    let frac_bits = bits - 8;
+    let sign = u64::from(v.is_sign_negative()) << (bits - 1);
+    if v == 0.0 {
+        return Some(sign);
+    }
+    if !v.is_finite() {
+        return None;
+    }
+    // Multiplication and division by 16 are exact.
+    let (mut frac, mut exp) = (v.abs(), 64);
+    while frac >= 1.0 {
+        frac /= 16.0;
+        exp += 1;
+    }
+    while frac < 1.0 / 16.0 {
+        frac *= 16.0;
+        exp -= 1;
+    }
+    let mut frac = (frac * (1u64 << frac_bits) as f64).round_ties_even() as u64;
+    if frac == 1 << frac_bits {
+        frac >>= 4;
+        exp += 1;
+    }
+    let exp = u64::try_from(exp).ok().filter(|e| *e <= 0x7F)?;
+    Some(sign | exp << frac_bits | frac)
+}
+
+fn not_ibm_hex(st: &PState<'_>, v: &Value, what: &str) -> PErr {
+    st.ue_for(what, format!("The value {v} has no representation with binaryFloatRep 'ibm390Hex'"))
+}
+
+fn float_rep(st: &PState<'_>, b: &BinaryRep, node: NodeRef, what: &str) -> PResult<BinaryFloatRep> {
+    expr_ctx::prop(st, &b.float_rep, Some(node), what, |v| {
+        BinaryFloatRep::parse(v.to_canonical_string().trim())
+            .ok_or_else(|| format!("Property binaryFloatRep has an invalid value '{v}'"))
+    })
+}
+
 fn parse_calendar(
     st: &PState<'_>,
     b: &BinaryRep,
@@ -544,11 +586,19 @@ pub fn unparse(
             };
             write_big_unsigned(st, &BigInt::from(raw), n, bo);
         }
-        (PrimType::Float, Value::Float(f)) if b.float_rep == BinaryFloatRep::Ieee => {
-            write_big_unsigned(st, &BigInt::from(f.to_bits()), 32, bo);
+        (PrimType::Float, Value::Float(f)) => {
+            let raw = match float_rep(st, b, node, what)? {
+                BinaryFloatRep::Ieee => Some(f.to_bits().into()),
+                BinaryFloatRep::Ibm390Hex => f64_to_ibm_hex((*f).into(), 32),
+            };
+            write_big_unsigned(st, &raw.ok_or_else(|| not_ibm_hex(st, v, what))?.into(), 32, bo);
         }
-        (PrimType::Double, Value::Double(d)) if b.float_rep == BinaryFloatRep::Ieee => {
-            write_big_unsigned(st, &BigInt::from(d.to_bits()), 64, bo);
+        (PrimType::Double, Value::Double(d)) => {
+            let raw = match float_rep(st, b, node, what)? {
+                BinaryFloatRep::Ieee => Some(d.to_bits()),
+                BinaryFloatRep::Ibm390Hex => f64_to_ibm_hex(*d, 64),
+            };
+            write_big_unsigned(st, &raw.ok_or_else(|| not_ibm_hex(st, v, what))?.into(), 64, bo);
         }
         (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep != BinaryNumberRep::Binary => {
             if let Some(n) = bits {
@@ -684,7 +734,7 @@ mod tests {
         BinaryRep {
             byte_order: Prop::Const(ByteOrder::BigEndian),
             number_rep,
-            float_rep: BinaryFloatRep::Ieee,
+            float_rep: Prop::Const(BinaryFloatRep::Ieee),
             decimal_virtual_point: 0,
             decimal_signed: true,
             packed_sign_codes: PackedSignCodes::default(),
@@ -693,6 +743,28 @@ mod tests {
             boolean_false: 0,
             calendar_rep: None,
             calendar_epoch: None,
+        }
+    }
+
+    #[test]
+    fn ibm_floats() {
+        for (v, raw) in [
+            (118.625, 0x4276_A000),
+            (-0.15625, 0xC028_0000),
+            (0.0, 0),
+            (-0.0, 0x8000_0000),
+            (1.0, 0x4110_0000),
+            (f32::MAX.into(), 0x60FF_FFFF),
+            // Rounded up to the next exponent.
+            (15.999_999_999, 0x4210_0000),
+        ] {
+            assert_eq!(f64_to_ibm_hex(v, 32), Some(raw), "{v}");
+        }
+        for v in [1.0, 0.1, -1234.5678, 7.0e75, 5.4e-79, f64::EPSILON] {
+            assert_eq!(ibm_hex_to_f64(f64_to_ibm_hex(v, 64).unwrap(), 64), v);
+        }
+        for v in [7.3e75, 5.3e-79, f64::NAN, f64::INFINITY] {
+            assert_eq!(f64_to_ibm_hex(v, 64), None);
         }
     }
 

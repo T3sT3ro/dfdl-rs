@@ -8,7 +8,7 @@ use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteO
 pub struct BinaryRep {
     pub byte_order: Prop<ByteOrder>,
     pub number_rep: BinaryNumberRep,
-    pub float_rep: BinaryFloatRep,
+    pub float_rep: Prop<BinaryFloatRep>,
     /// dfdl:binaryDecimalVirtualPoint.
     pub decimal_virtual_point: i32,
     /// dfdl:decimalSigned: a binary xs:decimal can be negative.
