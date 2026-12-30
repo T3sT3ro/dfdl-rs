@@ -1,0 +1,256 @@
+// The dfdl-rs visualizer: parses data with a DFDL schema in the browser, and shows the
+// schema, the infoset and the data side by side. The processor is crates/dfdl-wasm.
+//
+// The part of the URL after # is the selected element.
+import processorUrl from '../../target/wasm32-unknown-unknown/release/dfdl_wasm.wasm?url';
+import pointsSchema from '../../examples/points/points.dfdl.xsd?url&no-inline';
+import pointsData from '../../examples/points/points.csv?url&no-inline';
+import readingsSchema from '../../examples/readings/readings.dfdl.xsd?url&no-inline';
+import readingsData from '../../examples/readings/readings.bin?url&no-inline';
+import { ByteTable } from './bytes.ts';
+import { byId, h } from './dom.ts';
+import { type Item, Model, describeRange, describeSize } from './model.ts';
+import type { ElementDecl, InfosetElement, Request, Result, SchemaTerm } from './processor.ts';
+import { Tree } from './tree.ts';
+
+const EXAMPLES = [
+  { name: 'Points (CSV text)', schema: pointsSchema, file: 'points.dfdl.xsd', data: pointsData, dataFile: 'points.csv' },
+  { name: 'Readings (binary)', schema: readingsSchema, file: 'readings.dfdl.xsd', data: readingsData, dataFile: 'readings.bin' },
+];
+
+const request = { main: '', root: '', data: new Uint8Array(), files: new Map<string, string>() };
+let model = new Model({ errors: [] }, 0);
+
+const example = byId('example', HTMLSelectElement);
+const main = byId('main', HTMLSelectElement);
+const root = byId('root', HTMLSelectElement);
+const status = byId('status', HTMLOutputElement);
+const busy = byId('busy', HTMLProgressElement);
+const hover = byId('hover', HTMLOutputElement);
+const details = byId('details', HTMLElement);
+
+const schemaTree = new Tree<SchemaTerm>(byId('schema-tree', HTMLElement), (term) => {
+  if (term.kind !== 'element') return [h('em', {}, term.kind)];
+  return [h('b', {}, term.name), h('small', {}, [term.type, term.occurs, term.length].filter(Boolean).join(' · '))];
+});
+
+const infosetTree = new Tree<InfosetElement>(byId('infoset-tree', HTMLElement), (element) => {
+  const name = h('b', { className: element.hidden ? 'hidden' : '' }, element.name);
+  if (!element.type) return [name];
+  return [name, element.value === null ? h('small', {}, valueText(element)) : h('samp', {}, valueText(element))];
+});
+
+const bytes = new ByteTable(byId('bytes', HTMLElement), (byte, event) => {
+  const owner = model.nodes[model.owner[byte]!];
+  if (event === 'mouseover') {
+    const value = owner?.json.type ? ` = ${valueText(owner.json)}` : '';
+    hover.value = `Byte ${byte}${owner ? `: ${owner.path}${value}` : ''}`;
+  } else if (owner) {
+    location.hash = owner.path;
+  }
+});
+
+function valueText(element: InfosetElement): string {
+  if (element.nil) return 'nil';
+  if (element.value === null) return element.type ? 'no value' : 'complex';
+  return element.value.length > 200 ? `${element.value.slice(0, 200)}…` : element.value;
+}
+
+// ---------------------------------------------------------------------------------------
+// The processor
+
+const processor = WebAssembly.compileStreaming(fetch(processorUrl));
+let worker: Worker | undefined;
+
+/** Runs the request in a new worker. A run that has not finished is stopped, and its promise
+ *  stays pending. */
+async function parse(request: Request): Promise<Result> {
+  const module = await processor;
+  worker?.terminate();
+  const current = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  worker = current;
+  return new Promise((resolve, reject) => {
+    current.onmessage = (event: MessageEvent<Result>) => {
+      current.terminate();
+      resolve(event.data);
+    };
+    current.onerror = (event) => reject(new Error(event.message));
+    current.postMessage({ module, request });
+  });
+}
+
+async function update({ keepOpen = false } = {}) {
+  if (!request.main) return;
+  busy.hidden = false;
+  try {
+    const { data } = request;
+    const result = await parse(request);
+    model = new Model(result, data.length);
+    show(data, keepOpen);
+  } catch (error) {
+    showStatus(String(error), true);
+  }
+  busy.hidden = true;
+}
+
+// ---------------------------------------------------------------------------------------
+// The result
+
+function show(data: Uint8Array<ArrayBuffer>, keepOpen: boolean) {
+  const { result } = model;
+  schemaTree.show(model.terms, keepOpen);
+  infosetTree.show(model.nodes, keepOpen);
+  bytes.show(model, data);
+  hover.value = '';
+  byId('xml', HTMLPreElement).textContent = result.xml ?? '';
+  byId('json', HTMLPreElement).textContent = result.json ?? '';
+  if (result.roots) root.replaceChildren(...options(result.roots, result.schema?.name));
+
+  const errors = [...result.errors, ...(result.parseError ? [result.parseError] : [])];
+  const others = [...(result.warnings ?? []), ...(result.diagnostics ?? [])];
+  byId('messages', HTMLUListElement).replaceChildren(
+    ...[...errors, ...others].map((d, i) => {
+      const { bit } = d;
+      const text = bit == null ? h('span', {}, d.text) : h('button', { type: 'button', title: 'Show the position in the data' }, d.text);
+      if (bit != null) text.addEventListener('click', () => bytes.scrollTo(Math.floor(bit / 8)));
+      return h('li', { className: i < errors.length ? 'error' : '' }, text);
+    }),
+  );
+
+  const { bitsConsumed = 0, bitLength = 0 } = result;
+  if (result.errors.length) showStatus('The schema has errors', true);
+  else if (result.parseError) showStatus(`Parse error at byte ${Math.floor((result.parseError.bit ?? 0) / 8)}`, true);
+  else if (bitsConsumed < bitLength) {
+    showStatus(`Parsed ${describeSize(bitsConsumed)} of ${describeSize(bitLength)}; the rest is left over`, true);
+  } else showStatus(`Parsed ${describeSize(bitLength)}`);
+  showSelection();
+}
+
+function showStatus(text: string, isError = false) {
+  status.value = text;
+  status.classList.toggle('error', isError);
+}
+
+/** Shows the element in the URL in the trees, the data and the details. */
+function showSelection() {
+  const path = decodeURIComponent(location.hash.slice(1));
+  const node = model.nodes.find((n) => n.path === path);
+  const term = node ? model.declaration(node) : model.terms.find((t) => t.path === path);
+  const uses = node || !term ? [] : model.uses(term);
+  if (term) schemaTree.reveal(term);
+  if (node) infosetTree.reveal(node);
+  schemaTree.mark(node ? undefined : term, node && term ? [term] : []);
+  infosetTree.mark(node, uses);
+
+  const selected = (node ? [node] : uses).map((n) => n.json.data).filter((range) => range !== null);
+  bytes.mark(selected, node?.json.type && node.json.valueRange ? [node.json.valueRange] : []);
+  if (selected[0]) bytes.scrollTo(Math.floor(selected[0][0] / 8));
+
+  if (node) showDetails(node.path, [...nodeFacts(node), ...(term?.json.kind === 'element' ? declFacts(term.json) : [])]);
+  else if (term?.json.kind === 'element') {
+    showDetails(term.json.name, [['Type', term.json.type], ...declFacts(term.json), ['In the infoset', `${uses.length} times`]]);
+  } else if (term) showDetails(term.json.kind, [['Declared', `line ${term.json.line}`]]);
+  else details.replaceChildren(h('p', {}, 'Select an element in the schema, the infoset or the data.'));
+}
+
+type Fact = [name: string, value: string | null | undefined];
+
+function nodeFacts({ json }: Item<InfosetElement>): Fact[] {
+  return [
+    ['Value', json.nil ? 'nil' : (json.value ?? valueText(json))],
+    ['Type', json.type ?? 'complex'],
+    ['Data', describeRange(json.data)],
+    ['Content', describeRange(json.content)],
+    ['Value range', json.type && describeRange(json.valueRange)],
+    ['Hidden', json.hidden ? 'yes' : null],
+  ];
+}
+
+function declFacts(json: ElementDecl): Fact[] {
+  return [
+    ['Occurs', json.occurs],
+    ['Length', json.length],
+    ['Representation', json.representation],
+    ['Input value', json.inputValueCalc && `{${json.inputValueCalc}}`],
+    ['Output value', json.outputValueCalc && `{${json.outputValueCalc}}`],
+    ['Declared', `line ${json.line} of ${json.doc}`],
+  ];
+}
+
+function showDetails(title: string, facts: Fact[]) {
+  const rows = facts.flatMap(([name, value]) => (value ? [h('dt', {}, name), h('dd', {}, value)] : []));
+  details.replaceChildren(h('h3', {}, title), h('dl', {}, ...rows));
+}
+
+// ---------------------------------------------------------------------------------------
+// The input
+
+function options(names: Iterable<string>, selected?: string): HTMLOptionElement[] {
+  return Array.from(names, (name) => new Option(name, name, false, name === selected));
+}
+
+function setSchema(files: Map<string, string>, name?: string) {
+  request.files = files;
+  request.main = name ?? [...files.keys()].find((n) => n.endsWith('.dfdl.xsd')) ?? [...files.keys()][0] ?? '';
+  request.root = '';
+  main.replaceChildren(...options(files.keys(), request.main));
+  root.replaceChildren();
+  clearSelection();
+}
+
+function setData(name: string, data: Uint8Array<ArrayBuffer>) {
+  request.data = data;
+  byId('data-name', HTMLElement).textContent = `${name}, ${describeSize(data.length * 8)}`;
+}
+
+function clearSelection() {
+  history.replaceState(null, '', location.pathname + location.search);
+}
+
+async function openExample({ schema, file, data, dataFile }: (typeof EXAMPLES)[number]) {
+  const [text, bytes] = await Promise.all([fetch(schema).then((r) => r.text()), fetch(data).then((r) => r.arrayBuffer())]);
+  setSchema(new Map([[file, text]]));
+  setData(dataFile, new Uint8Array(bytes));
+  await update();
+}
+
+/** Opens files of the user. Files that end in .xsd or .xml are schemas. */
+async function openFiles(schemas: File[], data: File | undefined) {
+  if (schemas.length) setSchema(new Map(await Promise.all(schemas.map(async (f) => [f.name, await f.text()] as const))));
+  if (data) setData(data.name, new Uint8Array(await data.arrayBuffer()));
+  if (!schemas.length && !data) return;
+  example.selectedIndex = -1;
+  await update();
+}
+
+const openForm = byId('open', HTMLDialogElement).querySelector('form')!;
+openForm.addEventListener('submit', (event) => {
+  const form = new FormData(openForm);
+  openForm.reset();
+  if ((event.submitter as HTMLButtonElement | null)?.value !== 'open') return;
+  // A file input without a choice gives a file without a name.
+  const files = (name: string) => form.getAll(name).filter((f): f is File => f instanceof File && f.name !== '');
+  void openFiles(files('schemas'), files('data')[0]);
+});
+
+document.addEventListener('dragover', (event) => event.preventDefault());
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  const files = Map.groupBy(event.dataTransfer?.files ?? [], (f) => /\.(xsd|xml)$/i.test(f.name));
+  void openFiles(files.get(true) ?? [], files.get(false)?.[0]);
+});
+
+main.addEventListener('change', () => {
+  setSchema(request.files, main.value);
+  void update();
+});
+root.addEventListener('change', () => {
+  request.root = root.value;
+  clearSelection();
+  void update();
+});
+example.addEventListener('change', () => void openExample(EXAMPLES[example.selectedIndex]!));
+addEventListener('hashchange', showSelection);
+
+example.replaceChildren(...options(EXAMPLES.map((e) => e.name)));
+await openExample(EXAMPLES[0]!);
