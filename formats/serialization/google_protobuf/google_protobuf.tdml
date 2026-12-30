@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="google_protobuf"
+                defaultRoundTrip="onePass">
+  <!-- Field 1 is the integer 150, field 2 is the string "testing", fields 4 and 1000 are 1.5 as
+       double and float, and field 5 is a group that contains field 6. -->
+  <tdml:parserTestCase name="every_wire_type" root="google_protobuf" model="google_protobuf.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">08 96 01 12 07 74 65 73 74 69 6e 67 21 00 00 00 00 00 00 f8 3f 2b 30 ff ff ff ff ff ff ff ff ff 01 2c c5 3e 00 00 c0 3f</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <pb:google_protobuf xmlns:pb="urn:dfdl-rs:formats:google_protobuf">
+          <pairs>
+            <field_tag>1</field_tag>
+            <wire_type>0</wire_type>
+            <varint>
+              <value>150</value>
+            </varint>
+          </pairs>
+          <pairs>
+            <field_tag>2</field_tag>
+            <wire_type>2</wire_type>
+            <len_delimited>
+              <body>74657374696E67</body>
+            </len_delimited>
+          </pairs>
+          <pairs>
+            <field_tag>4</field_tag>
+            <wire_type>1</wire_type>
+            <bit_64>4609434218613702656</bit_64>
+          </pairs>
+          <pairs>
+            <field_tag>5</field_tag>
+            <wire_type>3</wire_type>
+          </pairs>
+          <pairs>
+            <field_tag>6</field_tag>
+            <wire_type>0</wire_type>
+            <varint>
+              <value>18446744073709551615</value>
+            </varint>
+          </pairs>
+          <pairs>
+            <field_tag>5</field_tag>
+            <wire_type>4</wire_type>
+          </pairs>
+          <pairs>
+            <field_tag>1000</field_tag>
+            <wire_type>5</wire_type>
+            <bit_32>1069547520</bit_32>
+          </pairs>
+        </pb:google_protobuf>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="length_beyond_the_end" root="google_protobuf" model="google_protobuf.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">12 07 74 65 73 74</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="unknown_wire_type" root="google_protobuf" model="google_protobuf.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">0f 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
