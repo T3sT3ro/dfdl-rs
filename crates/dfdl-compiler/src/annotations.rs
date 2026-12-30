@@ -95,6 +95,13 @@ fn read_format_element(e: &XmlElement, doc: DocId, map: &mut PropMap) -> Result<
                 Diagnostic::sde("dfdl:property requires a name attribute").with_loc(Some(p.loc.clone()))
             })?;
             let key = if p.name.ns == ns::DFDL { name.to_string() } else { format!("dfdlx:{name}") };
+            if NOT_IN_ELEMENT_FORM.contains(&key.as_str()) {
+                return Err(Diagnostic::sde(format!(
+                    "The value '{name}' is not allowed for the name of dfdl:property: dfdl:{name} can only be \
+                     specified in attribute form or short form"
+                ))
+                .with_loc(Some(p.loc.clone())));
+            }
             insert(map, key, PropVal { value: p.text(), loc: p.loc.clone(), scope: p.scope.clone(), doc })?;
         }
     }
@@ -111,6 +118,9 @@ fn read_format_element(e: &XmlElement, doc: DocId, map: &mut PropMap) -> Result<
     }
     Ok(())
 }
+
+/// The properties that the spec does not allow in element form (spec 7.1.1).
+const NOT_IN_ELEMENT_FORM: &[&str] = &["ref", "escapeSchemeRef", "hiddenGroupRef", "prefixLengthType"];
 
 /// The properties that the spec does not allow in scope on a dfdl:format annotation.
 const NOT_IN_FORMAT: &[&str] =

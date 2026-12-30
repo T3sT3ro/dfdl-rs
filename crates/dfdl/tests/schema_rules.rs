@@ -262,3 +262,20 @@ fn variable_default_that_reads_another_variable() {
     let xml = parse(&body(new), "");
     assert!(xml.contains("<a>7</a>") && xml.contains("<b>5</b>"), "{xml}");
 }
+
+#[test]
+fn properties_without_an_element_form() {
+    for name in ["ref", "escapeSchemeRef"] {
+        let error = compile_error(&format!(
+            r#"<xs:element name="r" type="xs:string" dfdl:length="1">
+                 <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+                   <dfdl:element><dfdl:property name="{name}"></dfdl:property></dfdl:element>
+                 </xs:appinfo></xs:annotation>
+               </xs:element>"#
+        ));
+        assert!(
+            error.contains(&format!("dfdl:{name} can only be specified in attribute form or short form")),
+            "{error}"
+        );
+    }
+}
