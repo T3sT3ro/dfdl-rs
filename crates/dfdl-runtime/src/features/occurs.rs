@@ -2,8 +2,10 @@
 
 use crate::expr_ctx::{self, NodeRef};
 use crate::features::element::parse_element;
+use crate::features::nil::is_one_of;
 use crate::features::sequence::{Item, Optional, SepState, optional_item, required_item};
 use crate::state::{PErr, PResult, PState};
+use dfdl_core::Value;
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::props::SeparatorSuppressionPolicy;
@@ -124,8 +126,7 @@ fn stop_value(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, in
                 Ok(())
             })?;
             let node = node.expect("set on success");
-            let v = st.infoset.node(node).value.as_ref().map(|v| v.to_canonical_string());
-            if v.is_some_and(|v| stops.iter().any(|s| s.trim() == v)) {
+            if st.infoset.node(node).value.as_ref().is_some_and(|v| is_one_of(v, &stops)) {
                 st.infoset.remove_last(node);
                 return Ok(());
             }
@@ -144,6 +145,42 @@ pub fn unparse_occurrence(st: &mut PState<'_>, id: ElementId, node: NodeId, i: u
     st.occurs_index.push(i as u64 + 1);
     let r = super::element::unparse_element(st, id, node);
     st.occurs_index.pop();
+    r
+}
+
+/// True if the array `id` ends with a stop value, which the infoset does not have (unparsing,
+/// spec 16.1). A stop value among the occurrences `nodes` is an error, because the parser
+/// would end the array there.
+pub fn needs_stop_value(st: &PState<'_>, id: ElementId, nodes: &[NodeId]) -> PResult<bool> {
+    let e = st.schema.element(id);
+    if e.occurs.kind != OccursCountKind::StopValue {
+        return Ok(false);
+    }
+    for (i, n) in nodes.iter().enumerate() {
+        let value = st.infoset.node(*n).value.as_ref().filter(|_| !st.provisional.contains(n));
+        if let Some(v) = value.filter(|v| is_one_of(v, &e.occurs.stop_values)) {
+            return Err(st.ue_for(
+                &e.common.description,
+                format!("Occurrence {} of {} has the stop value '{v}', which would end the array", i + 1, e.name.local),
+            ));
+        }
+    }
+    Ok(true)
+}
+
+/// Writes the stop value after the last of the `found` occurrences of an array (unparsing).
+/// The element that holds the value is in the infoset only while it is written.
+pub fn unparse_stop_value(st: &mut PState<'_>, id: ElementId, found: usize) -> PResult<()> {
+    let e = st.schema.element(id);
+    let what = e.common.description.as_str();
+    let (Some(s), Some(stop)) = (e.simple(), e.occurs.stop_values.first()) else {
+        return Err(st.sde(what, "occursCountKind 'stopValue' needs a simple element and dfdl:occursStopValue"));
+    };
+    let v = Value::parse_lexical(s.prim, stop).map_err(|m| st.sde(what, m))?;
+    let node = st.infoset.add(st.parent, e.name.clone(), Some(s.prim), id.0);
+    st.infoset.node_mut(node).value = Some(v);
+    let r = unparse_occurrence(st, id, node, found);
+    st.infoset.remove_last(node);
     r
 }
 

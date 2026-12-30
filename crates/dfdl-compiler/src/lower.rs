@@ -396,6 +396,7 @@ impl Lowerer {
             }
         };
         let is_simple = simple_info.is_some();
+        occurs::check_stop_values(&ps, &occurs, simple_info.as_ref().map(|s| s.prim))?;
         let common = common::lower(self, &ps, what.clone(), stmts, has_rep, simple_info.as_ref())?;
         let length = length::lower(self, &ps, simple_info.as_ref(), has_rep, &common)?;
         if let Some(s) = &simple_info {
