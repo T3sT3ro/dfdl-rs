@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A RAR archive of the versions 1.5 to 4 ("blocks") or 5 ("blocks_v5"). The content of files
+     stays compressed. Kaitai's definition does not describe the blocks of version 5. Their numbers
+     have a variable length, and the sizes of the extra area and the data are not calculated when
+     unparsing. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:rar="urn:dfdl-rs:formats:rar"
+           xmlns:dos="urn:dfdl-rs:formats:dos_datetime"
+           xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_le"
+           targetNamespace="urn:dfdl-rs:formats:rar">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:dos_datetime"
+             schemaLocation="../../common/dos_datetime/dos_datetime.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:vlq_base128_le"
+             schemaLocation="../../common/vlq_base128_le/vlq_base128_le.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="rar:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="rar" dfdl:initiator="Rar!%#r1A;%#r07;">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="version" type="xs:unsignedByte"/>
+        <xs:choice dfdl:choiceDispatchKey="{ xs:string(./version) }">
+          <xs:sequence dfdl:choiceBranchKey="0">
+            <xs:element name="blocks" type="rar:block" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+          <xs:sequence dfdl:choiceBranchKey="1" dfdl:initiator="%#r00;">
+            <xs:element name="blocks_v5" type="rar:block_v5" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:choice>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="block">
+    <xs:sequence>
+      <xs:element name="crc16" type="xs:unsignedShort"/>
+      <!-- 114: marker, 115: archive header, 116: file header, 117: comment, 118: authenticity
+           information, 119: subblock, 120: recovery record, 121: authenticity information,
+           122: subblock, 123: end of archive -->
+      <xs:element name="block_type" type="xs:unsignedByte"/>
+      <!-- The bit 0x8000 says that the block has additional data. -->
+      <xs:element name="flags" type="xs:unsignedShort"/>
+      <xs:sequence dfdl:hiddenGroupRef="rar:block_size"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./flags ge 32768) then 'add' else 'plain' }">
+        <xs:sequence dfdl:choiceBranchKey="plain">
+          <xs:element name="body" type="rar:bytes_with_length" dfdl:length="{ ../block_size - 7 }"/>
+        </xs:sequence>
+        <xs:sequence dfdl:choiceBranchKey="add">
+          <xs:sequence dfdl:hiddenGroupRef="rar:add_size"/>
+          <xs:element name="body_with_add" dfdl:lengthKind="explicit" dfdl:length="{ ../block_size - 11 }">
+            <xs:complexType>
+              <xs:choice dfdl:choiceDispatchKey="{ if (../block_type eq 116) then 'file_header' else 'bytes' }">
+                <xs:element name="file_header" type="rar:block_file_header" dfdl:choiceBranchKey="file_header"/>
+                <xs:element name="bytes" type="rar:bytes" dfdl:choiceBranchKey="bytes"/>
+              </xs:choice>
+            </xs:complexType>
+          </xs:element>
+          <xs:element name="add_body" type="rar:bytes_with_length" dfdl:length="{ ../add_size }"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="block_size">
+    <xs:sequence>
+      <xs:element name="block_size" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ if (../flags ge 32768) then dfdl:valueLength(../body_with_add, 'bytes') + 11 else dfdl:valueLength(../body, 'bytes') + 7 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="add_size">
+    <xs:sequence>
+      <xs:element name="add_size" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../add_body, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- The header of a file, whose compressed content is the additional data of the block. -->
+  <xs:complexType name="block_file_header">
+    <xs:sequence>
+      <xs:element name="low_unp_size" type="xs:unsignedInt"/>
+      <xs:element name="host_os" type="xs:unsignedByte"/>
+      <xs:element name="file_crc32" type="xs:unsignedInt"/>
+      <xs:element name="file_time" type="dos:dos_datetime"/>
+      <xs:element name="rar_version" type="xs:unsignedByte"/>
+      <!-- 48: stored, 49 to 53: fastest to best compression -->
+      <xs:element name="method" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="rar:name_size"/>
+      <xs:element name="attr" type="xs:unsignedInt"/>
+      <xs:element name="high_pack_size" type="xs:unsignedInt" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../../../flags idiv 256 mod 2 eq 1) then 1 else 0 }"/>
+      <xs:element name="high_unp_size" type="xs:unsignedInt" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../../../flags idiv 256 mod 2 eq 1) then 1 else 0 }"/>
+      <xs:element name="file_name" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="{ ../name_size }"/>
+      <xs:element name="salt" type="xs:unsignedLong" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../../../flags idiv 1024 mod 2 eq 1) then 1 else 0 }"/>
+      <!-- Times with a higher resolution -->
+      <xs:element name="rest" type="rar:bytes" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="name_size">
+    <xs:sequence>
+      <xs:element name="name_size" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../file_name, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="block_v5">
+    <xs:sequence>
+      <xs:element name="crc32" type="xs:unsignedInt"/>
+      <xs:sequence>
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:newVariableInstance ref="vlq:value"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:sequence dfdl:hiddenGroupRef="rar:header_size"/>
+        <xs:element name="header" dfdl:lengthKind="explicit" dfdl:length="{ $vlq:value }">
+          <xs:complexType>
+            <xs:sequence>
+              <!-- 1: main, 2: file, 3: service, 4: encryption, 5: end of archive -->
+              <xs:element name="type" type="vlq:vlq_base128_le_with_len"/>
+              <!-- The bit 1 says that the header has an extra area, and the bit 2 that data follows. -->
+              <xs:element name="flags" type="vlq:vlq_base128_le_with_len"/>
+              <xs:element name="len_extra_area" type="vlq:vlq_base128_le_with_len" minOccurs="0" dfdl:occursCountKind="expression"
+                        dfdl:occursCount="{ if (../flags/value mod 2 eq 1) then 1 else 0 }"/>
+              <xs:element name="len_data" type="vlq:vlq_base128_le_with_len" minOccurs="0" dfdl:occursCountKind="expression"
+                        dfdl:occursCount="{ if (../flags/value idiv 2 mod 2 eq 1) then 1 else 0 }"/>
+              <xs:choice dfdl:choiceDispatchKey="{ if (./type/value eq 2 or ./type/value eq 3) then 'file' else 'bytes' }">
+                <xs:element name="file" type="rar:file_header_v5" dfdl:choiceBranchKey="file"/>
+                <xs:sequence dfdl:choiceBranchKey="bytes"/>
+              </xs:choice>
+              <!-- The other fields of the header, and the extra area -->
+              <xs:element name="rest" type="rar:bytes" minOccurs="0"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+      <xs:element name="data" type="rar:bytes_with_length" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../header/flags/value idiv 2 mod 2 eq 1) then 1 else 0 }"
+                  dfdl:length="{ ../header/len_data/value }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="header_size">
+    <xs:sequence>
+      <xs:element name="number" type="vlq:number" dfdl:outputValueCalc="{ xs:string(dfdl:valueLength(../header, 'bytes')) }"/>
+      <xs:group ref="vlq:bytes"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="file_header_v5">
+    <xs:sequence>
+      <!-- 1: directory, 2: has mod_time, 4: has data_crc32, 8: len_unpacked is not known -->
+      <xs:element name="file_flags" type="vlq:vlq_base128_le_with_len"/>
+      <xs:element name="len_unpacked" type="vlq:vlq_base128_le_with_len"/>
+      <xs:element name="attributes" type="vlq:vlq_base128_le_with_len"/>
+      <xs:element name="mod_time" type="xs:unsignedInt" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../file_flags/value idiv 2 mod 2 eq 1) then 1 else 0 }"/>
+      <xs:element name="data_crc32" type="xs:unsignedInt" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../file_flags/value idiv 4 mod 2 eq 1) then 1 else 0 }"/>
+      <xs:element name="compression_information" type="vlq:vlq_base128_le_with_len"/>
+      <xs:element name="host_os" type="vlq:vlq_base128_le_with_len"/>
+      <xs:sequence>
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:newVariableInstance ref="vlq:value"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:sequence dfdl:hiddenGroupRef="rar:len_name"/>
+        <xs:element name="name" type="xs:string" dfdl:encoding="UTF-8" dfdl:lengthKind="explicit" dfdl:length="{ $vlq:value }"/>
+      </xs:sequence>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len_name">
+    <xs:sequence>
+      <xs:element name="number" type="vlq:number" dfdl:outputValueCalc="{ xs:string(dfdl:valueLength(../name, 'bytes')) }"/>
+      <xs:group ref="vlq:bytes"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:simpleType name="bytes_with_length" dfdl:lengthKind="explicit">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="rar"
+                defaultRoundTrip="onePass">
+  <!-- Made by hand with two stored files, because new versions of RAR do not write this version. The
+       command "7z t" accepts it. -->
+  <tdml:parserTestCase name="stored_v4_rar" root="rar" model="rar.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">stored_v4.rar</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">stored_v4.rar.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Written by RAR 7 from two small files. -->
+  <tdml:parserTestCase name="v5_rar" root="rar" model="rar.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">v5.rar</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">v5.rar.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="unknown_version" root="rar" model="rar.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 61 72 21 1a 07 02 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_block" root="rar" model="rar.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 61 72 21 1a 07 00 cf 90 73 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
