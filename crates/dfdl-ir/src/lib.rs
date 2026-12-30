@@ -247,6 +247,8 @@ pub struct TermCommon {
     pub markup: Markup,
     /// The text encoding of markup and text content, if the term needs one.
     pub encoding: Option<Prop<Charset>>,
+    /// dfdl:utf16Width is 'variable': in UTF-16, a surrogate pair is one character.
+    pub utf16_variable: bool,
     pub encoding_error_policy: EncodingErrorPolicy,
     pub bit_order: BitOrder,
     /// dfdl:fillByte: fills alignment, skips and unused space when unparsing.

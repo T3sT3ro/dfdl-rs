@@ -667,7 +667,7 @@ fn unparse_region(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&Te
     Ok(Some(match units {
         LengthUnits::Bits => Region::Bits(n),
         LengthUnits::Bytes => Region::Bits(n * 8),
-        LengthUnits::Characters => match tc.and_then(|tc| tc.charset.fixed_width()) {
+        LengthUnits::Characters => match tc.and_then(|tc| tc.fixed_width()) {
             Some(w) => Region::Bits(n * w as u64),
             None => Region::Chars(n),
         },
@@ -823,7 +823,7 @@ fn write_text_value(
             let range = write(st, &cs, width)?;
             let used = st.pos - start;
             let left = n.saturating_sub(used);
-            match (&e.length, tc.fill, tc.charset.fixed_width()) {
+            match (&e.length, tc.fill, tc.fixed_width()) {
                 (Length::Explicit { units: LengthUnits::Characters, .. }, Ok(fill), Some(w @ 1..8)) => {
                     st.write_fill_characters(left, w, fill);
                 }

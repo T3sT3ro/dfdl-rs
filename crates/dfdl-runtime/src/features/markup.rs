@@ -13,6 +13,8 @@ use dfdl_ir::{FillByte, NoFillByte, Prop, TermCommon, fill_character};
 #[derive(Clone, Copy, Debug)]
 pub struct TextCtx {
     pub charset: Charset,
+    /// dfdl:utf16Width is 'variable'.
+    pub utf16_variable: bool,
     pub bit_order: BitOrder,
     pub ignore_case: bool,
     /// dfdl:fillByte, which fills the alignment of text (unparsing).
@@ -46,6 +48,7 @@ pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PR
     let charset = charset(st, c, current)?;
     Ok(TextCtx {
         charset,
+        utf16_variable: c.utf16_variable,
         bit_order: c.bit_order,
         ignore_case: c.markup.ignore_case,
         fill: fill_byte(st, c, current)?,
@@ -392,6 +395,13 @@ pub fn literal_matches_text(lit: &Literal, text: &str, ignore_case: bool) -> boo
 }
 
 impl TextCtx {
+    /// The width of every character in bits, or `None` if it varies. In UTF-16, it varies if
+    /// dfdl:utf16Width is 'variable'.
+    pub fn fixed_width(&self) -> Option<u32> {
+        let varies = self.utf16_variable && matches!(self.charset, Charset::Utf16Be | Charset::Utf16Le);
+        if varies { None } else { self.charset.fixed_width() }
+    }
+
     /// The character that is written for `c`: its replacement character if the encoding does
     /// not have `c` and dfdl:encodingErrorPolicy is 'replace' (unparsing).
     pub fn output_char(&self, c: char) -> char {
@@ -409,7 +419,7 @@ impl TextCtx {
 
 /// The number of characters that were written since the position `from` (unparsing).
 pub fn written_characters(st: &PState<'_>, tc: &TextCtx, from: u64) -> u64 {
-    if let Some(width) = tc.charset.fixed_width() {
+    if let Some(width) = tc.fixed_width() {
         return (st.pos - from) / width as u64;
     }
     let out = BitReader::with_bit_len(st.out.as_bytes(), st.pos);

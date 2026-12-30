@@ -26,7 +26,7 @@ fn in_units(st: &PState<'_>, n: u64, units: LengthUnits, tc: Option<&TextCtx>, w
         LengthUnits::Bytes => Region::Bits(n * 8),
         LengthUnits::Characters => {
             let tc = tc.ok_or_else(|| st.sde(what, "lengthUnits 'characters' requires the encoding property"))?;
-            match tc.charset.fixed_width() {
+            match tc.fixed_width() {
                 Some(w) => Region::Bits(n * w as u64),
                 None => Region::Chars(n),
             }

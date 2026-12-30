@@ -240,7 +240,7 @@ impl Charset {
         match self {
             Charset::UsAscii | Charset::Iso8859_1 => Some(8),
             Charset::Utf8 | Charset::MultiByte(_) => None,
-            // Surrogate pairs make UTF-16 variable unless dfdl:utf16Width is 'fixed'.
+            // The width that dfdl:utf16Width 'fixed' gives, where a surrogate pair is two characters.
             Charset::Utf16Be | Charset::Utf16Le => Some(16),
             Charset::Utf32Be | Charset::Utf32Le => Some(32),
             Charset::UsAscii7BitPacked => Some(7),
