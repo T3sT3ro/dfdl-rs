@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The ID3 tag of version 1 or 1.1 in the last 128 bytes of an MP3 file. The tunable
+     maximumRegexMatchLengthInCharacters limits the data before the tag to 1 MiB by default. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:id3="urn:dfdl-rs:formats:id3v1_1"
+           targetNamespace="urn:dfdl-rs:formats:id3v1_1">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="id3:GeneralFormat" representation="binary" byteOrder="bigEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="id3v1_1">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="data" type="xs:hexBinary" dfdl:lengthKind="pattern"
+                    dfdl:lengthPattern="[\x00-\xFF]*(?=TAG[\x00-\xFF]{125}\z)"/>
+        <xs:element name="id3v1_tag" dfdl:initiator="TAG">
+          <xs:complexType>
+            <xs:sequence>
+            <xs:element name="title" type="id3:padded_string" dfdl:length="30"/>
+            <xs:element name="artist" type="id3:padded_string" dfdl:length="30"/>
+            <xs:element name="album" type="id3:padded_string" dfdl:length="30"/>
+            <xs:element name="year" type="id3:padded_string" dfdl:length="4"/>
+            <!-- Version 1.1 has the number of the track after a zero byte. -->
+            <xs:choice>
+              <xs:sequence>
+                <xs:annotation>
+                  <xs:appinfo source="http://www.ogf.org/dfdl/">
+                    <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]{28}\x00[\x01-\xFF]"/>
+                  </xs:appinfo>
+                </xs:annotation>
+                <xs:element name="comment" type="id3:padded_string" dfdl:length="29"/>
+                <xs:element name="track" type="xs:unsignedByte"/>
+              </xs:sequence>
+              <xs:element name="long_comment" type="id3:padded_string" dfdl:length="30"/>
+            </xs:choice>
+            <xs:element name="genre" type="xs:unsignedByte"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- A string with zeros at the end. -->
+  <xs:simpleType name="padded_string" dfdl:lengthKind="explicit" dfdl:textPadKind="padChar" dfdl:textTrimKind="padChar"
+                 dfdl:textStringPadCharacter="%NUL;" dfdl:textStringJustification="left">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+</xs:schema>
