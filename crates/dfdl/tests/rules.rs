@@ -344,3 +344,51 @@ fn policy_of_a_sequence_with_a_parsed_array() {
         assert_eq!(parse(&p, "1/2//x").unwrap(), "<r><n>1</n><n>2</n><a></a><b>x</b></r>");
     }
 }
+
+#[test]
+fn unknown_names() {
+    let annotated = |a: &str| {
+        format!(
+            r#"<xs:element name="r" type="xs:string"><xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">{a}
+               </xs:appinfo></xs:annotation></xs:element>"#
+        )
+    };
+    let cases = [
+        (
+            r#"<xs:element name="r" type="xs:string" dfdl:lengthKnd="explicit"/>"#.to_string(),
+            "The property dfdl:lengthKnd is not recognized, so dfdl-rs ignores it. Did you mean dfdl:lengthKind?",
+        ),
+        (
+            annotated(r#"<dfdl:element><dfdl:property name="colour">x</dfdl:property></dfdl:element>"#),
+            "The property dfdl:colour is not recognized, so dfdl-rs ignores it [",
+        ),
+        (
+            annotated(r#"<dfdl:assert mesage="empty" testKind="pattern" testPattern="."/>"#),
+            "The attribute mesage of dfdl:assert is not recognized, so dfdl-rs ignores it. Did you mean message?",
+        ),
+        (
+            annotated(r#"<dfdl:element dfdl:initiator="x"/>"#),
+            "of dfdl:element is not recognized, so dfdl-rs ignores it. Did you mean initiator?",
+        ),
+    ];
+    for (body, message) in &cases {
+        for profile in [Profile::Default, Profile::Daffodil] {
+            let warnings = outcome("", body, rules(profile, &[])).unwrap();
+            assert!(warnings.contains(message) && warnings.contains("[unknown-property]"), "{warnings}");
+        }
+        assert!(outcome("", body, rules(Profile::Strict, &[])).unwrap_err().contains(message));
+        assert_eq!(outcome("", body, rules(Profile::Default, &[("unknown-property", "off")])).unwrap(), "");
+    }
+
+    let top_level = |a: &str| {
+        let body = format!(
+            r#"<xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">{a}</xs:appinfo></xs:annotation>
+               <xs:element name="r" type="xs:string"/>"#
+        );
+        outcome("", &body, rules(Profile::Default, &[])).unwrap_err()
+    };
+    let error = top_level(r#"<dfdl:defineFromat name="f"/>"#);
+    assert!(error.contains("Unknown DFDL annotation dfdl:defineFromat. Did you mean dfdl:defineFormat?"), "{error}");
+    let error = top_level(r#"<dfdl:element/>"#);
+    assert!(error.contains("dfdl:element is not allowed at the top level of a schema"), "{error}");
+}

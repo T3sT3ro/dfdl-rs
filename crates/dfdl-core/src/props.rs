@@ -312,3 +312,197 @@ pub fn property_values(name: &str) -> Option<Vec<&'static str>> {
         _ => None,
     }
 }
+
+/// The names of the properties that dfdl-rs knows, sorted, keyed as in a property map: those of
+/// the spec (appendix G), dfdl:separatorPolicy of its drafts, and the extensions of Daffodil
+/// that dfdl-rs supports.
+const PROPERTIES: &[&str] = &[
+    "alignment",
+    "alignmentUnits",
+    "binaryBooleanFalseRep",
+    "binaryBooleanTrueRep",
+    "binaryCalendarEpoch",
+    "binaryCalendarRep",
+    "binaryDecimalVirtualPoint",
+    "binaryFloatRep",
+    "binaryNumberCheckPolicy",
+    "binaryNumberRep",
+    "binaryPackedSignCodes",
+    "bitOrder",
+    "byteOrder",
+    "calendarCenturyStart",
+    "calendarCheckPolicy",
+    "calendarDaysInFirstWeek",
+    "calendarFirstDayOfWeek",
+    "calendarLanguage",
+    "calendarObserveDST",
+    "calendarPattern",
+    "calendarPatternKind",
+    "calendarTimeZone",
+    "choiceBranchKey",
+    "choiceDispatchKey",
+    "choiceLength",
+    "choiceLengthKind",
+    "decimalSigned",
+    "dfdlx:choiceBranchKeyRanges",
+    "dfdlx:emptyElementParsePolicy",
+    "dfdlx:layer",
+    "dfdlx:objectKind",
+    "dfdlx:parseUnparsePolicy",
+    "dfdlx:repType",
+    "dfdlx:repValueRanges",
+    "dfdlx:repValues",
+    "dfdlx:runtimeProperties",
+    "dfdlx:suppressSchemaDefinitionWarnings",
+    "documentFinalTerminatorCanBeMissing",
+    "emptyElementParsePolicy",
+    "emptyValueDelimiterPolicy",
+    "encoding",
+    "encodingErrorPolicy",
+    "escapeSchemeRef",
+    "fillByte",
+    "floating",
+    "hiddenGroupRef",
+    "ignoreCase",
+    "initiatedContent",
+    "initiator",
+    "inputValueCalc",
+    "leadingSkip",
+    "length",
+    "lengthKind",
+    "lengthPattern",
+    "lengthUnits",
+    "nilKind",
+    "nilValue",
+    "nilValueDelimiterPolicy",
+    "occursCount",
+    "occursCountKind",
+    "occursStopValue",
+    "outputNewLine",
+    "outputValueCalc",
+    "prefixIncludesPrefixLength",
+    "prefixLengthType",
+    "ref",
+    "representation",
+    "separator",
+    "separatorPolicy",
+    "separatorPosition",
+    "separatorSuppressionPolicy",
+    "sequenceKind",
+    "terminator",
+    "textBidi",
+    "textBooleanFalseRep",
+    "textBooleanJustification",
+    "textBooleanPadCharacter",
+    "textBooleanTrueRep",
+    "textCalendarJustification",
+    "textCalendarPadCharacter",
+    "textNumberCheckPolicy",
+    "textNumberJustification",
+    "textNumberPadCharacter",
+    "textNumberPattern",
+    "textNumberRep",
+    "textNumberRounding",
+    "textNumberRoundingIncrement",
+    "textNumberRoundingMode",
+    "textOutputMinLength",
+    "textPadKind",
+    "textStandardBase",
+    "textStandardDecimalSeparator",
+    "textStandardExponentRep",
+    "textStandardGroupingSeparator",
+    "textStandardInfinityRep",
+    "textStandardNaNRep",
+    "textStandardZeroRep",
+    "textStringJustification",
+    "textStringPadCharacter",
+    "textTrimKind",
+    "textZonedSignStyle",
+    "trailingSkip",
+    "truncateSpecifiedLengthString",
+    "useNilForDefault",
+    "utf16Width",
+];
+
+/// The properties of dfdl:escapeScheme (spec 13.2.1).
+const ESCAPE_SCHEME_PROPERTIES: &[&str] = &[
+    "escapeKind",
+    "escapeCharacter",
+    "escapeBlockStart",
+    "escapeBlockEnd",
+    "escapeEscapeCharacter",
+    "extraEscapedCharacters",
+    "generateEscapeBlock",
+    "escapeCharacterPolicy",
+];
+
+/// The attributes in no namespace that the DFDL annotation element `name` can have, or `None`
+/// if there is no such annotation. The attributes of a format annotation, such as
+/// dfdl:element, are properties, and are not checked here.
+pub fn annotation_attributes(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "assert" => &["test", "testKind", "testPattern", "message", "failureType"],
+        "discriminator" => &["test", "testKind", "testPattern", "message"],
+        "setVariable" => &["ref", "value"],
+        "newVariableInstance" => &["ref", "defaultValue"],
+        "defineVariable" => &["name", "type", "defaultValue", "external"],
+        "defineFormat" | "defineEscapeScheme" | "property" => &["name"],
+        "escapeScheme" => ESCAPE_SCHEME_PROPERTIES,
+        _ => return None,
+    })
+}
+
+/// True if dfdl-rs knows the property `name`, which is keyed as in a property map.
+pub fn is_property(name: &str) -> bool {
+    PROPERTIES.binary_search(&name).is_ok()
+}
+
+/// The property that `name` is most likely a misspelling of: the one with the fewest changed
+/// characters, if there are at most two of them.
+pub fn similar_property(name: &str) -> Option<&'static str> {
+    similar(name, PROPERTIES)
+}
+
+/// The most similar of the `names`; see [`similar_property`].
+pub fn similar(name: &str, names: &[&'static str]) -> Option<&'static str> {
+    let near = names.iter().map(|p| (edits(&name.to_lowercase(), &p.to_lowercase()), *p));
+    near.filter(|(n, p)| *n <= 2 && *n < p.len() / 2).min().map(|(_, p)| p)
+}
+
+/// The number of characters to insert, remove or replace to turn `a` into `b`.
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let replaced = corner + usize::from(x != *y);
+            corner = row[j + 1];
+            row[j + 1] = replaced.min(corner + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_properties() {
+        assert!(PROPERTIES.is_sorted());
+        assert!(is_property("lengthKind") && is_property("dfdlx:layer"));
+        assert!(!is_property("lengthkind") && !is_property("layer"));
+    }
+
+    #[test]
+    fn similar_names() {
+        assert_eq!(similar_property("lengthKnd"), Some("lengthKind"));
+        assert_eq!(similar_property("lengthkind"), Some("lengthKind"));
+        assert_eq!(similar_property("seperator"), Some("separator"));
+        assert_eq!(similar_property("ref2"), None);
+        assert_eq!(similar_property("colour"), None);
+        assert_eq!(similar("mesage", annotation_attributes("assert").unwrap()), Some("message"));
+    }
+}

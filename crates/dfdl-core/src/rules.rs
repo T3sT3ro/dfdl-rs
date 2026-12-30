@@ -151,6 +151,8 @@ checks! {
         "A path in a branch of a choice refers to another branch, which never exists there (spec 15)";
     VariableSetAfterRead = "variable-set-after-read", Spec, [Error, Error, Warn],
         "A dfdl:setVariable sets a variable whose default value was already used (spec 18.2)";
+    UnknownProperty = "unknown-property", Spec, [Warn, Error, Warn],
+        "A DFDL property, or an attribute of a DFDL annotation, has a name that dfdl-rs does not know (spec 8.2.2)";
     AmbiguousPathStep = "ambiguous-path-step", Daffodil, [Off, Off, Error],
         "A step of a path matches several required elements";
     DelimitedHexBinaryEncoding = "delimited-hexbinary-encoding", Daffodil, [Off, Off, Error],
