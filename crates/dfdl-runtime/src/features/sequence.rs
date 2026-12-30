@@ -779,9 +779,10 @@ pub fn unparse_group_start(st: &mut PState<'_>, c: &TermCommon, cur: Option<Node
 /// (unparsing). Returns the text context of the group.
 fn unparse_group_prefix(st: &mut PState<'_>, c: &TermCommon, cur: Option<NodeRef>) -> PResult<Option<TextCtx>> {
     let what = c.description.as_str();
+    let fill = markup::fill_byte(st, c, cur)?;
     st.with_bit_order(c.bit_order, what, |st| {
-        st.write_fill(c.leading_skip_bits, c.fill_byte, what)?;
-        st.write_align(c.alignment_bits, c.fill_byte, what)
+        st.write_fill(c.leading_skip_bits, fill, what)?;
+        st.write_align(c.alignment_bits, fill, what)
     })?;
     let tc = match &c.encoding {
         Some(_) => Some(text_ctx(st, c, cur)?),
@@ -832,6 +833,7 @@ pub fn unparse_group_end(
         let nl = markup::new_line(st, &c.markup.output_new_line, cur, what)?;
         markup::write_delim(st, tc, list, &nl, what)?;
     }
-    st.write_fill(c.trailing_skip_bits, c.fill_byte, what)?;
+    let fill = markup::fill_byte(st, c, cur)?;
+    st.write_fill(c.trailing_skip_bits, fill, what)?;
     Ok(())
 }

@@ -517,7 +517,7 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
         };
         st.infoset.node_mut(node).value = Some(v);
     }
-    let fill = e.common.fill_byte;
+    let fill = markup::fill_byte(st, &e.common, cur)?;
     st.with_bit_order(e.common.bit_order, what, |st| {
         st.write_fill(e.common.leading_skip_bits, fill, what)?;
         st.write_align(e.common.alignment_bits, fill, what)
@@ -676,7 +676,7 @@ fn unparse_region(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&Te
 
 fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
     let what = e.common.description.as_str();
-    let fill = e.common.fill_byte;
+    let fill = tc.map_or(e.common.fill_byte, |tc| tc.fill);
     if s.representation == Representation::Text || st.infoset.node(node).nilled {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         st.write_align(tc.charset.alignment_bits() as u64, fill, what)?;
@@ -817,7 +817,13 @@ fn write_text_value(
             let start = st.pos;
             let range = write(st, &cs, width)?;
             let used = st.pos - start;
-            st.write_fill(n.saturating_sub(used), e.common.fill_byte, what)?;
+            let left = n.saturating_sub(used);
+            match (&e.length, tc.fill, tc.charset.fixed_width()) {
+                (Length::Explicit { units: LengthUnits::Characters, .. }, Ok(fill), Some(w @ 1..8)) => {
+                    st.write_fill_characters(left, w, fill);
+                }
+                _ => st.write_fill(left, tc.fill, what)?,
+            }
             Ok(range)
         }
         Some(Region::Delimited) => write(st, &chars, 0),
@@ -862,7 +868,8 @@ fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId, 
             }
             st.outdated = true;
         }
-        st.write_fill(bits.saturating_sub(used), e.common.fill_byte, what)?;
+        let fill = tc.map_or(e.common.fill_byte, |tc| tc.fill);
+        st.write_fill(bits.saturating_sub(used), fill, what)?;
     }
     st.infoset.node_mut(node).content_range = Some((start, st.pos));
     Ok(())

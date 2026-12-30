@@ -7,7 +7,7 @@ use dfdl_io::{BitOrder, Charset, Decoded};
 use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal, parse_literal_list};
 use dfdl_ir::markup::DelimList;
 use dfdl_ir::text::EscapeScheme;
-use dfdl_ir::{FillByte, Prop, TermCommon};
+use dfdl_ir::{FillByte, NoFillByte, Prop, TermCommon, fill_character};
 
 /// How to decode text at the current term.
 #[derive(Clone, Copy, Debug)]
@@ -23,19 +23,32 @@ pub struct TextCtx {
     pub replace: bool,
 }
 
-/// The text context of a term. Fails with an SDE if the term has no encoding.
-pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PResult<TextCtx> {
-    let charset = match &c.encoding {
+/// The encoding of a term. Fails with an SDE if the term has none.
+fn charset(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PResult<Charset> {
+    match &c.encoding {
         Some(p) => expr_ctx::prop(st, p, current, &c.description, |v| {
             st.schema.charsets.lookup(&v.to_canonical_string()).ok_or_else(|| format!("Unsupported encoding '{v}'"))
-        })?,
-        None => return Err(st.sde(&c.description, "Property encoding is not defined.")),
-    };
+        }),
+        None => Err(st.sde(&c.description, "Property encoding is not defined.")),
+    }
+}
+
+/// dfdl:fillByte of a term.
+pub fn fill_byte(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PResult<FillByte> {
+    match c.fill_byte {
+        Err(NoFillByte::EncodingNotKnown(f)) => Ok(fill_character(f, charset(st, c, current)?)),
+        f => Ok(f),
+    }
+}
+
+/// The text context of a term. Fails with an SDE if the term has no encoding.
+pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PResult<TextCtx> {
+    let charset = charset(st, c, current)?;
     Ok(TextCtx {
         charset,
         bit_order: c.bit_order,
         ignore_case: c.markup.ignore_case,
-        fill: c.fill_byte,
+        fill: fill_byte(st, c, current)?,
         replace: c.encoding_error_policy == EncodingErrorPolicy::Replace,
     })
 }
