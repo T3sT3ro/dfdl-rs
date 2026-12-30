@@ -352,3 +352,26 @@ fn discriminator_with_a_path_to_several_elements() {
     assert!(error.contains("Schema Definition Error: './a' returned 2 values"), "{error}");
     assert!(parse(body, "12").contains("<a>1</a>"));
 }
+
+/// A length that is out of range is a mistake in the schema if it is constant, and in the data
+/// if it is not (spec 12.3.7.2).
+#[test]
+fn length_of_a_binary_number_out_of_range() {
+    let body = |ty: &str, length: &str| {
+        format!(
+            r#"<xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:sequence>
+                 <xs:element name="n" type="xs:int" dfdl:length="2"/>
+                 <xs:element name="v" type="xs:{ty}" dfdl:length="{length}" dfdl:lengthUnits="bits"
+                   dfdl:representation="binary" dfdl:binaryNumberRep="binary" dfdl:byteOrder="bigEndian"/>
+               </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    for (ty, length) in [("unsignedByte", "09"), ("unsignedByte", "00"), ("int", "40")] {
+        let error = compile(&body(ty, length)).err().unwrap_or_else(|| panic!("xs:{ty} with {length} bits compiled"));
+        assert!(error.contains("Schema Definition Error") && error.contains("out of range"), "{error}");
+        let p = compile(&body(ty, "{ ../n }")).unwrap();
+        let error = p.parse(format!("{length}abcdef").as_bytes(), &ParseOptions::default()).error.unwrap().to_string();
+        assert!(error.contains("Parse Error") && error.contains("out of range"), "{error}");
+    }
+    assert!(parse(&body("unsignedByte", "{ ../n }"), "08a").contains("<v>97</v>"));
+}

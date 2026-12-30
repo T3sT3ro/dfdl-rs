@@ -6,7 +6,7 @@ use dfdl_core::props::LengthUnits;
 use dfdl_core::props::{BinaryCalendarRep, BinaryFloatRep, BinaryNumberRep, ByteOrder, CheckPolicy};
 use dfdl_core::{Calendar, Diagnostic, PrimType};
 use dfdl_ir::binary::PackedSignCodes;
-use dfdl_ir::{BinaryRep, Length, Prop, SimpleType};
+use dfdl_ir::{BinaryRep, Length, Prop, SimpleType, Tunables};
 
 /// Packed decimals store digits in 4-bit nibbles, so their alignment and length must be
 /// multiples of 4 bits (spec 12.1.2, 12.3.7.2.3).
@@ -42,6 +42,26 @@ pub fn check_float_length(ps: &PropSet, s: &SimpleType, length: &Length) -> Resu
              {bytes} bytes long, so dfdl:length must not be an expression",
             s.prim.xsd_name()
         )));
+    }
+    Ok(())
+}
+
+/// The constant length of a base-2 integer must be in the range of its type (spec 12.3.7.2).
+/// The spec does not say which kind of error it is for xs:decimal, whose range depends on the
+/// implementation. Like Daffodil, the processor finds that one.
+pub fn check_integer_length(
+    ps: &PropSet,
+    s: &SimpleType,
+    length: &Length,
+    tunables: &Tunables,
+) -> Result<(), Diagnostic> {
+    let Some(b) = &s.binary else { return Ok(()) };
+    if let Length::Explicit { length: Prop::Const(n), units } = length
+        && s.prim.is_integer()
+        && b.number_rep == BinaryNumberRep::Binary
+    {
+        let bits = if *units == LengthUnits::Bits { *n } else { n.saturating_mul(8) };
+        b.check_number_length(s.prim, bits, tunables).map_err(|m| ps.sde(m))?;
     }
     Ok(())
 }
