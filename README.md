@@ -249,3 +249,7 @@ Work is tracked in [GitHub issues](https://github.com/T3sT3ro/dfdl-rs/issues) gr
 - **0.2**: the rest of DFDL 1.0 parsing, web visualizer
 - **0.3**: unparsing and round trips
 - **0.4**: generated Rust parsers and serializers that need only a thin runtime
+
+## License
+
+[Apache-2.0](LICENSE). The tests in [conformance/daffodil](conformance/daffodil) come from Apache Daffodil and have their own [license](conformance/daffodil/LICENSE) and [notice](conformance/daffodil/NOTICE).
