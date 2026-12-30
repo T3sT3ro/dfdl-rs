@@ -149,6 +149,8 @@ checks! {
         "The argument of fn:count, fn:exists or fn:empty is the current element or an ancestor (spec 18.5)";
     PathToOtherBranch = "path-to-other-branch", Spec, [Warn, Error, Off],
         "A path in a branch of a choice refers to another branch, which never exists there (spec 15)";
+    VariableSetAfterRead = "variable-set-after-read", Spec, [Error, Error, Warn],
+        "A dfdl:setVariable sets a variable whose default value was already used (spec 18.2)";
     AmbiguousPathStep = "ambiguous-path-step", Daffodil, [Off, Off, Error],
         "A step of a path matches several required elements";
     DelimitedHexBinaryEncoding = "delimited-hexbinary-encoding", Daffodil, [Off, Off, Error],
