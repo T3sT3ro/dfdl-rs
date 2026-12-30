@@ -31,9 +31,15 @@ pub fn lower_term_common(
     needs_text: bool,
 ) -> Result<TermCommon, Diagnostic> {
     let markup = if has_rep { lower_markup(ps)? } else { Markup::default() };
-    let units = ps.enum_or("alignmentUnits", AlignmentUnits::parse, AlignmentUnits::Bytes)?;
+    // Terms with a representation need the properties of alignment (spec 10, Appendix G).
+    let units = if has_rep {
+        ps.req_enum("alignmentUnits", AlignmentUnits::parse)?
+    } else {
+        ps.enum_or("alignmentUnits", AlignmentUnits::parse, AlignmentUnits::Bytes)?
+    };
     let unit_bits = if units == AlignmentUnits::Bytes { 8 } else { 1 };
     let alignment_bits = match ps.get("alignment").map(|v| v.value.trim().to_string()) {
+        None if has_rep => return Err(ps.sde("Property alignment is not defined.")),
         None => 1,
         Some(a) if a == "implicit" => 1,
         Some(a) => {
@@ -48,7 +54,7 @@ pub fn lower_term_common(
         }
     };
     let skip = |name: &str| -> Result<u64, Diagnostic> {
-        let bits = if has_rep { ps.u64_or(name, 0)?.saturating_mul(unit_bits) } else { 0 };
+        let bits = if has_rep { ps.req_u64(name)?.saturating_mul(unit_bits) } else { 0 };
         let limit = l.opts.tunables.max_skip_length_in_bytes.saturating_mul(8);
         if bits > limit {
             return Err(ps.sde(format!(
@@ -219,18 +225,23 @@ pub fn delimiters(ps: &PropSet, name: &str) -> Result<Option<Prop<DelimList>>, D
 fn lower_markup(ps: &PropSet) -> Result<Markup, Diagnostic> {
     let initiator = delimiters(ps, "initiator")?;
     let terminator = delimiters(ps, "terminator")?;
+    let ignore_case = if initiator.is_some() || terminator.is_some() {
+        ps.req_yes_no("ignoreCase")?
+    } else {
+        ps.yes_no("ignoreCase", false)?
+    };
     let output_new_line = match ps.get("outputNewLine") {
         Some(v) => ps.prop(v, |s| {
             dfdl_ir::literals::parse_literal(s, EntityRules::DELIMITER)
                 .map(|l| l.unparse_text("\n"))
-                .map_err(|m| format!("Invalid outputNewLine: {m}"))
+                .map_err(|m| format!("Invalid dfdl:outputNewLine: {m}"))
         })?,
         None => Prop::Const("\n".to_string()),
     };
     Ok(Markup {
         initiator,
         terminator,
-        ignore_case: ps.yes_no("ignoreCase", false)?,
+        ignore_case,
         output_new_line,
         document_final_terminator_can_be_missing: ps.yes_no("documentFinalTerminatorCanBeMissing", false)?,
     })

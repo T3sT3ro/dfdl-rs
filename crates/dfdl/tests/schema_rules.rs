@@ -128,3 +128,26 @@ fn text_with_an_alignment_of_one_bit() {
     ))
     .unwrap();
 }
+
+/// The spec has no default values for properties (spec 10).
+#[test]
+fn properties_that_parsing_needs_are_required() {
+    let compile_without = |property: &str, body: &str| {
+        let text = schema(body);
+        let start = text.find(&format!(" {property}=\"")).expect("the default format has the property");
+        let end = start + text[start..].match_indices('"').nth(1).unwrap().0 + 1;
+        let doc = dfdl_xml::read_document(&format!("{}{}", &text[..start], &text[end..]), "test.dfdl.xsd").unwrap();
+        Processor::compile(&FileResolver::new(vec![]), Arc::new(doc), CompileOptions::default())
+            .map(drop)
+            .map_err(|d| d.to_string())
+    };
+    let int = r#"<xs:element name="r" type="xs:int" dfdl:length="1"/>"#;
+    for p in ["alignment", "alignmentUnits", "leadingSkip", "trailingSkip", "textTrimKind", "textNumberCheckPolicy"] {
+        let e = compile_without(p, int).unwrap_err();
+        assert!(e.contains(&format!("Property {p} is not defined")), "{e}");
+    }
+    // Only unparsing uses these, or nothing in this schema does.
+    for p in ["textPadKind", "textNumberRounding", "choiceLengthKind", "emptyValueDelimiterPolicy"] {
+        compile_without(p, int).unwrap();
+    }
+}

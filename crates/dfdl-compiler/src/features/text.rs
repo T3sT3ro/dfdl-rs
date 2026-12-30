@@ -26,7 +26,7 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
         "String"
     };
     let pad_kind = ps.enum_or("textPadKind", TextPadKind::parse, TextPadKind::None)?;
-    let trim_kind = ps.enum_or("textTrimKind", TextTrimKind::parse, TextTrimKind::None)?;
+    let trim_kind = ps.req_enum("textTrimKind", TextTrimKind::parse)?;
     let mut padding = Padding {
         pad: pad_kind == TextPadKind::PadChar,
         trim: trim_kind == TextTrimKind::PadChar,
@@ -128,7 +128,7 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
     let pattern_text = ps.req("textNumberPattern")?.value.clone();
     let pattern =
         number_pattern::parse(&pattern_text).map_err(|m| ps.sde(format!("Invalid textNumberPattern: {m}")))?;
-    let check = ps.enum_or("textNumberCheckPolicy", CheckPolicy::parse, CheckPolicy::Lax)?;
+    let check = ps.req_enum("textNumberCheckPolicy", CheckPolicy::parse)?;
     // Spec 13.6.1.1: 'V' and 'P' are only used with decimal, float and double types.
     let scaled = pattern.virtual_decimals > 0 || pattern.leading_p > 0 || pattern.trailing_p > 0;
     if scaled && !matches!(prim, PrimType::Decimal | PrimType::Float | PrimType::Double) {
@@ -141,7 +141,7 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
     if rep == TextNumberRep::Zoned {
         check_zoned_pattern(ps, &pattern_text, prim, check)?;
     }
-    let base = ps.u64_or("textStandardBase", 10)? as u32;
+    let base = if rep == TextNumberRep::Standard { ps.req_u64("textStandardBase")? as u32 } else { 10 };
     if ![2, 8, 10, 16].contains(&base) {
         return Err(ps.sde(format!("textStandardBase must be 2, 8, 10 or 16, not {base}")));
     }
@@ -191,7 +191,7 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
         infinity_rep,
         nan_rep,
         zero_reps,
-        ignore_case: ps.yes_no("ignoreCase", false)?,
+        ignore_case: ps.req_yes_no("ignoreCase")?,
         rounding,
         zoned_sign_style,
         zoned_ebcdic,
@@ -216,7 +216,7 @@ fn lower_boolean(ps: &PropSet, same_length: bool) -> Result<TextBoolean, Diagnos
     let b = TextBoolean {
         true_reps: reps("textBooleanTrueRep")?,
         false_reps: reps("textBooleanFalseRep")?,
-        ignore_case: ps.yes_no("ignoreCase", false)?,
+        ignore_case: ps.req_yes_no("ignoreCase")?,
         same_length,
     };
     if same_length && let (Prop::Const(t), Prop::Const(f)) = (&b.true_reps, &b.false_reps) {
@@ -232,7 +232,7 @@ pub fn lower_calendar(
     prim: PrimType,
     packed: Option<BinaryCalendarRep>,
 ) -> Result<TextCalendar, Diagnostic> {
-    let pattern_kind = ps.enum_or("calendarPatternKind", CalendarPatternKind::parse, CalendarPatternKind::Implicit)?;
+    let pattern_kind = ps.req_enum("calendarPatternKind", CalendarPatternKind::parse)?;
     let mut context = format!("for {prim}");
     if let Some(rep) = packed {
         if pattern_kind == CalendarPatternKind::Implicit {
@@ -264,7 +264,7 @@ pub fn lower_calendar(
         pattern_kind,
         pattern,
         tokens,
-        check: ps.enum_or("calendarCheckPolicy", CheckPolicy::parse, CheckPolicy::Strict)?,
+        check: ps.req_enum("calendarCheckPolicy", CheckPolicy::parse)?,
         time_zone: calendar_pattern::parse_time_zone(ps.str_or("calendarTimeZone", "")).map_err(|m| ps.sde(m))?,
         first_day_of_week: ps.enum_or("calendarFirstDayOfWeek", Weekday::parse, Weekday::Sunday)?.number(),
         days_in_first_week: days_in_first_week as u8,

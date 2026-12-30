@@ -50,7 +50,7 @@ pub fn lower_model_group(
         let separator = match common::delimiters(&ps, "separator") {
             Ok(Some(d)) => Some(Separator {
                 delims: d,
-                position: ps.enum_or("separatorPosition", SeparatorPosition::parse, SeparatorPosition::Infix)?,
+                position: ps.req_enum("separatorPosition", SeparatorPosition::parse)?,
                 suppression: match ps.get("separatorSuppressionPolicy") {
                     Some(_) => ps.req_enum("separatorSuppressionPolicy", SeparatorSuppressionPolicy::parse)?,
                     None => legacy_separator_policy(&ps)?,
@@ -68,13 +68,13 @@ pub fn lower_model_group(
         {
             check_positional(l, &ps, &children, sep.suppression == SeparatorSuppressionPolicy::Never)?;
         }
-        let seq_kind = ps.enum_or("sequenceKind", SequenceKind::parse, SequenceKind::Ordered)?;
+        let seq_kind = ps.req_enum("sequenceKind", SequenceKind::parse)?;
         if seq_kind == SequenceKind::Unordered {
             check_unordered(l, &ps, &children)?;
         }
         let layer = layer::lower(l, &ps, separator.is_some())?;
         let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
-        let initiated_content = ps.yes_no("initiatedContent", false)?;
+        let initiated_content = ps.req_yes_no("initiatedContent")?;
         if initiated_content {
             check_initiated(l, &ps, &children)?;
         }
@@ -115,14 +115,14 @@ pub fn lower_model_group(
             }
             None => None,
         };
-        let length = match ps.enum_or("choiceLengthKind", ChoiceLengthKind::parse, ChoiceLengthKind::Implicit)? {
+        let length = match ps.req_enum("choiceLengthKind", ChoiceLengthKind::parse)? {
             ChoiceLengthKind::Implicit => None,
             ChoiceLengthKind::Explicit => {
                 let v = ps.req("choiceLength")?;
                 Some((ps.prop(v, parse_u64)?, dfdl_core::props::LengthUnits::Bytes))
             }
         };
-        let initiated_content = ps.yes_no("initiatedContent", false)?;
+        let initiated_content = ps.req_yes_no("initiatedContent")?;
         // Spec 15.1.2.
         if initiated_content && dispatch.is_some() {
             return Err(

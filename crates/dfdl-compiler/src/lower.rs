@@ -354,11 +354,7 @@ impl Lowerer {
         let nil = if nillable && has_rep { Some(nil::lower(self, &ps, simple_info.as_ref())?) } else { None };
         let empty_value_delimiter_policy =
             if has_rep && (common.markup.initiator.is_some() || common.markup.terminator.is_some()) {
-                ps.enum_or(
-                    "emptyValueDelimiterPolicy",
-                    dfdl_core::props::DelimiterPolicy::parse,
-                    dfdl_core::props::DelimiterPolicy::Both,
-                )?
+                ps.req_enum("emptyValueDelimiterPolicy", dfdl_core::props::DelimiterPolicy::parse)?
             } else {
                 dfdl_core::props::DelimiterPolicy::Both
             };

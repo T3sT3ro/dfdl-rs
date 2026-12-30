@@ -110,7 +110,20 @@ impl PropSet {
         parse(&v.value).ok_or_else(|| self.sde_at(v, format!("Property {name} has an invalid value '{}'", v.value)))
     }
 
-    /// An optional enumerated property with a default.
+    /// A required property with the values 'yes' and 'no'.
+    pub fn req_yes_no(&self, name: &str) -> Result<bool, Diagnostic> {
+        self.req(name)?;
+        self.yes_no(name, false)
+    }
+
+    /// A required property that is a non-negative integer.
+    pub fn req_u64(&self, name: &str) -> Result<u64, Diagnostic> {
+        self.req(name)?;
+        self.u64_or(name, 0)
+    }
+
+    /// An optional enumerated property with a default. The spec has no default values, so this
+    /// is only for properties that parsing does not need, or that Daffodil does not require.
     pub fn enum_or<T>(&self, name: &str, parse: fn(&str) -> Option<T>, default: T) -> Result<T, Diagnostic> {
         match self.get(name) {
             None => Ok(default),
