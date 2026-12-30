@@ -1,12 +1,45 @@
 //! DFDL regular expressions (spec 19), for dfdl:lengthPattern and dfdl:testPattern.
 
+use regex_automata::hybrid::dfa::{Cache, DFA};
+use regex_automata::util::{pool::Pool, start};
 use std::fmt;
+use std::sync::Arc;
 
 /// A DFDL regular expression, compiled to match at the start of a text.
 #[derive(Clone)]
 pub struct DfdlRegex {
     source: String,
     anchored: fancy_regex::Regex,
+    /// The pattern as an automaton, if it has no look-around, or only look-ahead at its end.
+    automaton: Option<Arc<Automaton>>,
+}
+
+struct Automaton {
+    dfa: DFA,
+    caches: Pool<Cache, Box<dyn Fn() -> Cache + Send + Sync>>,
+}
+
+impl Automaton {
+    fn new(pattern: &str) -> Option<Automaton> {
+        let dfa = DFA::new(&without_last_look_ahead(pattern)).ok()?;
+        let for_caches = dfa.clone();
+        Some(Automaton { dfa, caches: Pool::new(Box::new(move || for_caches.create_cache())) })
+    }
+
+    /// True if the automaton stops before the end of `text`.
+    fn stops_in(&self, text: &str) -> bool {
+        let mut cache = self.caches.get();
+        let config = start::Config::new().anchored(regex_automata::Anchored::Yes);
+        let Ok(mut state) = self.dfa.start_state(&mut cache, &config) else { return false };
+        for b in text.bytes() {
+            match self.dfa.next_state(&mut cache, state, b) {
+                Ok(next) if next.is_dead() => return true,
+                Ok(next) if !next.is_quit() => state = next,
+                _ => return false,
+            }
+        }
+        false
+    }
 }
 
 impl DfdlRegex {
@@ -19,7 +52,7 @@ impl DfdlRegex {
             .backtrack_limit(BACKTRACK_LIMIT)
             .build()
             .map_err(|e| invalid(describe(&e, pattern)))?;
-        Ok(DfdlRegex { source: pattern.to_string(), anchored })
+        Ok(DfdlRegex { source: pattern.to_string(), anchored, automaton: Automaton::new(pattern).map(Arc::new) })
     }
 
     /// The pattern as written in the schema.
@@ -34,6 +67,17 @@ impl DfdlRegex {
             Err(e) => Err(format!("Matching the pattern '{}' failed: {e}", self.source)),
         }
     }
+
+    /// True if [`is_decided`](Self::is_decided) can be true for some text.
+    pub fn can_be_decided(&self) -> bool {
+        self.automaton.is_some()
+    }
+
+    /// True if text after `text` cannot change the result of [`match_len`](Self::match_len).
+    /// False means that it is not known.
+    pub fn is_decided(&self, text: &str) -> bool {
+        self.automaton.as_ref().is_some_and(|a| a.stops_in(text))
+    }
 }
 
 impl fmt::Display for DfdlRegex {
@@ -45,6 +89,23 @@ impl fmt::Display for DfdlRegex {
 impl fmt::Debug for DfdlRegex {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "DfdlRegex({:?})", self.source)
+    }
+}
+
+/// Replaces the `(?=...)` that ends a pattern with a group. The match is then longer, but both
+/// patterns prefer the same way to match, and so depend on the same text.
+fn without_last_look_ahead(pattern: &str) -> String {
+    match pattern.split_once("(?=") {
+        // The group must close at the end and not before. Of the escapes, only `\x` and `\z`
+        // are recognized, because others could stand for a parenthesis.
+        Some((start, end))
+            if end
+                .strip_suffix(')')
+                .is_some_and(|e| !e.replace("\\x", "").replace("\\z", "").contains(['(', ')', '\\'])) =>
+        {
+            format!("{start}(?:{end}")
+        }
+        _ => pattern.to_string(),
     }
 }
 
@@ -162,6 +223,25 @@ mod tests {
     fn long_lazy_match() {
         let text = "a".repeat(3_000_000) + "b";
         assert_eq!(DfdlRegex::new("[a-z]*?(?=b)").unwrap().match_len(&text).unwrap(), Some(3_000_000));
+    }
+
+    #[test]
+    fn decided_if_more_text_cannot_change_the_match() {
+        let decided = |p: &str, text: &str| DfdlRegex::new(p).unwrap().is_decided(text);
+        // The automaton stops one byte after the byte that ends the match.
+        assert!(decided("a+", "aabb"));
+        assert!(!decided("a+", "aa"));
+        assert!(decided("a+", "bb"));
+        assert!(decided("a{2}", "aaaa"));
+        assert!(!decided("a*;|a", "aa"));
+        assert!(!decided(r"a*\z", "aa"));
+        // Look-ahead at the end.
+        assert!(decided("a*?(?=b+[c-e])", "aabbccc"));
+        assert!(!decided("a*?(?=b+[c-e])", "aabb"));
+        assert!(!decided(r"a*(?=[\x00-\xFF]{2}\z)", "aaaaaa"));
+        // It is not known for other look-around.
+        assert!(!decided("a(?=b)b", "abc"));
+        assert!(!decided("a(?!b)", "acc"));
     }
 
     #[test]

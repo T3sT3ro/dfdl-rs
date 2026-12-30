@@ -267,6 +267,7 @@ dependencies = [
  "dfdl-expr",
  "dfdl-io",
  "fancy-regex",
+ "regex-automata",
 ]
 
 [[package]]
