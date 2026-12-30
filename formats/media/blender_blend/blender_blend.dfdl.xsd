@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A file of Blender, as the sequence of its blocks, with the description of all structures in the
+     block DNA1. The content of other blocks is given as bytes. The byte order and the size of
+     pointers come from the header. Blender 5 has another header and larger numbers in the blocks,
+     which the definition of Kaitai does not read. Compressed files are not covered. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:blend="urn:dfdl-rs:formats:blender_blend"
+           targetNamespace="urn:dfdl-rs:formats:blender_blend">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="blend:GeneralFormat" representation="binary" byteOrder="{ $dfdl:byteOrder }" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="blender_blend">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="hdr" dfdl:initiator="BLENDER">
+          <xs:complexType>
+            <xs:sequence>
+            <xs:choice>
+              <!-- Blender 5 and later -->
+              <xs:sequence>
+                <xs:annotation>
+                  <xs:appinfo source="http://www.ogf.org/dfdl/">
+                    <dfdl:discriminator testKind="pattern" testPattern="[0-9]"/>
+                  </xs:appinfo>
+                </xs:annotation>
+                <xs:element name="len_header" type="blend:string" dfdl:length="2"/>
+                <xs:group ref="blend:pointers"/>
+                <xs:element name="format_version" type="blend:string" dfdl:length="2"/>
+                <xs:group ref="blend:byte_order"/>
+                <xs:element name="version" type="blend:string" dfdl:length="4"/>
+              </xs:sequence>
+              <xs:sequence>
+                <xs:group ref="blend:pointers"/>
+                <xs:group ref="blend:byte_order"/>
+                <xs:element name="version" type="blend:string" dfdl:length="3"/>
+              </xs:sequence>
+            </xs:choice>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="blocks" type="blend:file_block" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation>
+            <xs:appinfo source="http://www.ogf.org/dfdl/">
+              <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+            </xs:appinfo>
+          </xs:annotation>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:group name="pointers">
+    <xs:sequence>
+      <!-- "_" for pointers of 4 bytes, and "-" for 8 bytes -->
+      <xs:element name="ptr_size_id" type="blend:string" dfdl:length="1"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="byte_order">
+    <xs:sequence>
+      <!-- "v" for little endian, and "V" for big endian -->
+      <xs:element name="endian" type="blend:string" dfdl:length="1">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:setVariable ref="dfdl:byteOrder" value="{ if (. eq 'v') then 'littleEndian' else 'bigEndian' }"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="file_block">
+    <xs:sequence>
+      <xs:element name="code" type="blend:padded_string" dfdl:length="4"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (fn:exists(../hdr/format_version)) then 'new' else 'old' }">
+        <xs:sequence dfdl:choiceBranchKey="new">
+          <xs:element name="sdna_index" type="xs:unsignedInt"/>
+          <xs:element name="mem_addr" type="blend:bytes_with_length" dfdl:length="8"/>
+          <xs:sequence dfdl:hiddenGroupRef="blend:len_body_8"/>
+          <xs:element name="count" type="blend:number" dfdl:length="8"/>
+        </xs:sequence>
+        <xs:sequence dfdl:choiceBranchKey="old">
+          <xs:sequence dfdl:hiddenGroupRef="blend:len_body_4"/>
+          <xs:element name="mem_addr" type="blend:bytes_with_length"
+                      dfdl:length="{ if (../../hdr/ptr_size_id eq '-') then 8 else 4 }"/>
+          <xs:element name="sdna_index" type="xs:unsignedInt"/>
+          <xs:element name="count" type="blend:number" dfdl:length="4"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:element name="body" dfdl:lengthKind="explicit" dfdl:length="{ ../len_body }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../code eq 'DNA1') then 'dna1' else 'bytes' }">
+            <xs:element name="dna1" type="blend:dna1_body" dfdl:choiceBranchKey="dna1"/>
+            <xs:element name="bytes" type="blend:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- A number of 4 or 8 bytes -->
+  <xs:simpleType name="number" dfdl:lengthKind="explicit">
+    <xs:restriction base="xs:unsignedLong"/>
+  </xs:simpleType>
+
+  <xs:group name="len_body_4">
+    <xs:sequence>
+      <xs:element name="len_body" type="blend:number" dfdl:length="4"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="len_body_8">
+    <xs:sequence>
+      <xs:element name="len_body" type="blend:number" dfdl:length="8"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="dna1_body">
+    <xs:sequence>
+      <xs:sequence dfdl:initiator="SDNANAME">
+        <xs:sequence dfdl:hiddenGroupRef="blend:num_names"/>
+        <xs:element name="names" type="blend:strz" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_names }"/>
+      </xs:sequence>
+      <xs:element name="padding_1" type="xs:hexBinary" dfdl:lengthKind="pattern" dfdl:lengthPattern="\x00{0,3}(?=TYPE)"/>
+      <xs:sequence dfdl:initiator="TYPE">
+        <xs:sequence dfdl:hiddenGroupRef="blend:num_types"/>
+        <xs:element name="types" type="blend:strz" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_types }"/>
+      </xs:sequence>
+      <xs:element name="padding_2" type="xs:hexBinary" dfdl:lengthKind="pattern" dfdl:lengthPattern="\x00{0,3}(?=TLEN)"/>
+      <xs:sequence dfdl:initiator="TLEN">
+        <xs:element name="lengths" type="xs:unsignedShort" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_types }"/>
+      </xs:sequence>
+      <xs:element name="padding_3" type="xs:hexBinary" dfdl:lengthKind="pattern" dfdl:lengthPattern="\x00{0,3}(?=STRC)"/>
+      <xs:sequence dfdl:initiator="STRC">
+        <xs:sequence dfdl:hiddenGroupRef="blend:num_structs"/>
+        <xs:element name="structs" type="blend:dna_struct" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_structs }"/>
+      </xs:sequence>
+      <xs:element name="padding" type="blend:bytes" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="num_names">
+    <xs:sequence>
+      <xs:element name="num_names" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ fn:count(../names) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="num_types">
+    <xs:sequence>
+      <xs:element name="num_types" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ fn:count(../types) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="num_structs">
+    <xs:sequence>
+      <xs:element name="num_structs" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ fn:count(../structs) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="dna_struct">
+    <xs:sequence>
+      <xs:element name="idx_type" type="xs:unsignedShort"/>
+      <xs:sequence dfdl:hiddenGroupRef="blend:num_fields"/>
+      <xs:element name="fields" type="blend:dna_field" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_fields }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="num_fields">
+    <xs:sequence>
+      <xs:element name="num_fields" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ fn:count(../fields) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="dna_field">
+    <xs:sequence>
+      <xs:element name="idx_type" type="xs:unsignedShort"/>
+      <xs:element name="idx_name" type="xs:unsignedShort"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="string" dfdl:lengthKind="explicit">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="strz" dfdl:lengthKind="delimited" dfdl:encoding="UTF-8" dfdl:terminator="%NUL;">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <!-- A string with zeros at the end. -->
+  <xs:simpleType name="padded_string" dfdl:lengthKind="explicit" dfdl:textPadKind="padChar" dfdl:textTrimKind="padChar"
+                 dfdl:textStringPadCharacter="%NUL;" dfdl:textStringJustification="left">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="bytes_with_length" dfdl:lengthKind="explicit">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>
