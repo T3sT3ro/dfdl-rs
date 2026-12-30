@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="lzh"
+                defaultRoundTrip="onePass">
+  <!-- Made by hand with one stored file for each level of headers. The command "7z t" accepts it. -->
+  <tdml:parserTestCase name="three_levels_lzh" root="lzh" model="lzh.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">three_levels.lzh</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">three_levels.lzh.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="unknown_level" root="lzh" model="lzh.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">16 00 2d 6c 68 30 2d 00 00 00 00 00 00 00 00 00 00 00 00 20 09 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

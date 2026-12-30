@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An LZH (LHA) archive with headers of the levels 0, 1 and 2. The content of files stays
+     compressed. Kaitai's definition does not read the extended headers of the levels 1 and 2. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:lzh="urn:dfdl-rs:formats:lzh"
+           xmlns:dos="urn:dfdl-rs:formats:dos_datetime"
+           targetNamespace="urn:dfdl-rs:formats:lzh">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:dos_datetime"
+             schemaLocation="../../common/dos_datetime/dos_datetime.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="lzh:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="lzh">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="entries" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation>
+            <xs:appinfo source="http://www.ogf.org/dfdl/">
+              <!-- A zero byte ends the archive. -->
+              <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+            </xs:appinfo>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <!-- The level is in byte 20 of the header, at the same place on every level. -->
+              <xs:choice>
+                <xs:element name="level_0" type="lzh:level_0"/>
+                <xs:element name="level_1" type="lzh:level_1"/>
+                <xs:element name="level_2" type="lzh:level_2"/>
+              </xs:choice>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="end" type="lzh:bytes" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="level_0">
+    <xs:sequence>
+      <xs:annotation>
+        <xs:appinfo source="http://www.ogf.org/dfdl/">
+          <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]{20}\x00"/>
+        </xs:appinfo>
+      </xs:annotation>
+      <xs:sequence dfdl:hiddenGroupRef="lzh:level_0_length"/>
+      <xs:element name="header_checksum" type="xs:unsignedByte"/>
+      <xs:element name="method_id" type="lzh:method_id"/>
+      <xs:sequence dfdl:hiddenGroupRef="lzh:len_body"/>
+      <xs:element name="file_size_uncompr" type="xs:unsignedInt"/>
+      <xs:element name="file_timestamp" type="dos:dos_datetime"/>
+      <xs:element name="attr" type="xs:unsignedByte"/>
+      <xs:element name="lha_level" type="xs:unsignedByte" dfdl:outputValueCalc="{ 0 }"/>
+      <xs:sequence dfdl:hiddenGroupRef="lzh:len_filename"/>
+      <xs:element name="filename" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="{ ../filename_len }"/>
+      <xs:element name="file_uncompr_crc16" type="xs:unsignedShort"/>
+      <!-- Some programs add the operating system and other fields. -->
+      <xs:element name="extension" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../header_len - 22 - ../filename_len }"/>
+      <xs:element name="body" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../file_size_compr }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="level_1">
+    <xs:sequence>
+      <xs:annotation>
+        <xs:appinfo source="http://www.ogf.org/dfdl/">
+          <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]{20}\x01"/>
+        </xs:appinfo>
+      </xs:annotation>
+      <xs:sequence dfdl:hiddenGroupRef="lzh:level_1_length"/>
+      <xs:element name="header_checksum" type="xs:unsignedByte"/>
+      <xs:element name="method_id" type="lzh:method_id"/>
+      <xs:sequence dfdl:hiddenGroupRef="lzh:len_ext_headers_and_body"/>
+      <xs:element name="file_size_uncompr" type="xs:unsignedInt"/>
+      <xs:element name="file_timestamp" type="dos:dos_datetime"/>
+      <xs:element name="attr" type="xs:unsignedByte"/>
+      <xs:element name="lha_level" type="xs:unsignedByte" dfdl:outputValueCalc="{ 1 }"/>
+      <xs:sequence dfdl:hiddenGroupRef="lzh:len_filename"/>
+      <xs:element name="filename" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="{ ../filename_len }"/>
+      <xs:element name="file_uncompr_crc16" type="xs:unsignedShort"/>
+      <xs:element name="os" type="xs:unsignedByte"/>
+      <xs:element name="ext_headers" type="lzh:ext_headers"/>
+      <xs:element name="body" type="xs:hexBinary" dfdl:lengthKind="explicit"
+                  dfdl:length="{ ../file_size_compr + 2 - dfdl:valueLength(../ext_headers, 'bytes') }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="level_2">
+    <xs:sequence>
+      <xs:annotation>
+        <xs:appinfo source="http://www.ogf.org/dfdl/">
+          <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]{20}\x02"/>
+        </xs:appinfo>
+      </xs:annotation>
+      <!-- The length of all headers, which can include a padding byte -->
+      <xs:element name="header_len" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ 24 + dfdl:valueLength(../ext_headers, 'bytes') + dfdl:valueLength(../padding, 'bytes') }"/>
+      <xs:element name="method_id" type="lzh:method_id"/>
+      <xs:sequence dfdl:hiddenGroupRef="lzh:len_body"/>
+      <xs:element name="file_size_uncompr" type="xs:unsignedInt"/>
+      <!-- Seconds since 1970 -->
+      <xs:element name="file_timestamp" type="xs:unsignedInt"/>
+      <xs:element name="attr" type="xs:unsignedByte"/>
+      <xs:element name="lha_level" type="xs:unsignedByte" dfdl:outputValueCalc="{ 2 }"/>
+      <xs:element name="file_uncompr_crc16" type="xs:unsignedShort"/>
+      <xs:element name="os" type="xs:unsignedByte"/>
+      <xs:element name="ext_headers" type="lzh:ext_headers"/>
+      <xs:element name="padding" type="xs:hexBinary" dfdl:lengthKind="explicit"
+                  dfdl:length="{ ../header_len - 24 - dfdl:valueLength(../ext_headers, 'bytes') }"/>
+      <xs:element name="body" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../file_size_compr }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- Each header starts with its length, and the length 0 ends the list. -->
+  <xs:complexType name="ext_headers">
+    <xs:sequence dfdl:terminator="%#r00;%#r00;">
+      <xs:element name="entries" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]|\x00[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:sequence dfdl:hiddenGroupRef="lzh:ext_header_size"/>
+            <!-- 0: CRC, 1: file name, 2: directory name, 63: comment, 64 and more: attributes and times -->
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="data" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../ext_header_size - 3 }"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="level_0_length">
+    <xs:sequence>
+      <xs:element name="header_len" type="xs:unsignedByte"
+                  dfdl:outputValueCalc="{ 22 + dfdl:valueLength(../filename, 'bytes') + dfdl:valueLength(../extension, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="level_1_length">
+    <xs:sequence>
+      <xs:element name="header_len" type="xs:unsignedByte"
+                  dfdl:outputValueCalc="{ 25 + dfdl:valueLength(../filename, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="len_body">
+    <xs:sequence>
+      <xs:element name="file_size_compr" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- Level 1 counts the extended headers to the compressed size. The first length of a header
+       belongs to the fixed part. -->
+  <xs:group name="len_ext_headers_and_body">
+    <xs:sequence>
+      <xs:element name="file_size_compr" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../ext_headers, 'bytes') - 2 + dfdl:valueLength(../body, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="len_filename">
+    <xs:sequence>
+      <xs:element name="filename_len" type="xs:unsignedByte"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../filename, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="ext_header_size">
+    <xs:sequence>
+      <xs:element name="ext_header_size" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../data, 'bytes') + 3 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- Such as -lh5- -->
+  <xs:simpleType name="method_id" dfdl:lengthKind="explicit" dfdl:length="5">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>
