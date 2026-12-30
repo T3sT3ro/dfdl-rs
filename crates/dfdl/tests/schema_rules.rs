@@ -1,6 +1,6 @@
 //! Schema rules of the spec that the Daffodil tests do not cover, checked on small schemas.
 
-use dfdl::{CompileOptions, FileResolver, ParseOptions, Processor};
+use dfdl::{CompileOptions, FileResolver, ParseOptions, Processor, Profile, Rules};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -28,12 +28,18 @@ fn schema(body: &str) -> String {
 }
 
 fn compile(body: &str) -> Result<Processor, String> {
-    let doc = dfdl_xml::read_document(&schema(body), "test.dfdl.xsd")?;
-    Processor::compile(&FileResolver::new(vec![]), Arc::new(doc), CompileOptions::default()).map_err(|d| d.to_string())
+    compile_with(body, Profile::Default)
 }
 
+fn compile_with(body: &str, profile: Profile) -> Result<Processor, String> {
+    let doc = dfdl_xml::read_document(&schema(body), "test.dfdl.xsd")?;
+    let opts = CompileOptions { rules: Rules::profile(profile), ..Default::default() };
+    Processor::compile(&FileResolver::new(vec![]), Arc::new(doc), opts).map_err(|d| d.to_string())
+}
+
+/// The error of the strict profile, which rejects every schema that the spec calls wrong.
 fn compile_error(body: &str) -> String {
-    match compile(body) {
+    match compile_with(body, Profile::Strict) {
         Ok(_) => panic!("the schema compiled"),
         Err(m) => m,
     }
@@ -150,7 +156,7 @@ fn path_to_another_member_of_an_unordered_sequence() {
              </xs:sequence>
            </xs:complexType></xs:element>"#,
     );
-    assert!(e.contains("another branch of the same choice"), "{e}");
+    assert!(e.contains("another member of the same sequence"), "{e}");
 }
 
 /// Spec 12.1.2.
