@@ -56,10 +56,11 @@
 
   <tdml:parserTestCase name="length_beyond_the_end" root="google_protobuf" model="google_protobuf.dfdl.xsd">
     <tdml:document>
-      <tdml:documentPart type="byte">12 07 74 65 73 74</tdml:documentPart>
+      <tdml:documentPart type="byte">08 01 12 07 74 65 73 74</tdml:documentPart>
     </tdml:document>
     <tdml:errors>
       <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
     </tdml:errors>
   </tdml:parserTestCase>
 

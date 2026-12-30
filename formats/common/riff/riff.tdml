@@ -92,4 +92,14 @@
       <tdml:error>Parse Error</tdml:error>
     </tdml:errors>
   </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_chunk" root="riff" model="riff.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 49 46 46 0e 00 00 00 54 45 53 54 64 61 74 61 08 00 00 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
 </tdml:testSuite>

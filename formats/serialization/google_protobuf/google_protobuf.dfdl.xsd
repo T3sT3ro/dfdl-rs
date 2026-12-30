@@ -13,7 +13,7 @@
 
   <xs:annotation>
     <xs:appinfo source="http://www.ogf.org/dfdl/">
-      <dfdl:format ref="pb:GeneralFormat" representation="binary" byteOrder="littleEndian"
+      <dfdl:format ref="pb:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
                    lengthKind="implicit" occursCountKind="implicit"/>
     </xs:appinfo>
   </xs:annotation>
@@ -22,7 +22,13 @@
 
   <xs:complexType name="google_protobuf">
     <xs:sequence>
-      <xs:element name="pairs" type="pb:pair" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="pairs" type="pb:pair" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
     </xs:sequence>
   </xs:complexType>
 
