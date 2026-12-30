@@ -12,5 +12,10 @@ dfdl-io.workspace = true
 dfdl-ir.workspace = true
 regex-syntax.workspace = true
 
+[dev-dependencies]
+dfdl.workspace = true
+dfdl-tdml.workspace = true
+mlua.workspace = true
+
 [lints]
 workspace = true
