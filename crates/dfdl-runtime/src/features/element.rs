@@ -11,7 +11,7 @@ use dfdl_core::{Behavior, Check, PrimType, Value};
 use dfdl_io::Charset;
 use dfdl_ir::literals::{Literal, LiteralPart};
 use dfdl_ir::markup::zero_length_initiator;
-use dfdl_ir::{Content, Element, ElementId, Length, Prop, SimpleType, Term};
+use dfdl_ir::{Content, Element, ElementId, Length, NilSpec, Prop, SimpleType, Term};
 
 /// Parses one occurrence of an element and adds it to the infoset under `st.parent`.
 ///
@@ -677,36 +677,30 @@ fn unparse_region(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&Te
 fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, tc: Option<&TextCtx>) -> PResult<()> {
     let what = e.common.description.as_str();
     let fill = tc.map_or(e.common.fill_byte, |tc| tc.fill);
-    if s.representation == Representation::Text || st.infoset.node(node).nilled {
+    let nil = match &e.nil {
+        _ if !st.infoset.node(node).nilled => None,
+        Some(spec) => Some(spec),
+        None => return Err(st.sde(what, "The element is nilled but has no nil representation")),
+    };
+    let literal_nil = nil.filter(|n| n.kind != NilKind::LogicalValue);
+    if s.representation == Representation::Text || literal_nil.is_some() {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
         st.write_align(tc.charset.alignment_bits() as u64, fill, what)?;
     }
     let region = unparse_region(st, e, node, tc)?;
     let start = st.pos;
-    let n = st.infoset.node(node);
-    if n.nilled {
-        let tc = tc.expect("checked above");
-        let spec = e.nil.as_ref().ok_or_else(|| st.sde(what, "The element is nilled but has no nil representation"))?;
-        let text = match spec.kind {
-            NilKind::LiteralCharacter => {
-                let c = spec.literals.first().map(|l| l.unparse_text("")).unwrap_or_default();
-                let width = match region {
-                    Some(Region::Chars(k)) => k,
-                    Some(Region::Bits(b)) => b / tc.charset.min_width() as u64,
-                    Some(Region::Delimited) | None => 1,
-                };
-                c.repeat(width as usize)
-            }
-            NilKind::LiteralValue => {
-                let nl = markup::new_line(st, &e.common.markup.output_new_line, Some(NodeRef::Real(node)), what)?;
-                spec.literals.first().map(|l| l.unparse_text(&nl)).unwrap_or_default()
-            }
-            NilKind::LogicalValue => spec.logical_values.first().cloned().unwrap_or_default(),
-        };
-        let range = write_text_value(st, e, s, tc, &text, region)?;
+    if let Some(spec) = literal_nil {
+        let range = unparse_literal_nil(st, e, s, spec, node, tc.expect("checked above"), region)?;
         st.infoset.node_mut(node).value_range = Some(range);
     } else {
-        let v = n.value.clone().ok_or_else(|| st.ue_for(what, format!("Element {} has no value", e.name)))?;
+        // A logical nil value is written like any other value (spec 13.15).
+        let v = match nil.and_then(|n| n.logical_values.first()) {
+            Some(lv) => Value::parse_lexical(s.prim, lv).map_err(|m| st.sde(what, m))?,
+            None => {
+                let v = st.infoset.node(node).value.clone();
+                v.ok_or_else(|| st.ue_for(what, format!("Element {} has no value", e.name)))?
+            }
+        };
         match s.representation {
             Representation::Text => {
                 let tc = tc.expect("checked above");
@@ -734,6 +728,67 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
     }
     st.infoset.node_mut(node).content_range = Some((start, st.pos));
     Ok(())
+}
+
+/// Writes the literal nil value of a simple element (spec 13.15). Returns the range of the
+/// value without padding.
+fn unparse_literal_nil(
+    st: &mut PState<'_>,
+    e: &Element,
+    s: &SimpleType,
+    spec: &NilSpec,
+    node: NodeId,
+    tc: &TextCtx,
+    region: Option<Region>,
+) -> PResult<(u64, u64)> {
+    let what = e.common.description.as_str();
+    let Some(literal) = spec.literals.first() else {
+        return Err(st.sde(what, "dfdl:nilValue must not be empty"));
+    };
+    let mut literal = literal.clone();
+    let is_byte = |p: &LiteralPart| matches!(p, LiteralPart::Byte(_));
+    if spec.kind == NilKind::LiteralCharacter {
+        // The character or byte is repeated to the length of the element.
+        let width = if literal.parts.iter().any(is_byte) { 8 } else { tc.charset.min_width() as u64 };
+        let times = match region {
+            Some(Region::Chars(n)) => n,
+            Some(Region::Bits(n)) => n / width,
+            Some(Region::Delimited) | None => 1,
+        };
+        let parts = literal.parts.len() * times as usize;
+        literal.parts = literal.parts.iter().cycle().take(parts).cloned().collect();
+    }
+    let new_line = markup::new_line(st, &e.common.markup.output_new_line, Some(NodeRef::Real(node)), what)?;
+    if !literal.parts.iter().any(is_byte) {
+        return write_text_value(st, e, s, tc, &literal.unparse_text(&new_line), region);
+    }
+    // Raw bytes are not characters of the encoding, so they do not go through text.
+    let start = st.pos;
+    markup::write_literal(st, tc, &literal, &new_line, what)?;
+    let used = st.pos - start;
+    let room = match region {
+        Some(Region::Bits(n)) => n,
+        Some(Region::Chars(n)) => n * tc.charset.min_width() as u64,
+        Some(Region::Delimited) | None => used,
+    };
+    if used > room {
+        return Err(too_long(st, what, used, room, "bits"));
+    }
+    let padding = s.text.as_ref().map(|t| t.padding.clone()).unwrap_or_default();
+    let pad = padding.pad_char.filter(|_| padding.pad).and_then(|c| Some((c, tc.charset.encoded_bits(c)? as u64)));
+    let Some((c, pad_bits)) = pad else {
+        st.write_fill(room - used, tc.fill, what)?;
+        return Ok((start, start + used));
+    };
+    let (before, after) = text::pad_split(0, &padding, (room - used) / pad_bits);
+    let pads = |n: u64| c.to_string().repeat(n as usize);
+    st.truncate_output(start);
+    markup::write_text(st, tc, &pads(before), what)?;
+    let value_start = st.pos;
+    markup::write_literal(st, tc, &literal, &new_line, what)?;
+    markup::write_text(st, tc, &pads(after), what)?;
+    st.write_fill(room.saturating_sub(st.pos - start), tc.fill, what)?;
+    Ok((value_start, value_start + used))
 }
 
 /// Writes the text of a simple element: padded or truncated to a specified length, and

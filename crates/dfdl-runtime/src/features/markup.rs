@@ -457,6 +457,11 @@ pub fn write_delim(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal], new_line
     let Some(lit) = list.first() else { return Ok(()) };
     // Delimiters are text, aligned like the characters of their encoding.
     st.write_align(tc.charset.alignment_bits() as u64, tc.fill, what)?;
+    write_literal(st, tc, lit, new_line, what)
+}
+
+/// Writes the characters and the raw bytes (`%#r`) of a literal (unparsing).
+pub fn write_literal(st: &mut PState<'_>, tc: &TextCtx, lit: &Literal, new_line: &str, what: &str) -> PResult<()> {
     for part in &lit.parts {
         match part {
             LiteralPart::Byte(b) => {
