@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An Ogg file as the sequence of its pages. The packets of the streams inside, such as Vorbis or
+     Opus, are given as bytes. The checksums are neither checked nor calculated. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:ogg="urn:dfdl-rs:formats:ogg"
+           targetNamespace="urn:dfdl-rs:formats:ogg">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="ogg:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="ogg">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="pages" type="ogg:page" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation>
+            <xs:appinfo source="http://www.ogf.org/dfdl/">
+              <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+            </xs:appinfo>
+          </xs:annotation>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="page">
+    <xs:sequence>
+      <xs:sequence dfdl:initiator="OggS">
+        <xs:element name="version" type="xs:unsignedByte">
+          <xs:annotation>
+            <xs:appinfo source="http://www.ogf.org/dfdl/">
+              <dfdl:assert test="{ . eq 0 }" message="The version of the page is not 0"/>
+            </xs:appinfo>
+          </xs:annotation>
+        </xs:element>
+        <xs:element name="reserved1" type="ogg:bits" dfdl:length="5"/>
+        <xs:element name="is_end_of_stream" type="ogg:flag"/>
+        <xs:element name="is_beginning_of_stream" type="ogg:flag"/>
+        <xs:element name="is_continuation" type="ogg:flag"/>
+        <!-- The meaning depends on the stream. All bits are 1 if no packet ends on the page. -->
+        <xs:element name="granule_pos" type="xs:unsignedLong"/>
+        <xs:element name="bitstream_serial" type="xs:unsignedInt"/>
+        <xs:element name="page_seq_num" type="xs:unsignedInt"/>
+        <xs:element name="crc32" type="xs:unsignedInt"/>
+        <xs:sequence dfdl:hiddenGroupRef="ogg:num_segments"/>
+        <xs:element name="len_segments" type="xs:unsignedByte" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_segments }"/>
+        <xs:element name="segments" type="xs:hexBinary" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_segments }"
+                    dfdl:lengthKind="explicit" dfdl:length="{ ../len_segments[dfdl:occursIndex()] }"/>
+      </xs:sequence>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="num_segments">
+    <xs:sequence>
+      <xs:element name="num_segments" type="xs:unsignedByte"
+                  dfdl:outputValueCalc="{ fn:count(../len_segments) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:simpleType name="flag" dfdl:lengthKind="explicit" dfdl:length="1" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits">
+    <xs:restriction base="xs:boolean"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="bits" dfdl:lengthKind="explicit" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits">
+    <xs:restriction base="xs:unsignedInt"/>
+  </xs:simpleType>
+</xs:schema>
