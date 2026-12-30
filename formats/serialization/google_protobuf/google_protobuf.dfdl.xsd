@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A message of Protocol Buffers without its .proto file. Without that file, the content of a
+     field with a length can be a string, bytes, a nested message or packed numbers. The schema
+     gives it as bytes, and an application can parse them again as a message. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:pb="urn:dfdl-rs:formats:google_protobuf"
+           xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_le"
+           targetNamespace="urn:dfdl-rs:formats:google_protobuf">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:vlq_base128_le"
+             schemaLocation="../../common/vlq_base128_le/vlq_base128_le.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="pb:GeneralFormat" representation="binary" byteOrder="littleEndian"
+                   lengthKind="implicit" occursCountKind="implicit"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="google_protobuf" type="pb:google_protobuf"/>
+
+  <xs:complexType name="google_protobuf">
+    <xs:sequence>
+      <xs:element name="pairs" type="pb:pair" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="pair">
+    <xs:sequence>
+      <xs:sequence>
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:newVariableInstance ref="vlq:value"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:sequence dfdl:hiddenGroupRef="pb:key"/>
+        <xs:element name="field_tag" type="xs:unsignedInt" dfdl:inputValueCalc="{ $vlq:value idiv 8 }"/>
+        <!-- 0: varint, 1: bit_64, 2: len_delimited, 3: group_start, 4: group_end, 5: bit_32 -->
+        <xs:element name="wire_type" type="xs:unsignedByte" dfdl:inputValueCalc="{ $vlq:value mod 8 }"/>
+      </xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(./wire_type) }">
+        <xs:element name="varint" type="vlq:vlq_base128_le" dfdl:choiceBranchKey="0"/>
+        <xs:element name="bit_64" type="xs:unsignedLong" dfdl:choiceBranchKey="1"/>
+        <xs:element name="len_delimited" type="pb:delimited_bytes" dfdl:choiceBranchKey="2"/>
+        <xs:sequence dfdl:choiceBranchKey="3 4"/>
+        <xs:element name="bit_32" type="xs:unsignedInt" dfdl:choiceBranchKey="5"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="key">
+    <xs:sequence>
+      <xs:element name="number" type="vlq:number" dfdl:outputValueCalc="{ xs:string(../field_tag * 8 + ../wire_type) }"/>
+      <xs:group ref="vlq:bytes"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="delimited_bytes">
+    <xs:sequence>
+      <xs:annotation>
+        <xs:appinfo source="http://www.ogf.org/dfdl/">
+          <dfdl:newVariableInstance ref="vlq:value"/>
+        </xs:appinfo>
+      </xs:annotation>
+      <xs:sequence dfdl:hiddenGroupRef="pb:len"/>
+      <xs:element name="body" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ $vlq:value }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len">
+    <xs:sequence>
+      <xs:element name="number" type="vlq:number"
+                  dfdl:outputValueCalc="{ xs:string(dfdl:valueLength(../body, 'bytes')) }"/>
+      <xs:group ref="vlq:bytes"/>
+    </xs:sequence>
+  </xs:group>
+</xs:schema>
