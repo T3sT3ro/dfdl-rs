@@ -1,0 +1,21 @@
+<mov:quicktime_mov xmlns:mov="urn:dfdl-rs:formats:quicktime_mov">
+  <atoms>
+    <items>
+      <atom_type>ftyp</atom_type>
+      <len64>36</len64>
+      <body>
+        <ftyp>
+          <major_brand>isom</major_brand>
+          <minor_version>00000200</minor_version>
+          <compatible_brands>isom</compatible_brands>
+          <compatible_brands>iso2</compatible_brands>
+          <compatible_brands>mp41</compatible_brands>
+        </ftyp>
+      </body>
+    </items>
+    <items>
+      <atom_type>free</atom_type>
+      <body_to_end>746F2074686520656E64</body_to_end>
+    </items>
+  </atoms>
+</mov:quicktime_mov>

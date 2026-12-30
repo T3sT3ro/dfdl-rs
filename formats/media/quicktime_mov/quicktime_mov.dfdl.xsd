@@ -1,0 +1,379 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A QuickTime or MP4 file as a tree of atoms. DFDL has no recursive types, so the schema reads
+     6 levels of atoms, which is what these files use. Atoms on the last level and most other atoms
+     are given as bytes. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:mov="urn:dfdl-rs:formats:quicktime_mov"
+           targetNamespace="urn:dfdl-rs:formats:quicktime_mov">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="mov:GeneralFormat" representation="binary" byteOrder="bigEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="quicktime_mov">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="atoms" type="mov:atom_list_level_1"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="atom_list_level_1">
+    <xs:sequence>
+      <xs:element name="items" type="mov:atom_level_1" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_level_1">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="mov:len32"/>
+      <xs:element name="atom_type" type="mov:fourcc"/>
+      <!-- Atoms of 4 GiB or more have the length here. -->
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 1) then 'large' else 'small' }">
+        <xs:sequence dfdl:choiceBranchKey="small"/>
+        <xs:sequence dfdl:choiceBranchKey="large">
+          <xs:element name="len64" type="xs:unsignedLong"
+                      dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') + 16 }"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 0) then 'end' else 'known' }">
+        <xs:element name="body" dfdl:choiceBranchKey="known" dfdl:lengthKind="explicit"
+                    dfdl:length="{ if (../len32 eq 1) then ../len64 - 16 else ../len32 - 8 }">
+          <xs:complexType>
+            <xs:choice dfdl:choiceDispatchKey="{ if (../atom_type eq 'dinf' or ../atom_type eq 'mdia' or ../atom_type eq 'minf' or ../atom_type eq 'moof' or ../atom_type eq 'moov' or ../atom_type eq 'stbl' or ../atom_type eq 'traf' or ../atom_type eq 'trak') then 'list' else if (../atom_type eq 'ftyp' or ../atom_type eq 'tkhd' or ../atom_type eq 'mvhd') then ../atom_type else 'bytes' }">
+              <xs:element name="atom_list" type="mov:atom_list_level_2" dfdl:choiceBranchKey="list"/>
+              <xs:element name="ftyp" type="mov:ftyp_body" dfdl:choiceBranchKey="ftyp"/>
+              <xs:element name="mvhd" type="mov:mvhd_body" dfdl:choiceBranchKey="mvhd"/>
+              <xs:element name="tkhd" type="mov:tkhd_body" dfdl:choiceBranchKey="tkhd"/>
+              <xs:element name="bytes" type="mov:bytes" dfdl:choiceBranchKey="bytes"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <!-- The last atom of a file can go to the end without a length. -->
+        <xs:element name="body_to_end" type="mov:bytes" dfdl:choiceBranchKey="end"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_list_level_2">
+    <xs:sequence>
+      <xs:element name="items" type="mov:atom_level_2" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_level_2">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="mov:len32"/>
+      <xs:element name="atom_type" type="mov:fourcc"/>
+      <!-- Atoms of 4 GiB or more have the length here. -->
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 1) then 'large' else 'small' }">
+        <xs:sequence dfdl:choiceBranchKey="small"/>
+        <xs:sequence dfdl:choiceBranchKey="large">
+          <xs:element name="len64" type="xs:unsignedLong"
+                      dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') + 16 }"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 0) then 'end' else 'known' }">
+        <xs:element name="body" dfdl:choiceBranchKey="known" dfdl:lengthKind="explicit"
+                    dfdl:length="{ if (../len32 eq 1) then ../len64 - 16 else ../len32 - 8 }">
+          <xs:complexType>
+            <xs:choice dfdl:choiceDispatchKey="{ if (../atom_type eq 'dinf' or ../atom_type eq 'mdia' or ../atom_type eq 'minf' or ../atom_type eq 'moof' or ../atom_type eq 'moov' or ../atom_type eq 'stbl' or ../atom_type eq 'traf' or ../atom_type eq 'trak') then 'list' else if (../atom_type eq 'ftyp' or ../atom_type eq 'tkhd' or ../atom_type eq 'mvhd') then ../atom_type else 'bytes' }">
+              <xs:element name="atom_list" type="mov:atom_list_level_3" dfdl:choiceBranchKey="list"/>
+              <xs:element name="ftyp" type="mov:ftyp_body" dfdl:choiceBranchKey="ftyp"/>
+              <xs:element name="mvhd" type="mov:mvhd_body" dfdl:choiceBranchKey="mvhd"/>
+              <xs:element name="tkhd" type="mov:tkhd_body" dfdl:choiceBranchKey="tkhd"/>
+              <xs:element name="bytes" type="mov:bytes" dfdl:choiceBranchKey="bytes"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <!-- The last atom of a file can go to the end without a length. -->
+        <xs:element name="body_to_end" type="mov:bytes" dfdl:choiceBranchKey="end"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_list_level_3">
+    <xs:sequence>
+      <xs:element name="items" type="mov:atom_level_3" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_level_3">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="mov:len32"/>
+      <xs:element name="atom_type" type="mov:fourcc"/>
+      <!-- Atoms of 4 GiB or more have the length here. -->
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 1) then 'large' else 'small' }">
+        <xs:sequence dfdl:choiceBranchKey="small"/>
+        <xs:sequence dfdl:choiceBranchKey="large">
+          <xs:element name="len64" type="xs:unsignedLong"
+                      dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') + 16 }"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 0) then 'end' else 'known' }">
+        <xs:element name="body" dfdl:choiceBranchKey="known" dfdl:lengthKind="explicit"
+                    dfdl:length="{ if (../len32 eq 1) then ../len64 - 16 else ../len32 - 8 }">
+          <xs:complexType>
+            <xs:choice dfdl:choiceDispatchKey="{ if (../atom_type eq 'dinf' or ../atom_type eq 'mdia' or ../atom_type eq 'minf' or ../atom_type eq 'moof' or ../atom_type eq 'moov' or ../atom_type eq 'stbl' or ../atom_type eq 'traf' or ../atom_type eq 'trak') then 'list' else if (../atom_type eq 'ftyp' or ../atom_type eq 'tkhd' or ../atom_type eq 'mvhd') then ../atom_type else 'bytes' }">
+              <xs:element name="atom_list" type="mov:atom_list_level_4" dfdl:choiceBranchKey="list"/>
+              <xs:element name="ftyp" type="mov:ftyp_body" dfdl:choiceBranchKey="ftyp"/>
+              <xs:element name="mvhd" type="mov:mvhd_body" dfdl:choiceBranchKey="mvhd"/>
+              <xs:element name="tkhd" type="mov:tkhd_body" dfdl:choiceBranchKey="tkhd"/>
+              <xs:element name="bytes" type="mov:bytes" dfdl:choiceBranchKey="bytes"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <!-- The last atom of a file can go to the end without a length. -->
+        <xs:element name="body_to_end" type="mov:bytes" dfdl:choiceBranchKey="end"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_list_level_4">
+    <xs:sequence>
+      <xs:element name="items" type="mov:atom_level_4" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_level_4">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="mov:len32"/>
+      <xs:element name="atom_type" type="mov:fourcc"/>
+      <!-- Atoms of 4 GiB or more have the length here. -->
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 1) then 'large' else 'small' }">
+        <xs:sequence dfdl:choiceBranchKey="small"/>
+        <xs:sequence dfdl:choiceBranchKey="large">
+          <xs:element name="len64" type="xs:unsignedLong"
+                      dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') + 16 }"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 0) then 'end' else 'known' }">
+        <xs:element name="body" dfdl:choiceBranchKey="known" dfdl:lengthKind="explicit"
+                    dfdl:length="{ if (../len32 eq 1) then ../len64 - 16 else ../len32 - 8 }">
+          <xs:complexType>
+            <xs:choice dfdl:choiceDispatchKey="{ if (../atom_type eq 'dinf' or ../atom_type eq 'mdia' or ../atom_type eq 'minf' or ../atom_type eq 'moof' or ../atom_type eq 'moov' or ../atom_type eq 'stbl' or ../atom_type eq 'traf' or ../atom_type eq 'trak') then 'list' else if (../atom_type eq 'ftyp' or ../atom_type eq 'tkhd' or ../atom_type eq 'mvhd') then ../atom_type else 'bytes' }">
+              <xs:element name="atom_list" type="mov:atom_list_level_5" dfdl:choiceBranchKey="list"/>
+              <xs:element name="ftyp" type="mov:ftyp_body" dfdl:choiceBranchKey="ftyp"/>
+              <xs:element name="mvhd" type="mov:mvhd_body" dfdl:choiceBranchKey="mvhd"/>
+              <xs:element name="tkhd" type="mov:tkhd_body" dfdl:choiceBranchKey="tkhd"/>
+              <xs:element name="bytes" type="mov:bytes" dfdl:choiceBranchKey="bytes"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <!-- The last atom of a file can go to the end without a length. -->
+        <xs:element name="body_to_end" type="mov:bytes" dfdl:choiceBranchKey="end"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_list_level_5">
+    <xs:sequence>
+      <xs:element name="items" type="mov:atom_level_5" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_level_5">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="mov:len32"/>
+      <xs:element name="atom_type" type="mov:fourcc"/>
+      <!-- Atoms of 4 GiB or more have the length here. -->
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 1) then 'large' else 'small' }">
+        <xs:sequence dfdl:choiceBranchKey="small"/>
+        <xs:sequence dfdl:choiceBranchKey="large">
+          <xs:element name="len64" type="xs:unsignedLong"
+                      dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') + 16 }"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 0) then 'end' else 'known' }">
+        <xs:element name="body" dfdl:choiceBranchKey="known" dfdl:lengthKind="explicit"
+                    dfdl:length="{ if (../len32 eq 1) then ../len64 - 16 else ../len32 - 8 }">
+          <xs:complexType>
+            <xs:choice dfdl:choiceDispatchKey="{ if (../atom_type eq 'dinf' or ../atom_type eq 'mdia' or ../atom_type eq 'minf' or ../atom_type eq 'moof' or ../atom_type eq 'moov' or ../atom_type eq 'stbl' or ../atom_type eq 'traf' or ../atom_type eq 'trak') then 'list' else if (../atom_type eq 'ftyp' or ../atom_type eq 'tkhd' or ../atom_type eq 'mvhd') then ../atom_type else 'bytes' }">
+              <xs:element name="atom_list" type="mov:atom_list_level_6" dfdl:choiceBranchKey="list"/>
+              <xs:element name="ftyp" type="mov:ftyp_body" dfdl:choiceBranchKey="ftyp"/>
+              <xs:element name="mvhd" type="mov:mvhd_body" dfdl:choiceBranchKey="mvhd"/>
+              <xs:element name="tkhd" type="mov:tkhd_body" dfdl:choiceBranchKey="tkhd"/>
+              <xs:element name="bytes" type="mov:bytes" dfdl:choiceBranchKey="bytes"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <!-- The last atom of a file can go to the end without a length. -->
+        <xs:element name="body_to_end" type="mov:bytes" dfdl:choiceBranchKey="end"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_list_level_6">
+    <xs:sequence>
+      <xs:element name="items" type="mov:atom_level_6" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="atom_level_6">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="mov:len32"/>
+      <xs:element name="atom_type" type="mov:fourcc"/>
+      <!-- Atoms of 4 GiB or more have the length here. -->
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 1) then 'large' else 'small' }">
+        <xs:sequence dfdl:choiceBranchKey="small"/>
+        <xs:sequence dfdl:choiceBranchKey="large">
+          <xs:element name="len64" type="xs:unsignedLong"
+                      dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') + 16 }"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len32 eq 0) then 'end' else 'known' }">
+        <xs:element name="body" dfdl:choiceBranchKey="known" dfdl:lengthKind="explicit"
+                    dfdl:length="{ if (../len32 eq 1) then ../len64 - 16 else ../len32 - 8 }">
+          <xs:complexType>
+            <xs:choice dfdl:choiceDispatchKey="{ if (../atom_type eq 'ftyp' or ../atom_type eq 'tkhd' or ../atom_type eq 'mvhd') then ../atom_type else 'bytes' }">
+              <xs:element name="ftyp" type="mov:ftyp_body" dfdl:choiceBranchKey="ftyp"/>
+              <xs:element name="mvhd" type="mov:mvhd_body" dfdl:choiceBranchKey="mvhd"/>
+              <xs:element name="tkhd" type="mov:tkhd_body" dfdl:choiceBranchKey="tkhd"/>
+              <xs:element name="bytes" type="mov:bytes" dfdl:choiceBranchKey="bytes"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+        <!-- The last atom of a file can go to the end without a length. -->
+        <xs:element name="body_to_end" type="mov:bytes" dfdl:choiceBranchKey="end"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len32">
+    <xs:sequence>
+      <xs:element name="len32" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ if (fn:exists(../body_to_end)) then 0 else if (fn:exists(../len64)) then 1 else dfdl:valueLength(../body, 'bytes') + 8 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="ftyp_body">
+    <xs:sequence>
+      <xs:element name="major_brand" type="mov:fourcc"/>
+      <xs:element name="minor_version" type="mov:bytes_with_length" dfdl:length="4"/>
+      <xs:element name="compatible_brands" type="mov:fourcc" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="mvhd_body">
+    <xs:sequence>
+      <xs:element name="version" type="xs:unsignedByte"/>
+      <xs:element name="flags" type="mov:bytes_with_length" dfdl:length="3"/>
+      <!-- Seconds since 1904 -->
+      <xs:element name="creation_time" type="mov:time" dfdl:length="{ if (../version eq 1) then 8 else 4 }"/>
+      <xs:element name="modification_time" type="mov:time" dfdl:length="{ if (../version eq 1) then 8 else 4 }"/>
+      <xs:element name="time_scale" type="xs:unsignedInt"/>
+      <xs:element name="duration" type="mov:time" dfdl:length="{ if (../version eq 1) then 8 else 4 }"/>
+      <xs:element name="preferred_rate" type="mov:fixed32"/>
+      <xs:element name="preferred_volume" type="mov:fixed16"/>
+      <xs:element name="reserved1" type="mov:bytes_with_length" dfdl:length="10"/>
+      <xs:element name="matrix" type="mov:bytes_with_length" dfdl:length="36"/>
+      <xs:element name="preview_time" type="xs:unsignedInt"/>
+      <xs:element name="preview_duration" type="xs:unsignedInt"/>
+      <xs:element name="poster_time" type="xs:unsignedInt"/>
+      <xs:element name="selection_time" type="xs:unsignedInt"/>
+      <xs:element name="selection_duration" type="xs:unsignedInt"/>
+      <xs:element name="current_time" type="xs:unsignedInt"/>
+      <xs:element name="next_track_id" type="xs:unsignedInt"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="tkhd_body">
+    <xs:sequence>
+      <xs:element name="version" type="xs:unsignedByte"/>
+      <xs:element name="flags" type="mov:bytes_with_length" dfdl:length="3"/>
+      <xs:element name="creation_time" type="mov:time" dfdl:length="{ if (../version eq 1) then 8 else 4 }"/>
+      <xs:element name="modification_time" type="mov:time" dfdl:length="{ if (../version eq 1) then 8 else 4 }"/>
+      <xs:element name="track_id" type="xs:unsignedInt"/>
+      <xs:element name="reserved1" type="mov:bytes_with_length" dfdl:length="4"/>
+      <xs:element name="duration" type="mov:time" dfdl:length="{ if (../version eq 1) then 8 else 4 }"/>
+      <xs:element name="reserved2" type="mov:bytes_with_length" dfdl:length="8"/>
+      <xs:element name="layer" type="xs:unsignedShort"/>
+      <xs:element name="alternative_group" type="xs:unsignedShort"/>
+      <xs:element name="volume" type="xs:unsignedShort"/>
+      <xs:element name="reserved3" type="xs:unsignedShort"/>
+      <xs:element name="matrix" type="mov:bytes_with_length" dfdl:length="36"/>
+      <xs:element name="width" type="mov:fixed32"/>
+      <xs:element name="height" type="mov:fixed32"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="fixed32">
+    <xs:sequence>
+      <xs:element name="int_part" type="xs:short"/>
+      <xs:element name="frac_part" type="xs:unsignedShort"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="fixed16">
+    <xs:sequence>
+      <xs:element name="int_part" type="xs:byte"/>
+      <xs:element name="frac_part" type="xs:unsignedByte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- Version 1 of an atom has times of 8 bytes. -->
+  <xs:simpleType name="time" dfdl:lengthKind="explicit">
+    <xs:restriction base="xs:unsignedLong"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="fourcc" dfdl:lengthKind="explicit" dfdl:length="4">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="bytes_with_length" dfdl:lengthKind="explicit">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>
