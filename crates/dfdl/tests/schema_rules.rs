@@ -205,6 +205,12 @@ fn pattern_with_a_long_match() {
     for pattern in ["a*?(?=;)", "a+"] {
         assert!(parse(&r(pattern), &format!("{data};")).contains(&format!("<r>{data}</r>")), "{pattern}");
     }
+    // Shorter text also matches these patterns, with another result.
+    let all_but_two = "a".repeat(200_000 - 2);
+    for (pattern, value) in [(r"a*(?=a{2}\z)", all_but_two.as_str()), ("(?:a*;|a)", &format!("{data};"))] {
+        let input = if value.ends_with(';') { value } else { &data };
+        assert!(parse(&r(pattern), input).contains(&format!("<r>{value}</r>")), "{pattern}");
+    }
 }
 
 #[test]
