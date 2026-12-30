@@ -10,7 +10,8 @@
     "processor": "cargo build --release --target wasm32-unknown-unknown -p dfdl-wasm",
     "dev": "pnpm processor && vite",
     "build": "pnpm processor && tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

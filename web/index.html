@@ -4,51 +4,73 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>dfdl-rs visualizer</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/src/style.css">
-  <script type="module" src="/src/app.js"></script>
+  <script type="module" src="/src/main.ts"></script>
 </head>
 <body>
   <header>
     <h1>dfdl-rs visualizer</h1>
-    <label>Example
-      <select id="example">
-        <option value="">Choose…</option>
-      </select>
-    </label>
-    <label>Schema files <input type="file" id="schema-files" multiple accept=".xsd,.xml"></label>
-    <label>Main schema <select id="main"></select></label>
-    <label>Root <select id="root"></select></label>
-    <label>Data <input type="file" id="data-file"></label>
-    <span id="status" role="status">Loading the processor…</span>
+    <label>Example <select id="example"></select></label>
+    <button type="button" commandfor="open" command="show-modal">Open files…</button>
+    <output id="status">Loading the processor…</output>
+    <progress id="busy" aria-label="Parsing"></progress>
   </header>
 
   <main>
     <section>
-      <h2>Schema</h2>
-      <div id="schema-tree" class="tree"></div>
+      <header>
+        <h2>Schema</h2>
+        <label>Main file <select id="main"></select></label>
+        <label>Root <select id="root"></select></label>
+      </header>
+      <nav id="schema-tree" class="tree" aria-label="Schema"></nav>
     </section>
+
     <section>
-      <h2>Infoset
-        <span class="tabs">
-          <button type="button" data-view="tree" class="active">Tree</button>
-          <button type="button" data-view="xml">XML</button>
-        </span>
-      </h2>
-      <div id="infoset-tree" class="tree"></div>
-      <pre id="xml" hidden></pre>
+      <header>
+        <h2>Infoset</h2>
+        <fieldset>
+          <label><input type="radio" name="infoset-view" value="tree" checked>Tree</label>
+          <label><input type="radio" name="infoset-view" value="xml">XML</label>
+          <label><input type="radio" name="infoset-view" value="json">JSON</label>
+        </fieldset>
+      </header>
+      <nav id="infoset-tree" class="tree" data-view="tree" aria-label="Infoset"></nav>
+      <pre id="xml" data-view="xml" tabindex="0"></pre>
+      <pre id="json" data-view="json" tabindex="0"></pre>
     </section>
+
     <section class="data">
-      <h2>Data <span id="data-name" class="muted"></span></h2>
-      <div id="hex" tabindex="0">
-        <div id="hex-spacer"><div id="hex-rows"></div></div>
-      </div>
-      <div id="hover" class="muted"></div>
+      <header>
+        <h2>Data</h2>
+        <span id="data-name"></span>
+      </header>
+      <div id="bytes" tabindex="0"></div>
+      <output id="hover"></output>
     </section>
   </main>
 
   <footer>
-    <div id="details" class="muted">Select an element in the schema, the infoset or the data.</div>
-    <ul id="messages"></ul>
+    <article id="details"></article>
+    <ul id="messages" aria-label="Messages"></ul>
   </footer>
+
+  <dialog id="open" closedby="any" aria-labelledby="open-title">
+    <form method="dialog">
+      <h2 id="open-title">Open files</h2>
+      <p>The files are not uploaded. If you choose only one kind of file, the other stays as it is.</p>
+      <label>Schema files, with the files that they include
+        <input type="file" name="schemas" multiple accept=".xsd,.xml">
+      </label>
+      <label>Data
+        <input type="file" name="data">
+      </label>
+      <menu>
+        <li><button value="cancel">Cancel</button></li>
+        <li><button value="open">Open</button></li>
+      </menu>
+    </form>
+  </dialog>
 </body>
 </html>
