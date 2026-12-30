@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="standard_midi_file"
+                defaultRoundTrip="onePass">
+  <!-- Made by hand, with every kind of event and with running status. -->
+  <tdml:parserTestCase name="events_mid" root="standard_midi_file" model="standard_midi_file.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">events.mid</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">events.mid.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="wrong_magic" root="standard_midi_file" model="standard_midi_file.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">4d 54 68 78 00 00 00 06 00 00 00 00 00 60</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_an_event" root="standard_midi_file" model="standard_midi_file.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">4d 54 68 64 00 00 00 06 00 00 00 01 00 60 4d 54 72 6b 00 00 00 03 00 90 3c</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

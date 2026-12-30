@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A MIDI file. An event can leave out its first byte if it is the same as in the event before
+     (running status). The element "status" always has the byte. Kaitai's definition does not read
+     such events. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:mid="urn:dfdl-rs:formats:standard_midi_file"
+           xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_be"
+           targetNamespace="urn:dfdl-rs:formats:standard_midi_file">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:vlq_base128_be"
+             schemaLocation="../../common/vlq_base128_be/vlq_base128_be.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="mid:GeneralFormat" representation="binary" byteOrder="bigEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="standard_midi_file">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="hdr" dfdl:initiator="MThd">
+          <xs:complexType>
+            <xs:sequence>
+            <xs:sequence dfdl:hiddenGroupRef="mid:len_header"/>
+            <xs:element name="format" type="xs:unsignedShort"/>
+            <xs:sequence dfdl:hiddenGroupRef="mid:num_tracks"/>
+            <!-- Ticks per quarter note, or negative for SMPTE time -->
+            <xs:element name="division" type="xs:short"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="tracks" type="mid:track" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../hdr/num_tracks }" dfdl:initiator="MTrk"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:group name="len_header">
+    <xs:sequence>
+      <xs:element name="len_header" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ 6 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="num_tracks">
+    <xs:sequence>
+      <xs:element name="num_tracks" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ fn:count(../../tracks) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="track">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="mid:len_events"/>
+      <xs:element name="events" dfdl:lengthKind="explicit" dfdl:length="{ ../len_events }">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="event" type="mid:track_event" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len_events">
+    <xs:sequence>
+      <xs:element name="len_events" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../events, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="track_event">
+    <xs:sequence>
+      <xs:element name="v_time" type="vlq:vlq_base128_be"/>
+      <xs:element name="event_header" type="xs:unsignedByte" minOccurs="0">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x80-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="status" type="xs:unsignedByte"
+                  dfdl:inputValueCalc="{ if (fn:exists(../event_header)) then ../event_header else ../../event[dfdl:occursIndex() - 1]/status }"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./status eq 255) then 'meta' else if (./status eq 240 or ./status eq 247) then 'sysex' else xs:string(./status idiv 16) }">
+        <xs:element name="meta_event_body" type="mid:meta_event_body" dfdl:choiceBranchKey="meta"/>
+        <xs:element name="sysex_body" type="mid:sysex_event_body" dfdl:choiceBranchKey="sysex"/>
+        <xs:element name="note_off_event" type="mid:note_off_event" dfdl:choiceBranchKey="8"/>
+        <xs:element name="note_on_event" type="mid:note_on_event" dfdl:choiceBranchKey="9"/>
+        <xs:element name="polyphonic_pressure_event" type="mid:polyphonic_pressure_event" dfdl:choiceBranchKey="10"/>
+        <xs:element name="controller_event" type="mid:controller_event" dfdl:choiceBranchKey="11"/>
+        <xs:element name="program_change_event" type="mid:program_change_event" dfdl:choiceBranchKey="12"/>
+        <xs:element name="channel_pressure_event" type="mid:channel_pressure_event" dfdl:choiceBranchKey="13"/>
+        <xs:element name="pitch_bend_event" type="mid:pitch_bend_event" dfdl:choiceBranchKey="14"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="meta_event_body">
+    <xs:sequence>
+      <xs:annotation>
+        <xs:appinfo source="http://www.ogf.org/dfdl/">
+          <dfdl:newVariableInstance ref="vlq:value"/>
+        </xs:appinfo>
+      </xs:annotation>
+      <!-- 1 to 7: texts, 47: end of track, 81: tempo, 88: time signature, 89: key signature -->
+      <xs:element name="meta_type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="mid:len_body"/>
+      <xs:element name="body" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ $vlq:value }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="sysex_event_body">
+    <xs:sequence>
+      <xs:annotation>
+        <xs:appinfo source="http://www.ogf.org/dfdl/">
+          <dfdl:newVariableInstance ref="vlq:value"/>
+        </xs:appinfo>
+      </xs:annotation>
+      <xs:sequence dfdl:hiddenGroupRef="mid:len_data"/>
+      <xs:element name="data" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ $vlq:value }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len_body">
+    <xs:sequence>
+      <xs:element name="number" type="vlq:number" dfdl:outputValueCalc="{ xs:string(dfdl:valueLength(../body, 'bytes')) }"/>
+      <xs:group ref="vlq:bytes"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="len_data">
+    <xs:sequence>
+      <xs:element name="number" type="vlq:number" dfdl:outputValueCalc="{ xs:string(dfdl:valueLength(../data, 'bytes')) }"/>
+      <xs:group ref="vlq:bytes"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="note_off_event">
+    <xs:sequence>
+      <xs:element name="note" type="xs:unsignedByte"/>
+      <xs:element name="velocity" type="xs:unsignedByte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="note_on_event">
+    <xs:sequence>
+      <xs:element name="note" type="xs:unsignedByte"/>
+      <xs:element name="velocity" type="xs:unsignedByte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="polyphonic_pressure_event">
+    <xs:sequence>
+      <xs:element name="note" type="xs:unsignedByte"/>
+      <xs:element name="pressure" type="xs:unsignedByte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="controller_event">
+    <xs:sequence>
+      <xs:element name="controller" type="xs:unsignedByte"/>
+      <xs:element name="value" type="xs:unsignedByte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="program_change_event">
+    <xs:sequence>
+      <xs:element name="program" type="xs:unsignedByte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="channel_pressure_event">
+    <xs:sequence>
+      <xs:element name="pressure" type="xs:unsignedByte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="pitch_bend_event">
+    <xs:sequence>
+      <xs:element name="b1" type="xs:unsignedByte"/>
+      <xs:element name="b2" type="xs:unsignedByte"/>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>
