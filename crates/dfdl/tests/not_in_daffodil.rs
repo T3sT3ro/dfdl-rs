@@ -133,6 +133,26 @@ fn nil_of_raw_bytes() {
     round_trip(&p, b"0-", nil);
 }
 
+/// Spec 13.8: IBM 390 floats, and dfdl:binaryFloatRep as an expression.
+#[test]
+fn ibm_floats() {
+    let body = r#"<xs:element name="r"><xs:complexType><xs:sequence>
+        <xs:element name="rep" type="xs:string" dfdl:representation="text" dfdl:lengthKind="delimited"
+          dfdl:terminator=";"/>
+        <xs:element name="f" type="xs:float" dfdl:binaryFloatRep="{ ../rep }"/>
+        <xs:element name="d" type="xs:double" dfdl:binaryFloatRep="{ ../rep }"/>
+      </xs:sequence></xs:complexType></xs:element>"#;
+    let p = compile("ibm", r#"representation="binary" lengthKind="implicit""#, body);
+    let ibm = b"ibm390Hex;\x42\x76\xa0\x00\xc2\x76\xa0\0\0\0\0\0";
+    round_trip(&p, ibm, "<r><rep>ibm390Hex</rep><f>118.625</f><d>-118.625</d></r>");
+    let ieee = b"ieee;\x3f\xc0\0\0\x3f\xf8\0\0\0\0\0\0";
+    round_trip(&p, ieee, "<r><rep>ieee</rep><f>1.5</f><d>1.5</d></r>");
+    for value in ["INF", "NaN", "1.0E300", "1.0E-300"] {
+        let e = unparse(&p, &format!("<r><rep>ibm390Hex</rep><f>0</f><d>{value}</d></r>")).unwrap_err();
+        assert!(e.contains("no representation with binaryFloatRep 'ibm390Hex'"), "{e}");
+    }
+}
+
 /// Spec 12.3.6, 11.2 and 6.3.1.
 #[test]
 fn other_features() {

@@ -123,9 +123,12 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep,
         )));
     }
     let float_rep = if matches!(prim, PrimType::Float | PrimType::Double) {
-        ps.req_enum("binaryFloatRep", BinaryFloatRep::parse)?
+        let v = ps.req("binaryFloatRep")?;
+        ps.prop(v, |s| {
+            BinaryFloatRep::parse(s).ok_or_else(|| format!("Property binaryFloatRep has an invalid value '{s}'"))
+        })?
     } else {
-        BinaryFloatRep::Ieee
+        Prop::Const(BinaryFloatRep::Ieee)
     };
     let decimal_virtual_point = if prim == PrimType::Decimal {
         let v = ps.req("binaryDecimalVirtualPoint")?;
