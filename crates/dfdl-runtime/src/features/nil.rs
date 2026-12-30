@@ -31,14 +31,11 @@ pub fn text_is_nil(e: &Element, raw: &str, trimmed: &str, ignore_case: bool) -> 
     }
 }
 
-/// True if fixed-length binary data is a literal nil representation (spec 13.16). With
+/// True if binary data is a literal nil representation (spec 13.16). With
 /// nilKind 'literalCharacter' every byte is the nil byte; with 'literalValue' the data is
 /// one of the nil values. Characters are encoded in the element's encoding, one byte each.
 pub fn binary_is_nil(e: &Element, bytes: &[u8], charset: Option<Charset>) -> bool {
     let Some(n) = &e.nil else { return false };
-    if bytes.is_empty() {
-        return false;
-    }
     let byte = |p: &LiteralPart| match p {
         LiteralPart::Byte(b) => Some(*b),
         LiteralPart::Char(c) => match charset {
@@ -57,7 +54,7 @@ pub fn binary_is_nil(e: &Element, bytes: &[u8], charset: Option<Charset>) -> boo
     match n.kind {
         NilKind::LiteralCharacter => {
             let nil_byte = n.literals.first().and_then(|l| l.parts.first()).and_then(byte);
-            nil_byte.is_some_and(|b| bytes.iter().all(|x| *x == b))
+            nil_byte.is_some_and(|b| !bytes.is_empty() && bytes.iter().all(|x| *x == b))
         }
         NilKind::LiteralValue => n.literals.iter().any(|l| {
             let lit: Option<Vec<u8>> = l.parts.iter().map(byte).collect();

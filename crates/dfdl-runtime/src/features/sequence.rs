@@ -1,8 +1,8 @@
 //! Sequences and separators (spec 14).
 
 use crate::expr_ctx::NodeRef;
-use crate::features::element::parse_element;
 use crate::features::markup::{self, TextCtx, text_ctx};
+use crate::features::occurs::parse_occurrence;
 use crate::features::{layer, occurs, parse_term, statements, unparse_term};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::Behavior;
@@ -338,13 +338,13 @@ fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> P
                 st.pous.push(Pou::default());
                 st.pous_for_next_term = 1;
                 st.occurs_index.push(counts[i] + 1);
-                let r = parse_element(st, *id, s.initiated_content);
+                let r = parse_occurrence(st, *id, s.initiated_content);
                 st.occurs_index.pop();
                 let pou = st.pous.pop().expect("pushed above");
                 st.pous_for_next_term = 0;
                 match r {
-                    Ok(_) => {
-                        chosen = Some(i);
+                    Ok(in_infoset) => {
+                        chosen = Some((i, in_infoset));
                         return Ok(());
                     }
                     Err(PErr::Parse(d)) if !pou.resolved => {
@@ -367,7 +367,7 @@ fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> P
             Err(st.pe_for(what, format!("No member of the unordered sequence matched: {}", failures.join("; "))))
         })?;
         match (outcome, chosen) {
-            (Optional::Present, Some(i)) => counts[i] += 1,
+            (Optional::Present, Some((i, in_infoset))) => counts[i] += u64::from(in_infoset),
             _ => break,
         }
         if st.pos == before {

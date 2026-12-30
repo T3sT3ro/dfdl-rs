@@ -330,7 +330,7 @@ pub fn check_hidden(l: &Lowerer, t: &Term, in_choice: bool) -> Result<(), String
             let Some(Some(e)) = l.elements.get(id.0 as usize) else { return Ok(()) };
             // Spec 14.5 names only a default value and dfdl:outputValueCalc, so an element with
             // dfdl:inputValueCalc is not defaultable.
-            if e.occurs.min == 0 || e.output_value_calc.is_some() || e.default.is_some() || e.fixed.is_some() {
+            if e.occurs.min == 0 || e.output_value_calc.is_some() || e.default_value().is_some() {
                 return Ok(());
             }
             match &e.content {

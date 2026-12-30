@@ -47,6 +47,18 @@ pub fn parse(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, ini
     r
 }
 
+/// Parses one occurrence of an array or an optional element. Returns false if it adds nothing
+/// to the infoset, because it has the empty representation and no value (spec 9.4.2).
+pub fn parse_occurrence(st: &mut PState<'_>, id: ElementId, initiated: bool) -> PResult<bool> {
+    let node = parse_element(st, id, initiated)?;
+    let n = st.infoset.node(node);
+    let no_value = st.schema.element(id).is_simple() && n.value.is_none() && !n.nilled;
+    if no_value {
+        st.infoset.remove_last(node);
+    }
+    Ok(!no_value)
+}
+
 fn occurrences(
     st: &mut PState<'_>,
     id: ElementId,
@@ -67,7 +79,12 @@ fn occurrences(
                 .map_err(|e| failed_to_populate(st, id, i + 1, e))?;
         } else {
             let before = st.pos;
-            match optional_item(st, sep, &item, |st| parse_element(st, id, initiated).map(drop))? {
+            let mut has_value = true;
+            let outcome = optional_item(st, sep, &item, |st| {
+                has_value = parse_occurrence(st, id, initiated)?;
+                Ok(())
+            })?;
+            match outcome {
                 Optional::Absent
                     if max.is_some() && sep.as_ref().is_some_and(|s| s.policy == SeparatorSuppressionPolicy::Never) =>
                 {
@@ -79,7 +96,7 @@ fn occurrences(
                 Optional::Empty if st.pos == before && !sep.as_ref().is_some_and(|s| s.follows(st)) => break,
                 Optional::Empty => in_infoset = false,
                 Optional::Present if st.pos == before && max.is_none() => break,
-                Optional::Present => {}
+                Optional::Present => in_infoset = has_value,
             }
         }
         i += 1;

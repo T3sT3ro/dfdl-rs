@@ -13,12 +13,18 @@ pub fn check_node(st: &PState<'_>, id: NodeId) -> Result<(), String> {
     node_failures(st, id).into_iter().next().map_or(Ok(()), Err)
 }
 
-/// Every facet of one simple element that its value does not satisfy.
+/// Every facet of one simple element that its value does not satisfy, and its fixed value.
 fn node_failures(st: &PState<'_>, id: NodeId) -> Vec<String> {
     let node = st.infoset.node(id);
     let decl = st.schema.element(ElementId(node.decl));
     let (Some(s), Some(v)) = (decl.simple(), node.value.as_ref()) else { return Vec::new() };
-    value_failures(&s.facets, s.prim, v)
+    let mut out = value_failures(&s.facets, s.prim, v);
+    if let Some(f) = &decl.fixed
+        && !Value::parse_lexical(s.prim, f).is_ok_and(|x| x.compare(v) == Some(Ordering::Equal))
+    {
+        out.push(format!("value '{}' is not the fixed value '{f}'", v.to_canonical_string()));
+    }
+    out
 }
 
 fn value_failures(f: &Facets, prim: PrimType, v: &Value) -> Vec<String> {

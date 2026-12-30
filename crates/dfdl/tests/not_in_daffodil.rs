@@ -195,3 +195,93 @@ fn other_features() {
         dfdl:initiator="%#r01;" dfdl:terminator="%#rFF;"/>"#;
     round_trip(&compile("bytes", r#"representation="text""#, body), b"\x01ab\xff", "<r>ab</r>");
 }
+
+/// Spec 9.4.2: a required occurrence with the empty representation takes the default value,
+/// which can be the XSD fixed value or nil.
+#[test]
+fn default_values() {
+    let body = |attrs: &str| {
+        format!(
+            r#"<xs:element name="r"><xs:complexType>
+                 <xs:sequence dfdl:separator="," dfdl:separatorSuppressionPolicy="never">
+                   <xs:element name="a" dfdl:lengthKind="delimited" {attrs}/>
+                   <xs:element name="b" type="xs:string" dfdl:lengthKind="delimited"/>
+                 </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    let nil = r#"nillable="true" dfdl:nilKind="literalValue" dfdl:nilValue="-" dfdl:useNilForDefault="yes""#;
+    for (name, attrs, a, data) in [
+        ("string", r#"type="xs:string" default="dd""#, "<a>dd</a>", "dd,x"),
+        ("int", r#"type="xs:int" default="7""#, "<a>7</a>", "7,x"),
+        ("fixed", r#"type="xs:int" fixed="7""#, "<a>7</a>", "7,x"),
+        ("nil", &format!(r#"type="xs:int" default="7" {nil}"#), r#"<a xsi:nil="true"></a>"#, "-,x"),
+        ("array", r#"type="xs:int" default="7" minOccurs="1" maxOccurs="1""#, "<a>7</a>", "7,x"),
+    ] {
+        let p = compile(&format!("default-{name}"), "", &body(attrs));
+        let xml = format!("<r>{a}<b>x</b></r>");
+        assert_eq!(parse(&p, b",x").as_deref(), Ok(xml.as_str()), "{name}");
+        assert_eq!(unparse(&p, "<r><b>x</b></r>").as_deref(), Ok(data.as_bytes()), "{name}");
+    }
+
+    let absent = r#"type="xs:int" default="7" dfdl:emptyElementParsePolicy="treatAsAbsent""#;
+    assert!(parse(&compile("default-absent", "", &body(absent)), b",x").is_err());
+    let e = compile_with("default-wrong", "", &body(r#"type="xs:int" fixed="z""#), &Options::default()).unwrap_err();
+    assert!(e.contains("Invalid fixed value"), "{e}");
+}
+
+/// Spec 9.2.2: content of length zero is the empty representation only with the delimiters
+/// that dfdl:emptyValueDelimiterPolicy asks for. Optional occurrences have no default.
+#[test]
+fn default_values_and_delimiters() {
+    let p = |name: &str, policy: &str, attrs: &str| {
+        let body = format!(
+            r#"<xs:element name="r"><xs:complexType><xs:sequence>
+                 <xs:element name="a" dfdl:lengthKind="delimited" dfdl:initiator="[" dfdl:terminator="]"
+                   dfdl:emptyValueDelimiterPolicy="{policy}" {attrs}/>
+                 <xs:element name="b" type="xs:string" dfdl:lengthKind="delimited"/>
+               </xs:sequence></xs:complexType></xs:element>"#
+        );
+        compile(&format!("default-delimiters-{name}"), "", &body)
+    };
+    let string = r#"type="xs:string" default="dd""#;
+    assert_eq!(parse(&p("both", "both", string), b"[]x").unwrap(), "<r><a>dd</a><b>x</b></r>");
+    assert_eq!(parse(&p("none", "none", string), b"").unwrap(), "<r><a>dd</a><b></b></r>");
+    assert_eq!(parse(&p("normal", "none", string), b"[]x").unwrap(), "<r><a></a><b>x</b></r>");
+    let optional = r#"type="xs:string" default="dd" minOccurs="0""#;
+    assert_eq!(parse(&p("optional", "both", optional), b"[]x").unwrap(), "<r><a></a><b>x</b></r>");
+    let array = r#"type="xs:int" default="7" minOccurs="2" maxOccurs="3""#;
+    assert_eq!(parse(&p("array", "both", array), b"[1][]x").unwrap(), "<r><a>1</a><a>7</a><b>x</b></r>");
+    assert_eq!(parse(&p("array", "both", array), b"[1][2][]x").unwrap(), "<r><a>1</a><a>2</a><b>x</b></r>");
+    let optional = r#"type="xs:int" minOccurs="0""#;
+    assert_eq!(parse(&p("optional-int", "both", optional), b"[]x").unwrap(), "<r><b>x</b></r>");
+}
+
+/// Spec 13.16 and 9.4.2: `%ES;` and default values in binary data.
+#[test]
+fn empty_binary_values() {
+    let p = |name: &str, attrs: &str| {
+        let body = format!(
+            r#"<xs:element name="r"><xs:complexType>
+                 <xs:sequence dfdl:separator=";" dfdl:separatorSuppressionPolicy="never">
+                   <xs:element name="a" type="xs:hexBinary" dfdl:lengthKind="delimited" {attrs}/>
+                   <xs:element name="b" type="xs:hexBinary" dfdl:lengthKind="delimited"/>
+                 </xs:sequence></xs:complexType></xs:element>"#
+        );
+        compile(&format!("empty-binary-{name}"), r#"representation="binary" encoding="ISO-8859-1""#, &body)
+    };
+    let nil = r#"nillable="true" dfdl:nilKind="literalValue" dfdl:nilValue="%ES; %#rFF;""#;
+    round_trip(&p("nil", nil), b";x", r#"<r><a xsi:nil="true"></a><b>78</b></r>"#);
+    assert_eq!(parse(&p("nil", nil), b"\xFF;x").unwrap(), r#"<r><a xsi:nil="true"></a><b>78</b></r>"#);
+    assert_eq!(parse(&p("default", r#"default="4142""#), b";x").unwrap(), "<r><a>4142</a><b>78</b></r>");
+    assert_eq!(parse(&p("empty", ""), b";x").unwrap(), "<r><a></a><b>78</b></r>");
+}
+
+/// Spec 5.3.7: validation checks the fixed value.
+#[test]
+fn fixed_value_is_validated() {
+    let p = compile("fixed", "", r#"<xs:element name="r" type="xs:int" fixed="7" dfdl:lengthKind="delimited"/>"#);
+    let options = ParseOptions { validation: dfdl::ValidationMode::Limited, ..Default::default() };
+    assert!(p.parse(b"7", &options).diagnostics.is_empty());
+    let errors = p.parse(b"8", &options).diagnostics;
+    assert!(errors[0].to_string().contains("value '8' is not the fixed value '7'"), "{errors:?}");
+}

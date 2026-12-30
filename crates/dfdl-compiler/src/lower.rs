@@ -450,10 +450,11 @@ impl Lowerer {
             (None, Some(s)) => Content::Simple(s),
             _ => unreachable!(),
         };
-        if let Some(d) = &default
-            && let Content::Simple(s) = &content
-        {
-            dfdl_core::Value::parse_lexical(s.prim, d).map_err(|m| ps.sde(format!("Invalid default value: {m}")))?;
+        if let Content::Simple(s) = &content {
+            for (what, v) in [("default", &default), ("fixed", &fixed)] {
+                let Some(v) = v else { continue };
+                dfdl_core::Value::parse_lexical(s.prim, v).map_err(|m| ps.sde(format!("Invalid {what} value: {m}")))?;
+            }
         }
         let _ = is_simple;
         self.record(&ps);
