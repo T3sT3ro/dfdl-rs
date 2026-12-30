@@ -36,6 +36,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
+      - run: cargo test -p dfdl-io --no-default-features
       # These fail only on failing test cases that the baseline does not list.
       - name: Conformance
         run: >-

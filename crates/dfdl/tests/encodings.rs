@@ -44,6 +44,36 @@ fn fields(separator: &str) -> String {
     )
 }
 
+/// The second byte of the characters ポ and 表 is that of the separators | and \.
+#[test]
+fn separator_in_the_bytes_of_a_character() {
+    let p = compile("sjis", r#"encoding="Shift_JIS""#, &fields("|")).unwrap();
+    assert_eq!(round_trip(&p, b"\x83\x7C\x83\x93|\x95\x5C"), ["ポン", "表"]);
+    let p = compile("sjis2", r#"encoding="Shift_JIS""#, &fields("\\")).unwrap();
+    assert_eq!(round_trip(&p, b"\x95\x5C\\\x83\x7C"), ["表", "ポ"]);
+    let p = compile("gb18030", r#"encoding="GB18030""#, &fields("0")).unwrap();
+    assert_eq!(round_trip(&p, b"\x81\x30\x89\x380\xD6\xD0"), ["ß", "中"]);
+}
+
+/// A length in characters counts characters, which have one to three bytes in EUC-JP.
+#[test]
+fn lengths_of_multi_byte_text() {
+    let element = |length: u32, units: &str| {
+        format!(
+            r#"<xs:element name="r"><xs:complexType><xs:sequence>
+                 <xs:element name="a" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="{length}"
+                   dfdl:lengthUnits="{units}"/>
+                 <xs:element name="b" type="xs:string"/>
+               </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    let format = r#"encoding="EUC-JP" encodingErrorPolicy="replace""#;
+    let p = compile("characters", format, &element(3, "characters")).unwrap();
+    assert_eq!(round_trip(&p, b"\xC6\xFC\x8F\xB0\xA1x\xCB\xDC"), ["日丂x", "本"]);
+    let p = compile("bytes", format, &element(5, "bytes")).unwrap();
+    assert_eq!(round_trip(&p, b"\xC6\xFC\xCB\xDCx\xC6\xFC"), ["日本x", "日"]);
+}
+
 /// In zoned decimals, the characters of the bytes C0 to C9 and D0 to D9 hold the sign (spec
 /// 13.6). They are not the same characters in all EBCDIC pages.
 #[test]
