@@ -4,6 +4,7 @@
      such events. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:fn="http://www.w3.org/2005/xpath-functions"
            xmlns:mid="urn:dfdl-rs:formats:standard_midi_file"
            xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_be"
            targetNamespace="urn:dfdl-rs:formats:standard_midi_file">

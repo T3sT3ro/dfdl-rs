@@ -3,6 +3,7 @@
      Opus, are given as bytes. The checksums are neither checked nor calculated. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:fn="http://www.w3.org/2005/xpath-functions"
            xmlns:ogg="urn:dfdl-rs:formats:ogg"
            targetNamespace="urn:dfdl-rs:formats:ogg">
   <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>

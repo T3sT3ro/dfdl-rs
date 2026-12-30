@@ -30,7 +30,8 @@ fn rules(profile: Profile, changes: &[(&str, &str)]) -> Rules {
 
 fn compile(format: &str, body: &str, rules: Rules) -> Result<Processor, String> {
     let text = format!(
-        r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/">
+        r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+                      xmlns:fn="http://www.w3.org/2005/xpath-functions">
              <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
                <dfdl:format {FORMAT} {format}/>
                <dfdl:defineEscapeScheme name="slash"><dfdl:escapeScheme escapeKind="escapeCharacter"
