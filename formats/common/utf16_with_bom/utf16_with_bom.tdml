@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="utf16_with_bom"
+                defaultRoundTrip="onePass">
+  <tdml:parserTestCase name="big_endian" root="utf16_with_bom" model="utf16_with_bom.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">fe ff 00 5a 00 61 01 7c 00 f3 01 42 01 07 00 20 d8 3d de 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <utf16:utf16_with_bom xmlns:utf16="urn:dfdl-rs:formats:utf16_with_bom">
+          <bom>FEFF</bom>
+          <value>Zażółć 😀</value>
+        </utf16:utf16_with_bom>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="little_endian" root="utf16_with_bom" model="utf16_with_bom.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">ff fe 5a 00 61 00 7c 01 f3 00 42 01 07 01 20 00 3d d8 00 de</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <utf16:utf16_with_bom xmlns:utf16="urn:dfdl-rs:formats:utf16_with_bom">
+          <bom>FFFE</bom>
+          <value>Zażółć 😀</value>
+        </utf16:utf16_with_bom>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="no_byte_order_mark" root="utf16_with_bom" model="utf16_with_bom.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">00 5a</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>no byte order mark</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

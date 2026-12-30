@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A string in UTF-8 that goes to the end of the data, as one element per character. The type
+     "codepoint" is a single character. Use xs:string with the encoding UTF-8 for a whole string. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:utf8="urn:dfdl-rs:formats:utf8_string"
+           targetNamespace="urn:dfdl-rs:formats:utf8_string">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="utf8:GeneralFormat" representation="binary" encoding="UTF-8" lengthKind="implicit"
+                   occursCountKind="implicit"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="utf8_string" type="utf8:utf8_string"/>
+
+  <xs:complexType name="utf8_string">
+    <xs:sequence>
+      <xs:element name="codepoints" type="utf8:codepoint" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:simpleType name="codepoint" dfdl:lengthKind="explicit" dfdl:length="1" dfdl:lengthUnits="characters">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+</xs:schema>

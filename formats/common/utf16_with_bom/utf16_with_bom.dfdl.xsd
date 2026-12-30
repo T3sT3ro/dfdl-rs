@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A string in UTF-16 that starts with a byte order mark and goes to the end of the data, or of
+     the element that contains it. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:utf16="urn:dfdl-rs:formats:utf16_with_bom"
+           targetNamespace="urn:dfdl-rs:formats:utf16_with_bom">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="utf16:GeneralFormat" representation="binary" lengthKind="delimited" lengthUnits="bytes"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="utf16_with_bom" type="utf16:utf16_with_bom"/>
+
+  <xs:complexType name="utf16_with_bom">
+    <xs:sequence>
+      <!-- FEFF for big endian, FFFE for little endian. -->
+      <xs:element name="bom" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="2">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:assert test="{ . eq xs:hexBinary('FEFF') or . eq xs:hexBinary('FFFE') }"
+                         message="The string has no byte order mark"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="value" type="xs:string"
+                  dfdl:encoding="{ if (../bom eq xs:hexBinary('FEFF')) then 'UTF-16BE' else 'UTF-16LE' }"/>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>

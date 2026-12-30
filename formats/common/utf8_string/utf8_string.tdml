@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="utf8_string"
+                defaultRoundTrip="onePass">
+  <tdml:parserTestCase name="one_to_four_bytes" root="utf8_string" model="utf8_string.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">5a c5 82 e2 82 ac f0 9f 98 80</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <utf8:utf8_string xmlns:utf8="urn:dfdl-rs:formats:utf8_string">
+          <codepoints>Z</codepoints>
+          <codepoints>ł</codepoints>
+          <codepoints>€</codepoints>
+          <codepoints>😀</codepoints>
+        </utf8:utf8_string>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+</tdml:testSuite>
