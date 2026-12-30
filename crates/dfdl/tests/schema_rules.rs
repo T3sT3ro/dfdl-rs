@@ -332,3 +332,23 @@ fn number_of_errors_is_limited() {
     ));
     assert_eq!(error.matches("Schema Definition Error").count(), 20, "{error}");
 }
+
+/// A path to several elements is a mistake in the schema, not a sign that a branch of a choice
+/// is wrong (spec appendix B).
+#[test]
+fn discriminator_with_a_path_to_several_elements() {
+    let body = r#"<xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:choice>
+          <xs:sequence>
+            <xs:element name="a" type="xs:string" dfdl:length="1"/>
+            <xs:element name="b" type="xs:string" dfdl:length="1"/>
+            <xs:element name="a" type="xs:string" dfdl:length="1" minOccurs="0"/>
+            <xs:sequence><xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+              <dfdl:discriminator>{ ./a eq '1' }</dfdl:discriminator>
+            </xs:appinfo></xs:annotation></xs:sequence>
+          </xs:sequence>
+          <xs:element name="other" type="xs:string" dfdl:length="3"/>
+        </xs:choice></xs:complexType></xs:element>"#;
+    let error = compile(body).unwrap().parse(b"123", &ParseOptions::default()).error.unwrap().to_string();
+    assert!(error.contains("Schema Definition Error: './a' returned 2 values"), "{error}");
+    assert!(parse(body, "12").contains("<a>1</a>"));
+}

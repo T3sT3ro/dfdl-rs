@@ -282,7 +282,7 @@ fn path_errors() {
         );
     }
     let e = err("../ex:arr");
-    assert_eq!(e.kind, ExprErrorKind::RuntimeSde);
+    assert_eq!(e.kind, ExprErrorKind::AlwaysSde);
     assert!(e.message.contains("3 items"), "{}", e.message);
     let e = err("../ex:arr['x']");
     assert_eq!(e.kind, ExprErrorKind::Static);
