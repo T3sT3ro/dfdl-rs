@@ -148,16 +148,19 @@ pub fn set_variables(st: &mut PState<'_>, s: &Statements, current: Option<NodeRe
             continue;
         }
         let w = what(st, sv.var);
-        let v = lexical_value(st, sv.var, &sv.value, current)
-            .map_err(|e| expr_ctx::expr_err(e, &format!("dfdl:setVariable of {w}"), st.pos).with_loc(&sv.loc))?;
-        assign(st, sv.var, v)?;
+        let v = st.pending_failure(|st| {
+            lexical_value(st, sv.var, &sv.value, current)
+                .map_err(|e| expr_ctx::expr_err(e, &format!("dfdl:setVariable of {w}"), st.pos).with_loc(&sv.loc))
+        })?;
+        assign(st, sv.var, v.ok())?;
     }
     Ok(())
 }
 
 /// Sets the current instance of a variable to `v`, which already has the type of the
-/// variable. A variable instance is set once, and not after it was read.
-fn assign(st: &mut PState<'_>, var: VariableId, v: Value) -> PResult<()> {
+/// variable, or is `None` if only a later unparse pass will know the value. A variable
+/// instance is set once, and not after it was read.
+fn assign(st: &mut PState<'_>, var: VariableId, v: Option<Value>) -> PResult<()> {
     let w = what(st, var);
     let (set, read) = {
         let vars = st.vars.borrow();
@@ -173,9 +176,9 @@ fn assign(st: &mut PState<'_>, var: VariableId, v: Value) -> PResult<()> {
     }
     let mut vars = st.vars.borrow_mut();
     let inst = vars.stacks[var.0 as usize].last_mut().expect("every variable has an instance");
-    inst.value = Some(v);
+    inst.unknown = v.is_none();
+    inst.value = v;
     inst.set = true;
-    inst.unknown = false;
     Ok(())
 }
 
@@ -183,7 +186,7 @@ fn assign(st: &mut PState<'_>, var: VariableId, v: Value) -> PResult<()> {
 pub fn set_variable_value(st: &mut PState<'_>, var: VariableId, v: &Value) -> PResult<()> {
     let def = &st.schema.variables[var.0 as usize];
     let v = v.cast_to(def.prim).map_err(|m| st.sde(&what(st, var), m))?;
-    assign(st, var, v)
+    assign(st, var, Some(v))
 }
 
 /// Checks dfdl:assert and dfdl:discriminator with testKind 'pattern' at the current position.
