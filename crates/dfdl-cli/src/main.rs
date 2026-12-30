@@ -1,7 +1,11 @@
 //! The `dfdl` command: parse and unparse data with a DFDL schema, or run TDML test suites.
 
+use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand};
-use dfdl::{DiagKind, ExternalVariable, FileBlobs, Options, ParseOptions, Processor, UnparseOptions, ValidationMode};
+use dfdl::{
+    Behavior, Category, Check, DiagKind, Diagnostic, ExternalVariable, FileBlobs, Options, ParseOptions, Processor,
+    Profile, Rules, UnparseOptions, ValidationMode,
+};
 use dfdl_tdml::Runner;
 use dfdl_tdml::run::{Listing, find_files, write_results};
 use std::collections::BTreeSet;
@@ -25,6 +29,34 @@ enum Command {
     Unparse(UnparseArgs),
     /// Run TDML test suites.
     Test(TestArgs),
+    /// List the rules, which say how strict dfdl is and where it follows Apache Daffodil.
+    Rules,
+}
+
+/// The rules that a schema is compiled and used with.
+#[derive(Args)]
+struct RuleArgs {
+    /// The values of all rules; see 'dfdl rules'
+    #[arg(long = "profile", value_name = "PROFILE", default_value = "default", value_parser = profile_parser())]
+    profile: Profile,
+
+    /// The value of a rule or category, such as undefined-property=error; see 'dfdl rules'
+    #[arg(long = "rule", value_name = "NAME=VALUE", value_parser = name_value)]
+    rules: Vec<(String, String)>,
+}
+
+impl RuleArgs {
+    /// The rules of the profile, with the changes of the --rule options in their order.
+    fn rules(&self) -> Result<Rules, String> {
+        let mut r = Rules::profile(self.profile);
+        self.rules.iter().try_for_each(|(name, value)| r.set(name, value))?;
+        Ok(r)
+    }
+}
+
+/// Reads a profile, and lists the profiles in the help text.
+fn profile_parser() -> impl TypedValueParser<Value = Profile> {
+    PossibleValuesParser::new(Profile::ALL.iter().map(|p| p.name())).try_map(|s| s.parse::<Profile>())
 }
 
 /// The format of an infoset.
@@ -51,6 +83,9 @@ struct SchemaArgs {
     /// The value of a Daffodil tunable, such as maxOccursBounds=1000
     #[arg(short = 'T', long = "tunable", value_name = "NAME=VALUE", value_parser = name_value)]
     tunables: Vec<(String, String)>,
+
+    #[command(flatten)]
+    rules: RuleArgs,
 }
 
 #[derive(Args)]
@@ -126,6 +161,9 @@ struct TestArgs {
     #[arg(short = 'v', long = "verbose")]
     verbose: bool,
 
+    #[command(flatten)]
+    rules: RuleArgs,
+
     /// A TDML file, or a directory to search for *.tdml and *.tdml.xml files
     path: PathBuf,
 
@@ -139,6 +177,7 @@ fn main() -> ExitCode {
         Command::Parse(args) => parse(args),
         Command::Unparse(args) => unparse(args),
         Command::Test(args) => test(args),
+        Command::Rules => list_rules(),
     };
     match res {
         Ok(code) => code,
@@ -175,6 +214,7 @@ fn variables(args: &SchemaArgs) -> Vec<ExternalVariable> {
 fn compile(args: &SchemaArgs, root: Option<(Option<String>, String)>) -> Result<Option<Processor>, String> {
     let mut opts = Options { resource_roots: args.resources.clone(), ..Default::default() };
     opts.compile.root = root;
+    opts.compile.rules = args.rules.rules()?;
     for (name, value) in &args.tunables {
         opts.compile.set_tunable(name, value)?;
     }
@@ -191,6 +231,16 @@ fn compile(args: &SchemaArgs, root: Option<(Option<String>, String)>) -> Result<
                 eprintln!("{d}");
             }
             Ok(None)
+        }
+    }
+}
+
+/// Prints the diagnostics of one parse or unparse. Warnings about the schema are the same for
+/// all parts of a stream, so this skips the ones in `printed`.
+fn print_diagnostics(diagnostics: &[Diagnostic], printed: &mut BTreeSet<String>) {
+    for d in diagnostics {
+        if d.rule.is_none() || printed.insert(d.message.clone()) {
+            eprintln!("{d}");
         }
     }
 }
@@ -245,11 +295,10 @@ fn parse(args: ParseArgs) -> Result<ExitCode, String> {
     let mut opts = ParseOptions { validation, variables: variables(&args.schema), blobs, start_bit: 0 };
     let total = data.len() as u64 * 8;
     let mut output = Output::new(args.output.as_deref());
+    let mut printed = BTreeSet::new();
     loop {
         let out = p.parse(&data, &opts);
-        for d in &out.diagnostics {
-            eprintln!("{d}");
-        }
+        print_diagnostics(&out.diagnostics, &mut printed);
         if let Some(e) = &out.error {
             eprintln!("{e}");
             return Ok(ExitCode::FAILURE);
@@ -314,6 +363,7 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(std::env::temp_dir()))));
     let opts = UnparseOptions { variables: variables(&args.schema), match_local_names: json, blobs };
     let mut output = Output::new(args.output.as_deref());
+    let mut printed = BTreeSet::new();
     let mut first = Some(first);
     for n in 0..texts.len() {
         let input = match first.take() {
@@ -321,9 +371,7 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
             None => read(n)?,
         };
         let out = p.unparse(&input, &opts);
-        for d in &out.diagnostics {
-            eprintln!("{d}");
-        }
+        print_diagnostics(&out.diagnostics, &mut printed);
         if let Some(e) = &out.error {
             eprintln!("{e}");
             return Ok(ExitCode::FAILURE);
@@ -357,10 +405,40 @@ fn left_over(data: &[u8], consumed: u64) -> String {
     format!("Left over data: {} byte(s) after byte {} were not parsed: {shown}", rest.len(), consumed / 8)
 }
 
+/// Lists the rules with their values in each profile.
+fn list_rules() -> Result<ExitCode, String> {
+    let mut out = String::from(
+        "A check finds a problem in a schema. Its value is off, warn or error.\n\
+         Use --rule NAME=VALUE to change one check, or all checks of a category.\n",
+    );
+    let row = |name: &str, values: [&str; 3], about: &str| {
+        let [d, s, daf] = values;
+        format!("  {name:<30}{d:<10}{s:<10}{daf:<10}{about}\n")
+    };
+    let header = |title: &str| format!("\n{title}\n{}", row("", ["default", "strict", "daffodil"], ""));
+    for (category, about) in Category::ALL.iter().map(|c| (*c, c.about())) {
+        out += &header(&format!("{category}: {about}"));
+        for c in Check::ALL.iter().filter(|c| c.category() == category) {
+            let levels = [Profile::Default, Profile::Strict, Profile::Daffodil].map(|p| c.level_in(p).name());
+            out += &row(c.name(), levels, c.about());
+        }
+    }
+    out += "\nA behavior is a case where the spec and Daffodil give other results for the same schema.\n\
+            Its value is spec or daffodil.\n";
+    out += &header("behaviors");
+    for b in Behavior::ALL {
+        out += &row(b.name(), ["spec", "spec", "daffodil"], &format!("spec: {}", b.spec()));
+        out += &row("", ["", "", ""], &format!("daffodil: {}", b.daffodil()));
+    }
+    let lines: Vec<&str> = out.lines().map(str::trim_end).collect();
+    Output::new(None).write(format!("{}\n", lines.join("\n")).as_bytes())?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn test(args: TestArgs) -> Result<ExitCode, String> {
     let files = find_files(&args.path)?;
     std::panic::set_hook(Box::new(|_| {}));
-    let runner = Runner::new(args.resources);
+    let runner = Runner::new(args.resources).with_rules(args.rules.rules()?);
     let (name, names) = (args.name.clone(), args.names.clone());
     let filter = move |n: &str| {
         name.as_ref().is_none_or(|f| n.contains(f.as_str())) && (names.is_empty() || names.iter().any(|m| m == n))
