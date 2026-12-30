@@ -23,6 +23,26 @@ dfdl-rs follows a hexagonal layout: the processor in the middle does no I/O, and
 - **Rules** (`dfdl-core/src/rules.rs`) are the places where the spec, Daffodil and real schemas differ. The compiler and the runtime report such a problem through `Rules::report`, which applies its level, or ask `Rules::like_daffodil` which behavior to follow. A new difference from Daffodil needs an entry in that file and a test in `crates/dfdl/tests/rules.rs`.
 - **Code generation** (planned, `dfdl-codegen`) will translate the same IR into Rust code. Generated code depends only on `dfdl-io`, which has no dependencies without its feature `multibyte` (Japanese, Chinese and Korean encodings), so it stays small.
 
+## Crates
+
+| Crate | Role |
+|---|---|
+| `dfdl-core` | Shared domain types: values, names, diagnostics, the infoset, ports |
+| `dfdl-io` | Bit-level reading and writing, character sets |
+| `dfdl-expr` | The DFDL expression language |
+| `dfdl-ir` | The compiled schema that the runtime interprets and code generators translate |
+| `dfdl-compiler` | DFDL schema (XSD) to IR |
+| `dfdl-runtime` | Parser and unparser that interpret the IR |
+| `dfdl-xml` | Adapters: reading schema files, writing and reading XML infosets |
+| `dfdl-json` | Adapters: writing and reading JSON infosets in the format of Daffodil |
+| `dfdl-daffodil` | Extensions of Apache Daffodil: its layers (`dfdlx:layer`), such as gzip and base64, the IPv4 checksum layer of a public schema, and its `DFDLGeneralFormat` schemas |
+| `dfdl-tdml` | Runner for TDML test files |
+| `dfdl-conformance` | Development binary that runs Daffodil's TDML suites against a baseline |
+| `dfdl` | Library facade: compile a schema, parse and unparse data |
+| `dfdl-cli` | The `dfdl` command |
+| `dfdl-wasm` | WebAssembly interface for the [web visualizer](../web) |
+| `dfdl-codegen` | Code generation (not started) |
+
 ## Feature slices
 
 Inside the compiler and the runtime, code is grouped by DFDL feature rather than by layer. Each roadmap feature has a module on both sides, and its tests come from the matching Daffodil TDML suites:
