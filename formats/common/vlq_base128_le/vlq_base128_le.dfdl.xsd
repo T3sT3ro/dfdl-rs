@@ -82,4 +82,55 @@
       </xs:element>
     </xs:sequence>
   </xs:group>
+
+  <!-- Like vlq_base128_le, but "len" has the number of bytes. Some programs write more bytes than
+       the number needs. -->
+  <xs:complexType name="vlq_base128_le_with_len">
+    <xs:sequence>
+      <xs:annotation>
+        <xs:appinfo source="http://www.ogf.org/dfdl/">
+          <dfdl:newVariableInstance ref="vlq:value"/>
+        </xs:appinfo>
+      </xs:annotation>
+      <xs:sequence dfdl:hiddenGroupRef="vlq:bytes_with_len"/>
+      <xs:element name="len" type="xs:unsignedByte" dfdl:inputValueCalc="{ fn:string-length(xs:string(../bytes)) idiv 2 }"/>
+      <xs:element name="value" type="xs:unsignedLong" dfdl:inputValueCalc="{ $vlq:value }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="bytes_with_len">
+    <xs:sequence>
+      <xs:element name="bytes" type="xs:hexBinary" dfdl:lengthKind="pattern"
+                  dfdl:lengthPattern="[\x80-\xFF]{0,9}[\x00-\x7F]"
+                  dfdl:outputValueCalc="{ xs:hexBinary(fn:concat(
+                    if (../len gt 0) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 1) mod 128 + (if (../len gt 1) then 128 else 0)))) else '',
+                    if (../len gt 1) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 128) mod 128 + (if (../len gt 2) then 128 else 0)))) else '',
+                    if (../len gt 2) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 16384) mod 128 + (if (../len gt 3) then 128 else 0)))) else '',
+                    if (../len gt 3) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 2097152) mod 128 + (if (../len gt 4) then 128 else 0)))) else '',
+                    if (../len gt 4) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 268435456) mod 128 + (if (../len gt 5) then 128 else 0)))) else '',
+                    if (../len gt 5) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 34359738368) mod 128 + (if (../len gt 6) then 128 else 0)))) else '',
+                    if (../len gt 6) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 4398046511104) mod 128 + (if (../len gt 7) then 128 else 0)))) else '',
+                    if (../len gt 7) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 562949953421312) mod 128 + (if (../len gt 8) then 128 else 0)))) else '',
+                    if (../len gt 8) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 72057594037927936) mod 128 + (if (../len gt 9) then 128 else 0)))) else '',
+                    if (../len gt 9) then xs:string(dfdl:hexBinary(xs:unsignedByte((../value idiv 9223372036854775808) mod 128 + (if (../len gt 10) then 128 else 0)))) else '')) }">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:assert test="{ fn:string-length(xs:string(.)) gt 0 }"
+                         message="The integer has more than 10 bytes, or the data ends inside it"/>
+            <dfdl:setVariable ref="vlq:value">{
+                    (if (fn:string-length(xs:string(.)) ge 2) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 1, 2))) mod 128) * 1 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 4) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 3, 2))) mod 128) * 128 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 6) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 5, 2))) mod 128) * 16384 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 8) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 7, 2))) mod 128) * 2097152 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 10) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 9, 2))) mod 128) * 268435456 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 12) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 11, 2))) mod 128) * 34359738368 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 14) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 13, 2))) mod 128) * 4398046511104 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 16) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 15, 2))) mod 128) * 562949953421312 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 18) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 17, 2))) mod 128) * 72057594037927936 else 0) +
+                    (if (fn:string-length(xs:string(.)) ge 20) then (dfdl:unsignedByte(fn:concat('x', fn:substring(xs:string(.), 19, 2))) mod 128) * 9223372036854775808 else 0) }</dfdl:setVariable>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:group>
 </xs:schema>
