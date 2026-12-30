@@ -139,7 +139,7 @@ pub fn parse(st: &mut PState<'_>, s: &SimpleType, bits: u64, node: NodeRef, what
                         ));
                     }
                     check_packed_length(st, rep, bits).map_err(|m| st.pe_for(what, m))?;
-                    let nibbles = packed_nibbles(st, pos, bits, bit_order);
+                    let nibbles = packed_nibbles(st, pos, bits, bo()?, bit_order);
                     let v = decode_packed(rep, &nibbles, b).map_err(|m| st.pe_for(what, m))?;
                     if v.sign() == Sign::Minus && !b.decimal_signed {
                         return Err(st.pe_for(
@@ -214,15 +214,13 @@ fn check_number_length(
     Ok((signed && bits > 1, warning))
 }
 
-/// The `bits / 4` nibbles at `pos`, high nibble of each byte first. The length must be
-/// available.
-fn packed_nibbles(st: &PState<'_>, pos: u64, bits: u64, bit_order: BitOrder) -> Vec<u8> {
-    let bytes = st.input.read_bytes(pos, bits / 8, bit_order).expect("checked length");
-    let mut nibbles: Vec<u8> = bytes.iter().flat_map(|x| [x >> 4, x & 0xF]).collect();
-    if bits % 8 == 4 {
-        let last = st.input.read_code_unit(pos + bits - 4, 4, bit_order).expect("checked length");
-        nibbles.push(last as u8);
-    }
+/// The `bits / 4` nibbles at `pos`, the most significant one first. The byte order applies to
+/// packed numbers like to binary integers (spec 13.7). The length must be available.
+fn packed_nibbles(st: &PState<'_>, pos: u64, bits: u64, bo: ByteOrder, bit_order: BitOrder) -> Vec<u8> {
+    let v = read_big_unsigned(st, pos, bits, bo, bit_order).expect("checked length");
+    let digits = v.magnitude().to_radix_be(16);
+    let mut nibbles = vec![0; (bits / 4) as usize - digits.len().min((bits / 4) as usize)];
+    nibbles.extend(digits);
     nibbles
 }
 
@@ -367,16 +365,10 @@ pub fn encode_packed(rep: BinaryNumberRep, v: &BigInt, b: &BinaryRep, len: Optio
     Ok(nibbles)
 }
 
-/// Writes nibbles, two to a byte with the high one first.
-fn write_nibbles(st: &mut PState<'_>, nibbles: &[u8]) {
-    let bytes: Vec<u8> = nibbles.as_chunks::<2>().0.iter().map(|[hi, lo]| (hi << 4) | lo).collect();
-    st.out.write_bytes(&bytes, st.bit_order);
-    if let [.., last] = nibbles
-        && nibbles.len() % 2 == 1
-    {
-        st.out.write_code_unit(u32::from(*last), 4, st.bit_order);
-    }
-    st.pos = st.out.bit_len();
+/// Writes the nibbles of a packed number, which start with the most significant one.
+fn write_nibbles(st: &mut PState<'_>, nibbles: &[u8], bo: ByteOrder) {
+    let v = BigInt::from_radix_be(Sign::Plus, nibbles, 16).unwrap_or_default();
+    write_big_unsigned(st, &v, nibbles.len() as u64 * 4, bo);
 }
 
 /// Converts an IBM System/390 hexadecimal floating point number.
@@ -430,7 +422,7 @@ fn parse_calendar(
                     ),
                 ));
             }
-            let nibbles = packed_nibbles(st, pos, bits, st.bit_order);
+            let nibbles = packed_nibbles(st, pos, bits, bo()?, st.bit_order);
             let nrep = match rep {
                 BinaryCalendarRep::Bcd => BinaryNumberRep::Bcd,
                 BinaryCalendarRep::Packed => BinaryNumberRep::Packed,
@@ -467,12 +459,21 @@ fn write_big_unsigned(st: &mut PState<'_>, v: &BigInt, bits: u64, bo: ByteOrder)
         let x: u64 = v.try_into().unwrap_or(0);
         st.out.write_unsigned(x, bits as u32, io_byte_order(bo), bit_order);
     } else {
-        let mut le = v.to_bytes_le().1;
-        le.resize(bits.div_ceil(8) as usize, 0);
-        if bo == ByteOrder::BigEndian {
+        // The bits that do not fill a byte come last: the least significant ones in big
+        // endian, and the most significant ones in little endian (spec 13.7.1.4).
+        let (whole, rest) = ((bits / 8) as usize, bits % 8);
+        let big = bo == ByteOrder::BigEndian;
+        let mut le = if big { v >> rest } else { v.clone() }.to_bytes_le().1;
+        le.resize(whole + 1, 0);
+        let last = if big { v.iter_u64_digits().next().unwrap_or(0) as u8 } else { le[whole] };
+        le.truncate(whole);
+        if big {
             le.reverse();
         }
         st.out.write_bytes(&le, bit_order);
+        if rest > 0 {
+            st.out.write_unsigned(u64::from(last) & ((1 << rest) - 1), rest as u32, io_byte_order(bo), bit_order);
+        }
     }
     st.pos = st.out.bit_len();
 }
@@ -592,7 +593,7 @@ pub fn unparse(
                 }
             }
             let nibbles = encode_packed(b.number_rep, &int, b, bits.map(|n| n / 4)).map_err(|m| st.ue_for(what, m))?;
-            write_nibbles(st, &nibbles);
+            write_nibbles(st, &nibbles, bo);
         }
         (p, v) if (p.is_integer() || p == PrimType::Decimal) && b.number_rep == BinaryNumberRep::Binary => {
             let n = need(st)?;
@@ -686,7 +687,7 @@ fn unparse_calendar(
             // Like Daffodil, the digits are written as a number, without leading zeros.
             let int: BigInt = text.parse().unwrap_or_default();
             let nibbles = encode_packed(nrep, &int, b, bits.map(|n| n / 4)).map_err(|m| st.ue_for(what, m))?;
-            write_nibbles(st, &nibbles);
+            write_nibbles(st, &nibbles, bo);
         }
     }
     Ok(())
