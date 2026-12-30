@@ -73,10 +73,13 @@ pub fn value_is_nil(e: &Element, v: &Value) -> bool {
     if n.kind != NilKind::LogicalValue {
         return false;
     }
+    is_one_of(v, &n.logical_values)
+}
+
+/// True if `v` equals one of `logical_values`, which are given in their lexical form.
+pub fn is_one_of(v: &Value, logical_values: &[String]) -> bool {
     let prim = v.prim_type();
-    n.logical_values
-        .iter()
-        .any(|lv| Value::parse_lexical(prim, lv).is_ok_and(|x| x.compare(v) == Some(Ordering::Equal)))
+    logical_values.iter().any(|lv| Value::parse_lexical(prim, lv).is_ok_and(|x| x.compare(v) == Some(Ordering::Equal)))
 }
 
 /// True if a complex element may be nil: its only nil value is `%ES;`.

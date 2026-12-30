@@ -3,9 +3,9 @@
 use crate::features;
 use crate::lower::Lowerer;
 use crate::props::{PropSet, parse_u64};
-use dfdl_core::Diagnostic;
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::xml::XmlElement;
+use dfdl_core::{Diagnostic, PrimType, Value};
 use dfdl_ir::{Occurs, Prop};
 
 pub fn lower(_l: &mut Lowerer, ps: &PropSet, src: &XmlElement, global: bool) -> Result<Occurs, Diagnostic> {
@@ -49,4 +49,20 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, src: &XmlElement, global: bool) -> 
         _ => {}
     }
     Ok(Occurs { min, max, kind, count, stop_values })
+}
+
+/// Checks that dfdl:occursStopValue has values of the element's type (spec 16.1). `prim` is
+/// `None` for a complex element.
+pub fn check_stop_values(ps: &PropSet, occurs: &Occurs, prim: Option<PrimType>) -> Result<(), Diagnostic> {
+    if occurs.kind != OccursCountKind::StopValue {
+        return Ok(());
+    }
+    let prim = prim.ok_or_else(|| ps.sde("occursCountKind 'stopValue' is not allowed on a complex element"))?;
+    if occurs.stop_values.is_empty() {
+        return Err(ps.sde("dfdl:occursStopValue must not be empty"));
+    }
+    for v in &occurs.stop_values {
+        Value::parse_lexical(prim, v).map_err(|m| ps.sde(format!("Invalid dfdl:occursStopValue: {m}")))?;
+    }
+    Ok(())
 }

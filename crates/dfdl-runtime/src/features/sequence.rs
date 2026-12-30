@@ -6,7 +6,7 @@ use crate::features::markup::{self, TextCtx, text_ctx};
 use crate::features::{layer, occurs, parse_term, statements, unparse_term};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::Behavior;
-use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
+use dfdl_core::props::{OccursCountKind, SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
 use dfdl_ir::literals::Literal;
 use dfdl_ir::markup::zero_length_initiator;
 use dfdl_ir::{ElementId, Schema, Sequence, Term, TermCommon};
@@ -700,6 +700,7 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
                 if schema.rules.like_daffodil(Behavior::MissingOccurrences) {
                     occurs::check_min_occurs(st, *id, nodes.len() as u64)?;
                 }
+                let stop = occurs::needs_stop_value(st, *id, &nodes)?;
                 for (i, n) in nodes.iter().enumerate() {
                     let Some(sep) = sep.as_mut() else {
                         occurs::unparse_occurrence(st, *id, *n, i)?;
@@ -724,8 +725,19 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
                         sep.after(st, what)?;
                     }
                 }
+                if stop {
+                    if let Some(sep) = sep.as_mut() {
+                        sep.before(st, what)?;
+                    }
+                    occurs::unparse_stop_value(st, *id, nodes.len())?;
+                    if let Some(sep) = sep.as_mut() {
+                        sep.after(st, what)?;
+                    }
+                }
                 // Positional sequences keep the separators of absent occurrences (spec 14.2.2).
+                // Where the data says how many occurrences there are, none are absent.
                 if let Some(sep) = sep.as_mut()
+                    && !matches!(e.occurs.kind, OccursCountKind::Expression | OccursCountKind::StopValue)
                     && sep.policy != SeparatorSuppressionPolicy::AnyEmpty
                     && let Some(max) = e.occurs.max
                 {

@@ -1,0 +1,107 @@
+//! Features of the spec that Apache Daffodil does not support, so its tests do not cover
+//! them. Most tests read data and write it back.
+
+use dfdl::{Options, ParseOptions, Processor, UnparseOptions};
+
+fn compile_with(name: &str, format: &str, body: &str, options: &Options) -> Result<Processor, String> {
+    let schema = format!(
+        r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+             xmlns:fn="http://www.w3.org/2005/xpath-functions">
+  <xs:include schemaLocation="org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+    <dfdl:format ref="GeneralFormat" lengthUnits="bytes" useNilForDefault="no" {format}/>
+  </xs:appinfo></xs:annotation>
+  {body}
+</xs:schema>"#
+    );
+    let path = std::env::temp_dir().join(format!("dfdl-spec-{name}-{}.dfdl.xsd", std::process::id()));
+    std::fs::write(&path, schema).unwrap();
+    let p = Processor::compile_file(&path, options);
+    std::fs::remove_file(&path).unwrap();
+    p.map_err(|e| e.to_string())
+}
+
+fn compile(name: &str, format: &str, body: &str) -> Processor {
+    compile_with(name, format, body, &Options::default()).unwrap()
+}
+
+/// The infoset as XML on one line, without the namespace of xsi.
+fn parse(p: &Processor, data: &[u8]) -> Result<String, String> {
+    let out = p.parse(data, &ParseOptions::default());
+    match out.error {
+        Some(e) => Err(e.to_string()),
+        None => {
+            let xml =
+                dfdl::to_xml(&out.infoset).replace(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", "");
+            Ok(xml.lines().map(str::trim).collect())
+        }
+    }
+}
+
+fn unparse(p: &Processor, xml: &str) -> Result<Vec<u8>, String> {
+    let xml = xml.replace(" xsi:nil", " xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil");
+    let out = p.unparse(&dfdl::from_xml(&xml).unwrap(), &UnparseOptions::default());
+    out.error.map_or(Ok(out.data), |e| Err(e.to_string()))
+}
+
+/// Checks that the data has the given infoset, and that the infoset gives the same data.
+fn round_trip(p: &Processor, data: &[u8], xml: &str) {
+    assert_eq!(parse(p, data).as_deref(), Ok(xml));
+    assert_eq!(unparse(p, xml).as_deref(), Ok(data));
+}
+
+/// Spec 16.1: a stop value ends the array. It is not in the infoset.
+#[test]
+fn stop_value() {
+    let array = r#"<xs:element name="a" type="xs:unsignedByte" minOccurs="0" maxOccurs="unbounded"
+        dfdl:lengthKind="explicit" dfdl:length="1" dfdl:occursCountKind="stopValue" dfdl:occursStopValue="0 255"/>"#;
+    let body = format!(
+        r#"<xs:element name="r"><xs:complexType><xs:sequence>{array}
+             <xs:element name="b" type="xs:unsignedByte" dfdl:lengthKind="explicit" dfdl:length="1"/>
+           </xs:sequence></xs:complexType></xs:element>"#
+    );
+    let p = compile("stop", r#"representation="binary""#, &body);
+    round_trip(&p, &[5, 6, 0, 7], "<r><a>5</a><a>6</a><b>7</b></r>");
+    round_trip(&p, &[0, 7], "<r><b>7</b></r>");
+    assert_eq!(parse(&p, &[5, 255, 7]).unwrap(), "<r><a>5</a><b>7</b></r>");
+
+    let e = unparse(&p, "<r><a>5</a><a>0</a><b>7</b></r>").unwrap_err();
+    assert!(e.contains("Unparse Error: Occurrence 2 of a has the stop value '0'"), "{e}");
+    let wrong = body.replace("0 255", "0 256");
+    let e = compile_with("stop-type", r#"representation="binary""#, &wrong, &Options::default()).unwrap_err();
+    assert!(e.contains("Invalid dfdl:occursStopValue"), "{e}");
+}
+
+/// Spec 14.2.3: the stop value has a separator too. Where the data says how many
+/// occurrences there are, there are no separators of absent occurrences.
+#[test]
+fn separators_of_counted_arrays() {
+    let body = |a: &str| {
+        format!(
+            r#"<xs:element name="r"><xs:complexType>
+                 <xs:sequence dfdl:separator="," dfdl:separatorSuppressionPolicy="never">
+                   <xs:element name="n" type="xs:int"/>
+                   <xs:element name="a" type="xs:int" minOccurs="0" maxOccurs="4" {a}/>
+                   <xs:element name="b" type="xs:string"/>
+                 </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    let format = r#"representation="text" lengthKind="delimited""#;
+    let p = compile("sep-stop", format, &body(r#"dfdl:occursCountKind="stopValue" dfdl:occursStopValue="-1""#));
+    round_trip(&p, b"9,5,6,-1,x", "<r><n>9</n><a>5</a><a>6</a><b>x</b></r>");
+    let p = compile("sep-count", format, &body(r#"dfdl:occursCountKind="expression" dfdl:occursCount="{ ../n }""#));
+    round_trip(&p, b"2,5,6,x", "<r><n>2</n><a>5</a><a>6</a><b>x</b></r>");
+}
+
+/// Spec 12.3.6, 11.2 and 6.3.1.
+#[test]
+fn other_features() {
+    let body = r#"<xs:element name="r" dfdl:lengthKind="explicit" dfdl:length="4"><xs:complexType><xs:sequence>
+        <xs:element name="a" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="1"/>
+        <xs:element name="b" type="xs:string" dfdl:lengthKind="endOfParent"/>
+      </xs:sequence></xs:complexType></xs:element>"#;
+    round_trip(&compile("end", r#"representation="text""#, body), b"abcd", "<r><a>a</a><b>bcd</b></r>");
+    let body = r#"<xs:element name="r" type="xs:string" dfdl:encoding="US-ASCII" dfdl:lengthKind="delimited"
+        dfdl:initiator="%#r01;" dfdl:terminator="%#rFF;"/>"#;
+    round_trip(&compile("bytes", r#"representation="text""#, body), b"\x01ab\xff", "<r>ab</r>");
+}

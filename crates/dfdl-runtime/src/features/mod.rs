@@ -34,10 +34,12 @@ pub fn parse_term(st: &mut PState<'_>, t: &Term, initiated: bool) -> PResult<()>
 pub fn unparse_term(st: &mut PState<'_>, t: &Term, cursor: &mut usize) -> PResult<()> {
     match t {
         Term::Element(id) => {
-            for (i, n) in occurs::nodes_of(st, *id, cursor).into_iter().enumerate() {
-                occurs::unparse_occurrence(st, *id, n, i)?;
+            let nodes = occurs::nodes_of(st, *id, cursor);
+            let stop = occurs::needs_stop_value(st, *id, &nodes)?;
+            for (i, n) in nodes.iter().enumerate() {
+                occurs::unparse_occurrence(st, *id, *n, i)?;
             }
-            Ok(())
+            if stop { occurs::unparse_stop_value(st, *id, nodes.len()) } else { Ok(()) }
         }
         Term::Sequence(s) => sequence::unparse(st, s, cursor),
         Term::Choice(c) => choice::unparse(st, c, cursor),
