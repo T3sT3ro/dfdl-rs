@@ -329,7 +329,17 @@ fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> P
                         st.reset(&m);
                         failures.push(d.message);
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        // The member is known to exist, so the sequence does not end here
+                        // either: its error also resolves the point of uncertainty of the
+                        // occurrence (spec 9.3.3, 14.2).
+                        if pou.resolved
+                            && let Some(occurrence) = st.pous.last_mut()
+                        {
+                            occurrence.resolved = true;
+                        }
+                        return Err(e);
+                    }
                 }
             }
             Err(st.pe_for(what, format!("No member of the unordered sequence matched: {}", failures.join("; "))))
