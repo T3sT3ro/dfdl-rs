@@ -206,3 +206,21 @@ fn pattern_with_a_long_match() {
         assert!(parse(&r(pattern), &format!("{data};")).contains(&format!("<r>{data}</r>")), "{pattern}");
     }
 }
+
+#[test]
+fn variable_default_that_needs_a_later_length() {
+    let body = r#"<xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+          <dfdl:defineVariable xmlns:dfdlx="http://www.ogf.org/dfdl/dfdl-1.0/extensions" name="len" type="xs:int"
+            dfdlx:direction="unparseOnly"/>
+        </xs:appinfo></xs:annotation>
+        <xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:sequence>
+          <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:newVariableInstance ref="len" defaultValue="{ dfdl:valueLength(./text, 'bytes') }"/>
+          </xs:appinfo></xs:annotation>
+          <xs:element name="n" type="xs:int" dfdl:length="1" dfdl:outputValueCalc="{ $len }"/>
+          <xs:element name="text" type="xs:string" dfdl:length="{ ../n }"/>
+        </xs:sequence></xs:complexType></xs:element>"#;
+    let input = dfdl::from_xml("<r><text>abc</text></r>").unwrap();
+    let out = compile(body).unwrap().unparse(&input, &dfdl::UnparseOptions::default());
+    assert_eq!((out.error, out.data.as_slice()), (None, b"3abc".as_slice()));
+}

@@ -44,6 +44,8 @@ pub struct VarInstance {
     pub set: bool,
     /// The value was read; it cannot be set any more.
     pub read: bool,
+    /// Unparsing: the default value needs a value that only a later pass knows.
+    pub unknown: bool,
 }
 
 /// Variable instances: one stack per defined variable.
