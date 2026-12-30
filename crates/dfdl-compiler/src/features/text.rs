@@ -289,6 +289,12 @@ pub fn lower_calendar(
     if packed.is_none() && !has("zZOvVxX") {
         ps.needed("calendarTimeZone", "")?;
     }
+    let time_zone = ps.str_or("calendarTimeZone", "").trim();
+    let observe_dst = if time_zone.is_empty() || time_zone.starts_with("UTC") {
+        true
+    } else {
+        ps.needed_yes_no("calendarObserveDST", true)?
+    };
     let days_in_first_week = ps.u64_or("calendarDaysInFirstWeek", 1)?;
     if !(1..=7).contains(&days_in_first_week) {
         return Err(ps.sde(format!("calendarDaysInFirstWeek must be from 1 to 7, not {days_in_first_week}")));
@@ -302,7 +308,7 @@ pub fn lower_calendar(
         pattern,
         tokens,
         check: ps.req_enum("calendarCheckPolicy", CheckPolicy::parse)?,
-        time_zone: calendar_pattern::parse_time_zone(ps.str_or("calendarTimeZone", "")).map_err(|m| ps.sde(m))?,
+        time_zone: calendar_pattern::parse_time_zone(time_zone, observe_dst).map_err(|m| ps.sde(m))?,
         first_day_of_week: ps.enum_or("calendarFirstDayOfWeek", Weekday::parse, Weekday::Sunday)?.number(),
         days_in_first_week: days_in_first_week as u8,
         century_start: century_start as u8,
