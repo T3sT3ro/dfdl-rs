@@ -12,7 +12,6 @@ org/apache/daffodil/section00/general/testUnparserGeneral.tdml: emptyOutputNewLi
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: truncatedString_1
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: truncatedString_4
 org/apache/daffodil/section02/processing_errors/ProcessingErrorsUnparse.tdml: incorrectNamespaceUnparse
-org/apache/daffodil/section02/processing_errors/dfdl-schema-validation-diagnostics.tdml: fiveDFDLSchemaValidationErrors
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_component_err
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_line_number
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_warning_escalated_to_error
@@ -39,7 +38,6 @@ org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nes
 org/apache/daffodil/section07/discriminators/nestedChoiceDiscriminator.tdml: nestedChoice4
 org/apache/daffodil/section07/escapeScheme/escapeScheme.tdml: cannot load
 org/apache/daffodil/section07/escapeScheme/escapeSchemeUnparse.tdml: runtimeUnparseDelimiterEscapeConflict
-org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: encodingEmptyFail
 org/apache/daffodil/section07/variables/variables.tdml: varInstance_08
 org/apache/daffodil/section10/representation_properties/encodings.tdml: unalignedCharsetWithMandatory8BitAlignment
 org/apache/daffodil/section11/content_framing_properties/ContentFramingProps.tdml: encoding_property_expression2

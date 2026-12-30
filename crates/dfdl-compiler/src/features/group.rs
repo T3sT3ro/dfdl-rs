@@ -32,17 +32,33 @@ pub fn lower_model_group(
     let what = format!("{kind} in {}", l.set.docs[doc].uri.rsplit('/').next().unwrap_or(""));
     let mut chain = vec![ChainLink { doc, props: l.component_props(x, &kind, doc)?, what: kind.clone() }];
     chain.extend(outer);
-    let ps = PropSet::combine(&mut l.set, chain, what.clone(), x.loc.clone(), &l.opts)?;
+    let ps = l.combine(chain, what.clone(), x.loc.clone())?;
     let mut sources = vec![(Arc::new(x.clone()), doc)];
     sources.extend(reference);
     let stmts = statements::lower(l, &ps, &sources, statements::Owner::Group)?;
 
     let mut children = Vec::new();
+    let mut failed = None;
     for c in x.elements() {
         if c.is(ns::XSD, "annotation") {
             continue;
         }
-        children.push(l.lower_term(c, doc, ctx)?);
+        let (place, errors) = (l.place(), l.errors.len());
+        match l.lower_term(c, doc, ctx) {
+            Ok(child) => children.push(child),
+            // The errors of the other children are reported with this one. The lowering of
+            // the child can have added more errors, which come after its first one.
+            Err(d) => {
+                l.go_back(place);
+                match failed {
+                    None => failed = Some(d),
+                    Some(_) => crate::insert_error(&mut l.errors, errors, d),
+                }
+            }
+        }
+    }
+    if let Some(d) = failed {
+        return Err(d);
     }
 
     if kind == "sequence" {
