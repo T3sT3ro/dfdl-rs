@@ -89,5 +89,4 @@ org/apache/daffodil/section23/dfdl_functions/Functions.tdml: valueLength_3
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: valueLength_unparse_1
 org/apache/daffodil/section23/dfdl_functions/Functions.tdml: xsDateTime_constructor_06
 org/apache/daffodil/usertests/SepTests.tdml: test_sep_absent_mid_optional_2
-org/apache/daffodil/usertests/SepTests.tdml: test_sep_parse_discriminated_group
 org/apache/daffodil/usertests/UserSubmittedTests.tdml: test_DFDL_2586

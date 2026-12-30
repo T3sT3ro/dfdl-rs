@@ -46,7 +46,7 @@ pub fn lower_model_group(
     }
 
     if kind == "sequence" {
-        let separator = match common::delimiters(&ps, "separator") {
+        let mut separator = match common::delimiters(&ps, "separator") {
             Ok(Some(d)) => Some(Separator {
                 delims: d,
                 position: ps.req_enum("separatorPosition", SeparatorPosition::parse)?,
@@ -62,6 +62,21 @@ pub fn lower_model_group(
             }
             Err(e) => return Err(e),
         };
+        if let Some(sep) = &mut separator
+            && sep.suppression != SeparatorSuppressionPolicy::AnyEmpty
+            && let Some(name) = parsed_array(l, &children)
+        {
+            ps.report(
+                Check::ParsedSeparatorPolicy,
+                ps.sde(format!(
+                    "The separatorSuppressionPolicy of the sequence must be 'anyEmpty', not '{}', because the element \
+                     {name} has occursCountKind 'parsed'. It is treated as 'anyEmpty'",
+                    sep.suppression.as_str()
+                )),
+            )?;
+            // Such a sequence is not positional (spec 14.2).
+            sep.suppression = SeparatorSuppressionPolicy::AnyEmpty;
+        }
         if let Some(sep) = &separator
             && sep.suppression != SeparatorSuppressionPolicy::AnyEmpty
         {
@@ -240,6 +255,15 @@ fn check_initiated(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) ->
         }
     }
     Ok(())
+}
+
+/// The first array or optional element of a sequence that has dfdl:occursCountKind 'parsed'.
+fn parsed_array(l: &Lowerer, children: &[(Term, BranchKey)]) -> Option<String> {
+    children.iter().find_map(|(t, _)| {
+        let Term::Element(id) = t else { return None };
+        let e = l.elements.get(id.0 as usize)?.as_ref()?;
+        (e.occurs.kind == OccursCountKind::Parsed && e.is_array_or_optional()).then(|| e.name.local.clone())
+    })
 }
 
 /// In a positional sequence an unbounded array with occursCountKind 'implicit' must be
