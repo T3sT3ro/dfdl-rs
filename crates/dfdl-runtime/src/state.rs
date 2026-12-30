@@ -1,7 +1,7 @@
 //! The parser state and backtracking support.
 
 use dfdl_core::infoset::{Infoset, InfosetMark, NodeId};
-use dfdl_core::{Check, Diagnostic, Value};
+use dfdl_core::{Behavior, Check, Diagnostic, Value};
 use dfdl_io::{BitOrder, BitReader, BitWriter, ByteOrder, Charset};
 use dfdl_ir::literals::Literal;
 use dfdl_ir::{FillByte, NoFillByte, Schema};
@@ -313,21 +313,42 @@ impl<'a> PState<'a> {
                     "Property fillByte must be a byte entity or a single-byte character in the encoding {}",
                     cs.name()
                 ),
+                NoFillByte::EncodingNotKnown(_) => "The encoding of the property fillByte is not known".to_string(),
             };
             self.sde(what, m)
         })?;
-        // Like Daffodil, fills up to the next byte boundary first, and writes the low bits of
-        // the fill byte where less than a byte is filled.
+        // Bit K of a byte comes from bit K of the fill byte (spec 13.7.1.2). Daffodil writes the
+        // low bits of the fill byte where less than a byte is filled.
+        let low_bits = self.schema.rules.like_daffodil(Behavior::FillBits);
         let mut left = bits;
         while left > 0 {
-            let to_boundary = 8 - self.out.bit_len() % 8;
-            let n = left.min(to_boundary) as u32;
-            let v = u64::from(fill) & ((1u64 << n) - 1);
-            self.out.write_unsigned(v, n, ByteOrder::BigEndian, self.bit_order);
-            left -= n as u64;
+            let used = self.out.bit_len() % 8;
+            let n = left.min(8 - used);
+            let skipped = match self.bit_order {
+                _ if low_bits => 0,
+                BitOrder::MostSignificantBitFirst => 8 - used - n,
+                BitOrder::LeastSignificantBitFirst => used,
+            };
+            self.write_low_bits(fill >> skipped, n as u32);
+            left -= n;
         }
         self.pos = self.out.bit_len();
         Ok(())
+    }
+
+    /// Fills text whose length is in characters of `width` bits, which is less than a byte.
+    /// Each character gets the low bits of the fill byte, so that it can be decoded again
+    /// (spec 12.3.7.1).
+    pub fn write_fill_characters(&mut self, bits: u64, width: u32, fill: u8) {
+        for _ in 0..bits / u64::from(width) {
+            self.write_low_bits(fill, width);
+        }
+        self.pos = self.out.bit_len();
+    }
+
+    fn write_low_bits(&mut self, byte: u8, n: u32) {
+        let v = u64::from(byte) & ((1u64 << n) - 1);
+        self.out.write_unsigned(v, n, ByteOrder::BigEndian, self.bit_order);
     }
 
     /// Writes fill up to the next multiple of `bits` (unparsing).

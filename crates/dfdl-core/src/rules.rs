@@ -206,6 +206,9 @@ behaviors! {
     EmptyContentDelimiters = "empty-content-delimiters",
         "The unparser follows dfdl:emptyValueDelimiterPolicy if the content is empty (spec 12.2)",
         "It always writes the initiator and the terminator";
+    FillBits = "fill-bits",
+        "Where fill ends inside a byte, each bit comes from the same bit of dfdl:fillByte (spec 13.7.1.2)",
+        "The low bits of dfdl:fillByte are written";
     MissingOccurrences = "missing-occurrences",
         "With occursCountKind 'expression', the unparser accepts fewer occurrences than xs:minOccurs (spec 16.1)",
         "It is an Unparse Error";

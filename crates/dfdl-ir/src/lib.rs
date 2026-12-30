@@ -218,6 +218,18 @@ pub enum NoFillByte {
     NotDefined,
     /// The character is not one byte in the encoding.
     NotOneByte(Charset),
+    /// The character is known, but its encoding is the value of an expression.
+    EncodingNotKnown(char),
+}
+
+/// The fill byte for a character: its code, if that is one byte in the encoding.
+pub fn fill_character(c: char, charset: Charset) -> FillByte {
+    let mut units = Vec::new();
+    let ok = charset.encode(c, |u, w| units.push((u, w)));
+    match units.as_slice() {
+        [(u, 8)] if ok => Ok(*u as u8),
+        _ => Err(NoFillByte::NotOneByte(charset)),
+    }
 }
 
 /// Properties that every term (element, sequence or choice) has.

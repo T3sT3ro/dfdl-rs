@@ -123,17 +123,13 @@ fn lower_fill_byte(ps: &PropSet, encoding: Option<&Prop<Charset>>) -> Result<Fil
     let Some(v) = ps.get("fillByte") else { return Ok(Err(NoFillByte::NotDefined)) };
     let lit =
         parse_literal(v.value.trim(), EntityRules::PLAIN).map_err(|m| ps.sde(format!("Property fillByte: {m}")))?;
-    let charset = encoding.and_then(Prop::as_const).copied().unwrap_or(Charset::Iso8859_1);
     match lit.parts.as_slice() {
         [LiteralPart::Byte(b)] => Ok(Ok(*b)),
-        [LiteralPart::Char(c)] => {
-            let mut units = Vec::new();
-            let ok = charset.encode(*c, |u, w| units.push((u, w)));
-            Ok(match units.as_slice() {
-                [(u, 8)] if ok => Ok(*u as u8),
-                _ => Err(NoFillByte::NotOneByte(charset)),
-            })
-        }
+        [LiteralPart::Char(c)] => Ok(match encoding {
+            Some(Prop::Const(charset)) => dfdl_ir::fill_character(*c, *charset),
+            Some(Prop::Expr(_)) => Err(NoFillByte::EncodingNotKnown(*c)),
+            None => dfdl_ir::fill_character(*c, Charset::Iso8859_1),
+        }),
         _ => Err(ps.sde(format!("Property fillByte '{}' must be a byte entity or 1 character", v.value.trim()))),
     }
 }
