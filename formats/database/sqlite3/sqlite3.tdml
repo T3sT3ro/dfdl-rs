@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="sqlite3"
+                defaultRoundTrip="onePass">
+  <!-- Written by the module sqlite3 of Python, with values of every type. -->
+  <tdml:parserTestCase name="one_table_sqlite" root="sqlite3" model="sqlite3.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">one_table.sqlite</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">one_table.sqlite.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Written by the module sqlite3 of Python, with 48 rows, an index and a value that overflows to
+       other pages. -->
+  <tdml:parserTestCase name="trees_sqlite" root="sqlite3" model="sqlite3.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">trees.sqlite</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">trees.sqlite.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Written by the module sqlite3 of Python, with strings in UTF-16, a deleted row and free pages. -->
+  <tdml:parserTestCase name="utf16_sqlite" root="sqlite3" model="sqlite3.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">utf16.sqlite</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">utf16.sqlite.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="wrong_magic" root="sqlite3" model="sqlite3.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">53 51 4c 69 74 65 20 66 6f 72 6d 61 74 20 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
