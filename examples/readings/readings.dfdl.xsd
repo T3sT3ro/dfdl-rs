@@ -10,7 +10,7 @@
       <dfdl:format representation="binary" binaryNumberRep="binary" byteOrder="bigEndian"
                    bitOrder="mostSignificantBitFirst" lengthKind="implicit" lengthUnits="bytes"
                    alignment="1" alignmentUnits="bytes" leadingSkip="0" trailingSkip="0"
-                   sequenceKind="ordered" initiatedContent="no"
+                   sequenceKind="ordered" initiatedContent="no" floating="no"
                    initiator="" terminator="" separator="" encoding="US-ASCII"/>
     </xs:appinfo>
   </xs:annotation>

@@ -5,6 +5,7 @@ use crate::features::element::parse_element;
 use crate::features::markup::{self, TextCtx, text_ctx};
 use crate::features::{layer, occurs, parse_term, statements, unparse_term};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
+use dfdl_core::Behavior;
 use dfdl_core::props::{SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
 use dfdl_ir::literals::Literal;
 use dfdl_ir::markup::zero_length_initiator;
@@ -91,6 +92,9 @@ pub struct Item<'s> {
     pub array: bool,
     /// dfdl:emptyElementParsePolicy is treatAsAbsent.
     pub empty_is_absent: bool,
+    /// An optional occurrence with zero length is added to the infoset if it contains a simple
+    /// element.
+    pub keeps_empty: bool,
     /// The name of an optional element that occurs at most once. In a positional
     /// sequence it must keep its separator unless it is trailing.
     pub single_optional: Option<&'s str>,
@@ -107,11 +111,22 @@ impl<'s> Item<'s> {
                     can_be_empty: true,
                     array: e.occurs.max != Some(1),
                     empty_is_absent: e.empty_is_absent,
+                    keeps_empty: matches!(e.content, dfdl_ir::Content::Complex(_))
+                        && e.common.markup.initiator.is_none()
+                        && e.common.markup.terminator.is_none()
+                        && schema.rules.like_daffodil(Behavior::EmptyOptionalComplex),
                     single_optional: (e.occurs.min == 0 && e.occurs.max == Some(1)).then_some(e.name.local.as_str()),
                     group: false,
                 }
             }
-            _ => Item { can_be_empty: true, array: false, empty_is_absent: false, single_optional: None, group: true },
+            _ => Item {
+                can_be_empty: true,
+                array: false,
+                empty_is_absent: false,
+                keeps_empty: false,
+                single_optional: None,
+                group: true,
+            },
         }
     }
 }
@@ -238,7 +253,7 @@ pub fn optional_item(
             // An optional occurrence with the empty representation adds nothing to the
             // infoset (spec 9.4.2), unless a discriminator said that it is there. A
             // zero-length nil representation is not empty (spec 9.2.5).
-            if start == end && !pou.resolved && !st.nil_since(&m) {
+            if start == end && !pou.resolved && !(item.keeps_empty && st.added_simple(&m)) && !st.nil_since(&m) {
                 st.drop_nodes(&m);
                 Optional::Empty
             } else {
@@ -305,7 +320,14 @@ fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> P
     let parent = st.parent.ok_or_else(|| st.sde(what, "An unordered sequence must be inside an element"))?;
     let first = st.infoset.node(parent).children.len();
     let mut counts = vec![0u64; members.len()];
-    let item = Item { can_be_empty: false, array: true, empty_is_absent: false, single_optional: None, group: false };
+    let item = Item {
+        can_be_empty: false,
+        array: true,
+        empty_is_absent: false,
+        keeps_empty: false,
+        single_optional: None,
+        group: false,
+    };
     loop {
         let before = st.pos;
         let mut chosen = None;
@@ -675,6 +697,9 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
                 if e.input_value_calc.is_some() {
                     continue;
                 }
+                if schema.rules.like_daffodil(Behavior::MissingOccurrences) {
+                    occurs::check_min_occurs(st, *id, nodes.len() as u64)?;
+                }
                 for (i, n) in nodes.iter().enumerate() {
                     let Some(sep) = sep.as_mut() else {
                         occurs::unparse_occurrence(st, *id, *n, i)?;
@@ -686,7 +711,11 @@ fn unparse_items(st: &mut PState<'_>, s: &Sequence, cursor: &mut usize, sep: &mu
                     occurs::unparse_occurrence(st, *id, *n, i)?;
                     // An optional occurrence with no data is suppressed like an absent one
                     // (spec 14.2.3).
-                    let optional = e.is_array_or_optional() && i as u64 >= e.occurs.min;
+                    let optional = e.is_array_or_optional() && i as u64 >= e.occurs.min
+                        || sep.policy == SeparatorSuppressionPolicy::AnyEmpty
+                            && e.is_array()
+                            && matches!(e.content, dfdl_ir::Content::Complex(_))
+                            && schema.rules.like_daffodil(Behavior::EmptyRequiredSeparator);
                     if optional && st.pos == content && sep.policy != SeparatorSuppressionPolicy::Never {
                         st.truncate_output(pos);
                         sep.items = items;

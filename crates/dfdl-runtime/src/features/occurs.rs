@@ -147,6 +147,20 @@ pub fn unparse_occurrence(st: &mut PState<'_>, id: ElementId, node: NodeId, i: u
     r
 }
 
+/// Checks that the infoset has the required occurrences if occursCountKind is 'expression'
+/// (unparsing). Daffodil does this, but the spec accepts any number (spec 16.1).
+pub fn check_min_occurs(st: &PState<'_>, id: ElementId, found: u64) -> PResult<()> {
+    let e = st.schema.element(id);
+    if e.occurs.kind != OccursCountKind::Expression || found >= e.occurs.min {
+        return Ok(());
+    }
+    let (missing, name) = (e.occurs.min - found, &e.name.local);
+    Err(st.ue_for(
+        &e.common.description,
+        format!("Expected {missing} additional {name}, because xs:minOccurs is {}, but found {found}", e.occurs.min),
+    ))
+}
+
 /// The occurrences of `id` among the children of `st.parent` from `cursor` on (unparsing).
 pub fn nodes_of(st: &PState<'_>, id: ElementId, cursor: &mut usize) -> Vec<NodeId> {
     let Some(parent) = st.parent else { return Vec::new() };

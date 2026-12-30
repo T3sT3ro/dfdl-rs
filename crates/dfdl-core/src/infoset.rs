@@ -118,6 +118,11 @@ impl Infoset {
         InfosetMark { len: self.nodes.len() as u32, parent: parent.map(|p| (p, self.node(p).children.len() as u32)) }
     }
 
+    /// The nodes that were added after `mark`.
+    pub fn since(&self, mark: InfosetMark) -> &[Node] {
+        &self.nodes[mark.len as usize..]
+    }
+
     /// The first node that was added after `mark`.
     pub fn first_since(&self, mark: InfosetMark) -> Option<NodeId> {
         ((mark.len as usize) < self.nodes.len()).then_some(NodeId(mark.len))
