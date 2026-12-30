@@ -856,9 +856,13 @@ fn unparse_complex(st: &mut PState<'_>, e: &Element, term: &Term, node: NodeId, 
         };
         let used = st.pos - start;
         if used > bits {
-            return Err(too_long(st, what, used, bits, "bits"));
+            // The length can come from the pass before, when the content was shorter.
+            if st.pass == 1 || !st.placeholders {
+                return Err(too_long(st, what, used, bits, "bits"));
+            }
+            st.outdated = true;
         }
-        st.write_fill(bits - used, e.common.fill_byte, what)?;
+        st.write_fill(bits.saturating_sub(used), e.common.fill_byte, what)?;
     }
     st.infoset.node_mut(node).content_range = Some((start, st.pos));
     Ok(())

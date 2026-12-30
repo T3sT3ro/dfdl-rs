@@ -161,6 +161,10 @@ pub struct PState<'a> {
     pub provisional: HashSet<NodeId>,
     /// Unparsing: this pass may write placeholders for values that are not known yet.
     pub placeholders: bool,
+    /// Unparsing: the number of this pass, from 1.
+    pub pass: usize,
+    /// Unparsing: this pass used a length of the pass before that is no longer right.
+    pub outdated: bool,
     /// Unparsing: the branch that the augmented infoset chose for a choice, by the choice's
     /// parent node, the index of its first child node and the choice itself.
     pub choice_branches: HashMap<ChoiceKey, usize>,
@@ -199,6 +203,8 @@ impl<'a> PState<'a> {
             pending: Cell::new(0),
             provisional: HashSet::new(),
             placeholders: false,
+            pass: 1,
+            outdated: false,
             choice_branches: HashMap::new(),
             unparsing: false,
         }
