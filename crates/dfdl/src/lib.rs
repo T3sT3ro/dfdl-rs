@@ -4,7 +4,6 @@
 //! compiler and the runtime. With the feature `daffodil`, which is on by default, it also
 //! adds the extensions of Apache Daffodil: its layers (`dfdlx:layer`) and their schemas.
 //!
-//!
 //! ```no_run
 //! let p = dfdl::Processor::compile_file("format.dfdl.xsd".as_ref(), &dfdl::Options::default()).unwrap();
 //! let out = p.parse(&std::fs::read("data.bin").unwrap(), &Default::default());
@@ -162,3 +161,8 @@ pub fn from_json(text: &str) -> Result<InputElement, String> {
 pub fn to_xml(infoset: &Infoset) -> String {
     dfdl_xml::infoset_to_xml(infoset, &BTreeMap::new())
 }
+
+/// Compiles the Rust example in the README.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct Readme;
