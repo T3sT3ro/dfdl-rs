@@ -1,0 +1,467 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A file in the NBT format of Minecraft (Java Edition) that is not compressed. Most files are
+     compressed with gzip or zlib, and must be decompressed first. DFDL has no recursive types, so
+     the schema has a type for each of 10 levels of lists and compounds. Deeper data is an error.
+     The types of tags are 1: byte, 2: short, 3: int, 4: long, 5: float, 6: double, 7: byte array,
+     8: string, 9: list, 10: compound, 11: int array, 12: long array. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:nbt="urn:dfdl-rs:formats:minecraft_nbt"
+           targetNamespace="urn:dfdl-rs:formats:minecraft_nbt">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="nbt:GeneralFormat" representation="binary" byteOrder="bigEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="minecraft_nbt">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="root">
+          <xs:complexType>
+            <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:assert test="{ . eq 10 }" message="The root of an NBT file must be a compound"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_1"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:group name="simple_payload">
+    <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+      <xs:element name="byte" type="xs:byte" dfdl:choiceBranchKey="1"/>
+      <xs:element name="short" type="xs:short" dfdl:choiceBranchKey="2"/>
+      <xs:element name="int" type="xs:int" dfdl:choiceBranchKey="3"/>
+      <xs:element name="long" type="xs:long" dfdl:choiceBranchKey="4"/>
+      <xs:element name="float" type="xs:float" dfdl:choiceBranchKey="5"/>
+      <xs:element name="double" type="xs:double" dfdl:choiceBranchKey="6"/>
+      <xs:element name="byte_array" type="nbt:tag_byte_array" dfdl:choiceBranchKey="7"/>
+      <xs:element name="string" type="nbt:tag_string" dfdl:choiceBranchKey="8"/>
+      <xs:element name="int_array" type="nbt:tag_int_array" dfdl:choiceBranchKey="11"/>
+      <xs:element name="long_array" type="nbt:tag_long_array" dfdl:choiceBranchKey="12"/>
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="tag_byte_array">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:len_byte_array"/>
+      <xs:element name="data" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../len_data }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len_byte_array">
+    <xs:sequence>
+      <xs:element name="len_data" type="xs:int"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../data, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="tag_string">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:len_string"/>
+      <xs:element name="data" type="xs:string" dfdl:encoding="UTF-8" dfdl:lengthKind="explicit" dfdl:length="{ ../len_data }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len_string">
+    <xs:sequence>
+      <xs:element name="len_data" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../data, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="tag_int_array">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="xs:int" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="tag_long_array">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="xs:long" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="num_tags">
+    <xs:sequence>
+      <xs:element name="num_tags" type="xs:int"
+                  dfdl:outputValueCalc="{ fn:count(../tags) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="payload_level_1">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_2" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_2" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_2">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_3" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_3" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_2">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_2" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_2">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_2"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_3">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_4" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_4" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_3">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_3" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_3">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_3"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_4">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_5" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_5" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_4">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_4" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_4">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_4"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_5">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_6" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_6" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_5">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_5" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_5">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_5"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_6">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_7" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_7" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_6">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_6" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_6">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_6"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_7">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_8" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_8" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_7">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_7" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_7">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_7"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_8">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_9" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_9" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_8">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_8" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_8">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_8"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_9">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+        <xs:element name="list" type="nbt:list_level_10" dfdl:choiceBranchKey="9"/>
+        <xs:element name="compound" type="nbt:compound_level_10" dfdl:choiceBranchKey="10"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_9">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_9" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_9">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_9"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="payload_level_10">
+    <xs:sequence>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(../type) }">
+        <xs:sequence dfdl:choiceBranchKey="1 2 3 4 5 6 7 8 11 12">
+          <xs:group ref="nbt:simple_payload"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_10">
+    <xs:sequence>
+      <xs:element name="type" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="nbt:num_tags"/>
+      <xs:element name="tags" type="nbt:payload_level_10" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_tags }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="compound_level_10">
+    <xs:sequence dfdl:terminator="%#r00;">
+      <xs:element name="tags" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x01-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="type" type="xs:unsignedByte"/>
+            <xs:element name="name" type="nbt:tag_string"/>
+            <xs:element name="payload" type="nbt:payload_level_10"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>
