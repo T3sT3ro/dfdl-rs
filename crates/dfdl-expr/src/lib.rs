@@ -24,6 +24,7 @@ use num_bigint::BigInt;
 use std::fmt;
 
 pub use ast::{Expr, Func};
+pub use eval::constant_value;
 
 /// How unprefixed names in path steps are resolved (Daffodil's `unqualifiedPathStepPolicy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

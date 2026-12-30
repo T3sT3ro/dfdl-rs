@@ -207,6 +207,10 @@ name = "dfdl-codegen"
 version = "0.1.0"
 dependencies = [
  "dfdl-core",
+ "dfdl-expr",
+ "dfdl-io",
+ "dfdl-ir",
+ "regex-syntax",
 ]
 
 [[package]]
