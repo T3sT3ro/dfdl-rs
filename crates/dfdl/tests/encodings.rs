@@ -128,3 +128,19 @@ fn length_prefix_in_characters() {
     let p = compile("eucjp", &format("EUC-JP"), &prefixed(1, "no")).unwrap();
     assert_eq!(round_trip(&p, b"3\xC6\xFC\x8F\xB0\xA1x"), ["日丂x"]);
 }
+
+/// Text that is shorter than its constant length is an error if it is not padded (spec 13.2).
+#[test]
+fn text_shorter_than_its_length_in_characters() {
+    let run = |pad: &str| {
+        let element = format!(
+            r#"<xs:element name="r" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="3"
+                 dfdl:lengthUnits="characters" dfdl:textPadKind="{pad}" dfdl:textStringPadCharacter="."/>"#
+        );
+        let p = compile(pad, r#"encoding="UTF-8""#, &element).unwrap();
+        p.unparse(&dfdl::from_xml("<r>ó</r>").unwrap(), &UnparseOptions::default())
+    };
+    assert_eq!(run("padChar").data, "ó..".as_bytes());
+    let error = run("none").error.unwrap().to_string();
+    assert!(error.contains("Unparse Error") && error.contains("has 1 characters"), "{error}");
+}

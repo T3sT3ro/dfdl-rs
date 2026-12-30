@@ -11,7 +11,7 @@ use dfdl_core::{Behavior, Check, PrimType, Value};
 use dfdl_io::Charset;
 use dfdl_ir::literals::{Literal, LiteralPart};
 use dfdl_ir::markup::zero_length_initiator;
-use dfdl_ir::{Content, Element, ElementId, Length, SimpleType, Term};
+use dfdl_ir::{Content, Element, ElementId, Length, Prop, SimpleType, Term};
 
 /// Parses one occurrence of an element and adds it to the infoset under `st.parent`.
 ///
@@ -795,6 +795,11 @@ fn write_text_value(
                     return Err(too_long(st, cs.len() as u64, n, "characters"));
                 }
                 cs = if left { cs[..n as usize].to_vec() } else { cs[cs.len() - n as usize..].to_vec() };
+            }
+            let have = cs.len() as u64;
+            if have < n && !padding.pad && matches!(e.length, Length::Explicit { length: Prop::Const(_), .. }) {
+                let m = format!("The data has {have} characters, but the specified length is {n} characters");
+                return Err(st.ue_for(what, format!("{m}. textPadKind 'none' does not pad it.")));
             }
             write(st, &cs, n)
         }
