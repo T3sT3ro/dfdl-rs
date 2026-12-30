@@ -78,10 +78,9 @@ pub fn parse(text: &str, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
         return special(prim, f64::NAN, text);
     }
     let p = &n.pattern;
-    let pad = p.pad.map(|p| p.char);
-    s = strip_pad(s, pad);
+    s = strip_pad(s, p, true);
     let (neg, body, divisor) = match_affixes(s, p, lax).ok_or_else(fail)?;
-    let mut body = strip_pad(body, pad);
+    let mut body = strip_pad(body, p, false);
     let mut neg = neg;
     if lax {
         body = body.trim();
@@ -172,11 +171,21 @@ fn starts_with(s: &str, pat: &str, ci: bool) -> Option<usize> {
 }
 
 /// Removes pad characters of the pattern from both ends. ICU accepts them on either side
-/// of the prefix and the suffix, whatever the position of the pad specifier.
-fn strip_pad(s: &str, pad: Option<char>) -> &str {
-    match pad {
-        Some(c) => s.trim_matches(c),
-        None => s,
+/// of the prefix and the suffix, whatever the position of the pad specifier. `outer` is true
+/// if `s` still has the prefix and the suffix.
+fn strip_pad<'s>(s: &'s str, p: &NumberPattern, outer: bool) -> &'s str {
+    let Some(pad) = p.pad else { return s };
+    let c = pad.char;
+    if !c.is_ascii_digit() {
+        return s.trim_matches(c);
+    }
+    // A digit at the end belongs to the number, unless it comes after a suffix.
+    let after_suffix = outer && pad.position == PadPosition::AfterSuffix && !p.pos_suffix.text.is_empty();
+    let s = if after_suffix { s.trim_end_matches(c) } else { s };
+    match s.trim_start_matches(c) {
+        // The number is 0.
+        "" if c == '0' => &s[s.len().saturating_sub(1)..],
+        rest => rest,
     }
 }
 
@@ -721,6 +730,15 @@ mod tests {
         assert_eq!(int("'$'0000", Lax, "1234").as_deref(), Some("1234"));
         assert_eq!(int("####    ", Lax, "    3352    ").as_deref(), Some("3352"));
         assert_eq!(int("-###;^###^", Strict, "-123").as_deref(), Some("-123"));
+    }
+
+    #[test]
+    fn digits_as_padding() {
+        use CheckPolicy::*;
+        assert_eq!(int("*0#0000", Strict, "00100").as_deref(), Some("100"));
+        assert_eq!(int("*0#0000", Strict, "-0100").as_deref(), Some("-100"));
+        assert_eq!(int("*0#0000", Strict, "00000").as_deref(), Some("0"));
+        assert_eq!(int("#0 'm'*0", Strict, "20 m000").as_deref(), Some("20"));
     }
 
     #[test]
