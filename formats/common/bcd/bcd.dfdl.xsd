@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Types for binary-coded decimal numbers with two digits per byte. An element that uses one
+     gives its length in bytes with dfdl:length. The root element shows both byte orders. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:bcd="urn:dfdl-rs:formats:bcd"
+           targetNamespace="urn:dfdl-rs:formats:bcd">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="bcd:GeneralFormat" representation="binary" binaryNumberRep="bcd"
+                   lengthKind="explicit" lengthUnits="bytes"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="bcd" dfdl:lengthKind="implicit">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="as_int_be" type="bcd:bcd_be" dfdl:length="4"/>
+        <xs:element name="as_int_le" type="bcd:bcd_le" dfdl:length="4"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- The byte with the highest digits comes first. -->
+  <xs:simpleType name="bcd_be" dfdl:byteOrder="bigEndian">
+    <xs:restriction base="xs:nonNegativeInteger"/>
+  </xs:simpleType>
+
+  <!-- The byte with the lowest digits comes first. -->
+  <xs:simpleType name="bcd_le" dfdl:byteOrder="littleEndian">
+    <xs:restriction base="xs:nonNegativeInteger"/>
+  </xs:simpleType>
+</xs:schema>

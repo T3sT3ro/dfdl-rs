@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="dos_datetime"
+                defaultRoundTrip="onePass">
+  <!-- 2026-12-30 13:37:42 -->
+  <tdml:parserTestCase name="new_year_2026" root="dos_datetime" model="dos_datetime.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">b5 6c 9e 5d</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <dos:dos_datetime xmlns:dos="urn:dfdl-rs:formats:dos_datetime">
+          <time>
+            <minute>37</minute>
+            <hour>13</hour>
+            <second>42</second>
+          </time>
+          <date>
+            <day>30</day>
+            <month>12</month>
+            <year>2026</year>
+          </date>
+        </dos:dos_datetime>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends" root="dos_datetime" model="dos_datetime.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">b5 6c 9e</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
