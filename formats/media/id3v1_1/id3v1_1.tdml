@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="id3v1_1"
+                defaultRoundTrip="onePass">
+  <!-- Made by hand, with a few bytes in place of the MP3 data. -->
+  <tdml:parserTestCase name="tag_v1_1_bin" root="id3v1_1" model="id3v1_1.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">tag_v1_1.bin</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">tag_v1_1.bin.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- The same without the number of a track. -->
+  <tdml:parserTestCase name="tag_v1_bin" root="id3v1_1" model="id3v1_1.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">tag_v1.bin</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">tag_v1.bin.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="no_tag" root="id3v1_1" model="id3v1_1.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

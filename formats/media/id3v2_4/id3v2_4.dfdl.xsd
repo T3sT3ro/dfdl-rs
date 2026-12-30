@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An ID3 tag of version 2.4 at the start of an MP3 file. Frames with text are decoded, unless they
+     are compressed or encrypted, and the content of other frames is given as bytes. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:id3="urn:dfdl-rs:formats:id3v2_4"
+           xmlns:utf16="urn:dfdl-rs:formats:utf16_with_bom"
+           targetNamespace="urn:dfdl-rs:formats:id3v2_4">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:utf16_with_bom"
+             schemaLocation="../../common/utf16_with_bom/utf16_with_bom.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="id3:GeneralFormat" representation="binary" byteOrder="bigEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="id3v2_4">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="header" dfdl:initiator="ID3">
+          <xs:complexType>
+            <xs:sequence>
+            <xs:element name="version_major" type="xs:unsignedByte">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:assert test="{ . eq 4 }" message="The tag does not have version 2.4"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="version_revision" type="xs:unsignedByte"/>
+            <xs:element name="flags">
+              <xs:complexType>
+                <xs:sequence>
+                <xs:element name="flag_unsynchronization" type="id3:flag"/>
+                <xs:element name="flag_headerex" type="id3:flag"/>
+                <xs:element name="flag_experimental" type="id3:flag"/>
+                <xs:element name="flag_footer" type="id3:flag"/>
+                <xs:element name="reserved" type="id3:bits" dfdl:length="4"/>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+            <xs:sequence dfdl:hiddenGroupRef="id3:size"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="body" dfdl:lengthKind="explicit" dfdl:length="{ ../header/size0 * 2097152 + ../header/size1 * 16384 + ../header/size2 * 128 + ../header/size3 }">
+          <xs:complexType>
+            <xs:sequence>
+            <xs:element name="header_ex" type="id3:header_ex" minOccurs="0" dfdl:occursCountKind="expression" dfdl:occursCount="{ if (../../header/flags/flag_headerex) then 1 else 0 }"/>
+            <xs:element name="frames" type="id3:frame" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[A-Z0-9]{4}"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="padding" type="id3:bytes" minOccurs="0"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="footer" type="id3:bytes_with_length" minOccurs="0" dfdl:occursCountKind="expression" dfdl:occursCount="{ if (../header/flags/flag_footer) then 1 else 0 }" dfdl:length="10"/>
+        <!-- The MP3 data -->
+        <xs:element name="rest" type="id3:bytes" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- The length of the body, with 7 bits in each byte. -->
+  <xs:group name="size">
+    <xs:sequence>
+      <xs:element name="size0" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../../body, 'bytes')) idiv 2097152 mod 128 }"/>
+      <xs:element name="size1" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../../body, 'bytes')) idiv 16384 mod 128 }"/>
+      <xs:element name="size2" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../../body, 'bytes')) idiv 128 mod 128 }"/>
+      <xs:element name="size3" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../../body, 'bytes')) idiv 1 mod 128 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="header_ex">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="id3:ex_size"/>
+      <xs:element name="content" type="id3:bytes_with_length" dfdl:length="{ ../ex_size0 * 2097152 + ../ex_size1 * 16384 + ../ex_size2 * 128 + ../ex_size3 - 4 }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="ex_size">
+    <xs:sequence>
+      <xs:element name="ex_size0" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../content, 'bytes') + 4) idiv 2097152 mod 128 }"/>
+      <xs:element name="ex_size1" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../content, 'bytes') + 4) idiv 16384 mod 128 }"/>
+      <xs:element name="ex_size2" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../content, 'bytes') + 4) idiv 128 mod 128 }"/>
+      <xs:element name="ex_size3" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../content, 'bytes') + 4) idiv 1 mod 128 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="frame">
+    <xs:sequence>
+      <xs:element name="id" type="id3:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="id3:frame_size"/>
+      <xs:element name="flags">
+        <xs:complexType>
+          <xs:sequence>
+          <xs:element name="reserved1" type="id3:bits" dfdl:length="1"/>
+          <xs:element name="flag_discard_alter_tag" type="id3:flag"/>
+          <xs:element name="flag_discard_alter_file" type="id3:flag"/>
+          <xs:element name="flag_read_only" type="id3:flag"/>
+          <xs:element name="reserved2" type="id3:bits" dfdl:length="4"/>
+          <xs:element name="reserved3" type="id3:bits" dfdl:length="1"/>
+          <xs:element name="flag_grouping" type="id3:flag"/>
+          <xs:element name="reserved4" type="id3:bits" dfdl:length="2"/>
+          <xs:element name="flag_compressed" type="id3:flag"/>
+          <xs:element name="flag_encrypted" type="id3:flag"/>
+          <xs:element name="flag_unsynchronisation" type="id3:flag"/>
+          <xs:element name="flag_indicator" type="id3:flag"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../size0 * 2097152 + ../size1 * 16384 + ../size2 * 128 + ../size3 }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (fn:substring(../id, 1, 1) eq 'T' and fn:not(../flags/flag_compressed) and fn:not(../flags/flag_encrypted)) then 'text' else 'bytes' }">
+            <xs:element name="text" type="id3:text" dfdl:choiceBranchKey="text"/>
+            <xs:element name="bytes" type="id3:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="frame_size">
+    <xs:sequence>
+      <xs:element name="size0" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../data, 'bytes')) idiv 2097152 mod 128 }"/>
+      <xs:element name="size1" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../data, 'bytes')) idiv 16384 mod 128 }"/>
+      <xs:element name="size2" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../data, 'bytes')) idiv 128 mod 128 }"/>
+      <xs:element name="size3" type="id3:septet"
+                  dfdl:outputValueCalc="{ (dfdl:valueLength(../data, 'bytes')) idiv 1 mod 128 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="text">
+    <xs:sequence>
+      <!-- 0: ISO-8859-1, 1: UTF-16 with a byte order mark, 2: UTF-16BE, 3: UTF-8 -->
+      <xs:element name="encoding" type="xs:unsignedByte"/>
+      <xs:choice dfdl:choiceDispatchKey="{ xs:string(./encoding) }">
+        <xs:element name="latin1" type="xs:string" dfdl:lengthKind="delimited" dfdl:choiceBranchKey="0"/>
+        <xs:element name="utf16" type="utf16:utf16_with_bom" dfdl:choiceBranchKey="1"/>
+        <xs:element name="utf16be" type="xs:string" dfdl:lengthKind="delimited" dfdl:encoding="UTF-16BE" dfdl:choiceBranchKey="2"/>
+        <xs:element name="utf8" type="xs:string" dfdl:lengthKind="delimited" dfdl:encoding="UTF-8" dfdl:choiceBranchKey="3"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- 7 bits in a byte -->
+  <xs:simpleType name="septet" dfdl:lengthKind="explicit" dfdl:length="1">
+    <xs:restriction base="xs:unsignedByte"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="fourcc" dfdl:lengthKind="explicit" dfdl:length="4">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="flag" dfdl:lengthKind="explicit" dfdl:length="1" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits">
+    <xs:restriction base="xs:boolean"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="bits" dfdl:lengthKind="explicit" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits">
+    <xs:restriction base="xs:unsignedInt"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="bytes_with_length" dfdl:lengthKind="explicit">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>

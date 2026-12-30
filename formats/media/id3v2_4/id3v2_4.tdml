@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="id3v2_4"
+                defaultRoundTrip="onePass">
+  <!-- Written by FFmpeg from a generated tone. It also has a tag of version 1.1 at the end. -->
+  <tdml:parserTestCase name="tone_mp3" root="id3v2_4" model="id3v2_4.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">tone.mp3</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">tone.mp3.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="other_version" root="id3v2_4" model="id3v2_4.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">49 44 33 03 00 00 00 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>does not have version 2.4</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

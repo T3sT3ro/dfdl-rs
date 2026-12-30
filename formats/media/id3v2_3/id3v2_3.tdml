@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="id3v2_3"
+                defaultRoundTrip="onePass">
+  <!-- Written by FFmpeg from a generated tone. It also has a tag of version 1.1 at the end. -->
+  <tdml:parserTestCase name="tone_mp3" root="id3v2_3" model="id3v2_3.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">tone.mp3</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">tone.mp3.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="other_version" root="id3v2_3" model="id3v2_3.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">49 44 33 04 00 00 00 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>does not have version 2.3</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_frame" root="id3v2_3" model="id3v2_3.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">49 44 33 03 00 00 00 00 00 0c 54 49 54 32 00 00 00 05 00 00 00 41</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
