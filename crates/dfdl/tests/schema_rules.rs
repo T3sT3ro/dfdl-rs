@@ -230,3 +230,35 @@ fn variable_default_that_needs_a_later_length() {
     let out = compile(body).unwrap().unparse(&input, &dfdl::UnparseOptions::default());
     assert_eq!((out.error, out.data.as_slice()), (None, b"3abc".as_slice()));
 }
+
+/// The default of `copy` reads `base` before the data is processed (spec 7.7.1).
+#[test]
+fn variable_default_that_reads_another_variable() {
+    let body = |statement: &str| {
+        format!(
+            r#"<xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+                 <dfdl:defineVariable name="base" type="xs:int" defaultValue="{{ 5 }}"/>
+                 <dfdl:defineVariable name="copy" type="xs:int" defaultValue="{{ $base }}"/>
+               </xs:appinfo></xs:annotation>
+               <xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:sequence>
+                 <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+                   {statement}
+                 </xs:appinfo></xs:annotation>
+                 <xs:element name="a" type="xs:int" dfdl:inputValueCalc="{{ $base }}"/>
+                 <xs:element name="b" type="xs:int" dfdl:inputValueCalc="{{ $copy }}"/>
+               </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    let set = body(r#"<dfdl:setVariable ref="base">1</dfdl:setVariable>"#);
+    let error = compile(&set).unwrap().parse(b"", &ParseOptions::default()).error.unwrap().to_string();
+    assert!(error.contains("Cannot set variable base after reading the default value"), "{error}");
+
+    let daffodil = compile_with(&set, Profile::Daffodil).unwrap().parse(b"", &ParseOptions::default());
+    let xml = dfdl_xml::infoset_to_xml(&daffodil.infoset, &BTreeMap::new());
+    assert!(xml.contains("<a>1</a>") && xml.contains("<b>5</b>"), "{xml}");
+
+    // A new instance without a default inherits the default that was calculated at the start.
+    let new = r#"<dfdl:newVariableInstance ref="base" defaultValue="{ 7 }"/><dfdl:newVariableInstance ref="copy"/>"#;
+    let xml = parse(&body(new), "");
+    assert!(xml.contains("<a>7</a>") && xml.contains("<b>5</b>"), "{xml}");
+}

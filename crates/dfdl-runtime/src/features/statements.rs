@@ -88,6 +88,27 @@ pub fn read_variable_id(st: &PState<'_>, id: VariableId) -> Result<Value, ExprEr
     Ok(value)
 }
 
+/// Calculates the default values that are expressions, before any data is processed (spec
+/// 7.7.1). This reads the variables that the expressions refer to, so they cannot be set
+/// after it.
+pub fn evaluate_defaults(st: &mut PState<'_>) -> PResult<()> {
+    for (i, def) in st.schema.variables.iter().enumerate() {
+        let Some(default @ Prop::Expr(_)) = &def.default else { continue };
+        if !def.direction.applies(st.unparsing) || st.vars.borrow().defaults[i].is_some() {
+            continue;
+        }
+        let id = VariableId(i as u32);
+        st.vars.borrow_mut().evaluating.push(i);
+        let value = lexical_value(st, id, default, None);
+        st.vars.borrow_mut().evaluating.pop();
+        let value = value.map_err(|e| expr_ctx::expr_err(e, &what(st, id), st.pos).with_loc(&def.loc))?;
+        let vars = st.vars.get_mut();
+        vars.stacks[i][0].value = Some(value.clone());
+        vars.defaults[i] = Some(value);
+    }
+    Ok(())
+}
+
 fn what(st: &PState<'_>, var: VariableId) -> String {
     format!("variable {}", st.schema.variables[var.0 as usize].name)
 }
@@ -125,9 +146,8 @@ pub fn enter_group(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>
                 unknown = value.is_err();
                 value.ok()
             }
-            // Without a default, the instance inherits the value that was provided
-            // externally, if any (spec 7.7.2).
-            None => st.vars.borrow().external.get(nv.var.0 as usize).cloned().flatten(),
+            // Without a default, the instance inherits the default of the variable (spec 7.7.2).
+            None => st.vars.borrow().defaults[nv.var.0 as usize].clone(),
         };
         st.vars.borrow_mut().stacks[nv.var.0 as usize].push(VarInstance { value, set: false, read: false, unknown });
     }

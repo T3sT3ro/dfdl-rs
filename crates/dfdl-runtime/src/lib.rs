@@ -229,7 +229,11 @@ fn unparse_passes(st: &mut PState<'_>, root: ElementId, node: dfdl_core::infoset
     ))
 }
 
+/// Gives the variables the values that the caller provides, and calculates the default values
+/// of the others.
 fn bind_variables(st: &mut PState<'_>, vars: &[ExternalVariable]) -> state::PResult<()> {
+    let count = st.schema.variables.len();
+    st.vars.get_mut().defaults.resize(count, None);
     for b in vars {
         let found = st
             .schema
@@ -257,8 +261,7 @@ fn bind_variables(st: &mut PState<'_>, vars: &[ExternalVariable]) -> state::PRes
         })?;
         let vars = st.vars.get_mut();
         vars.stacks[i][0].value = Some(v.clone());
-        vars.external.resize(vars.stacks.len(), None);
-        vars.external[i] = Some(v);
+        vars.defaults[i] = Some(v);
     }
-    Ok(())
+    features::statements::evaluate_defaults(st)
 }
