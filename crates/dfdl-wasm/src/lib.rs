@@ -8,6 +8,7 @@ mod exports;
 mod json;
 
 use dfdl::{CompileOptions, Diagnostic, Infoset, ParseOptions, Processor, SchemaResolver};
+use dfdl_core::Diagnostics;
 use dfdl_core::infoset::NodeId;
 use dfdl_core::xml::XmlDocument;
 use dfdl_ir::{Content, ElementId, Length, Occurs, Prop, Schema, Term};
@@ -102,7 +103,7 @@ pub fn error_json(message: &str) -> String {
 
 /// Compiles the schema and parses the data. The JSON result has these fields:
 ///
-/// - `errors`: schema definition errors; the other fields are absent if there are any
+/// - `errors`: schema definition errors; the fields after `warnings` are absent if there are any
 /// - `warnings`: schema definition warnings
 /// - `roots`: the names of the global elements
 /// - `schema`: the root element and its terms
@@ -119,11 +120,15 @@ pub fn run(req: &Request) -> String {
     let resolver = dfdl::ChainResolver(vec![&files, &extensions]);
     let compiled = files
         .resolve(&req.main, None)
-        .map_err(|m| vec![Json::Obj(vec![("text", m.into())])])
-        .and_then(|main| Processor::compile(&resolver, main, opts).map_err(|d| d.0.iter().map(diagnostic).collect()));
+        .map_err(|m| Diagnostics(vec![Diagnostic::sde(m)]))
+        .and_then(|main| Processor::compile(&resolver, main, opts));
     let p = match compiled {
         Ok(p) => p,
-        Err(errors) => return Json::Obj(vec![("errors", Json::Arr(errors))]).to_string(),
+        Err(d) => {
+            let errors = d.errors().map(diagnostic).collect();
+            let warnings = d.warnings().map(diagnostic).collect();
+            return Json::Obj(vec![("errors", errors), ("warnings", warnings)]).to_string();
+        }
     };
     let s = p.schema();
     let out = p.parse(&req.data, &ParseOptions::default());
@@ -299,5 +304,22 @@ mod tests {
     fn reports_missing_files() {
         let json = run(&Request { main: "none.xsd".into(), ..Default::default() });
         assert!(json.contains("No schema file 'none.xsd'"), "{json}");
+    }
+
+    #[test]
+    fn separates_errors_from_warnings() {
+        let schema = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+            xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/">
+          <xs:include schemaLocation="org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+          <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:format ref="GeneralFormat" lengthKind="explicit"/>
+          </xs:appinfo></xs:annotation>
+          <xs:element name="word" type="xs:string" dfdl:lenght="3"/>
+        </xs:schema>"#;
+        let json =
+            run(&Request { main: "w.xsd".into(), files: vec![("w.xsd".into(), schema.into())], ..Default::default() });
+        let (errors, warnings) = json.split_once("\"warnings\"").unwrap();
+        assert!(errors.contains("Property length is not defined") && !errors.contains("lenght"), "{json}");
+        assert!(warnings.contains("Did you mean dfdl:length?"), "{json}");
     }
 }
