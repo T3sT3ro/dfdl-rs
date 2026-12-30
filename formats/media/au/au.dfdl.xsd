@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An AU sound file of Sun and NeXT. The samples are given as bytes. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:au="urn:dfdl-rs:formats:au"
+           targetNamespace="urn:dfdl-rs:formats:au">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="au:GeneralFormat" representation="binary" byteOrder="bigEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="au" dfdl:initiator=".snd">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:sequence dfdl:hiddenGroupRef="au:ofs_data"/>
+        <xs:element name="header" dfdl:lengthKind="explicit" dfdl:length="{ ../ofs_data - 8 }">
+          <xs:complexType>
+            <xs:sequence>
+            <!-- 4294967295 if the length was not known -->
+            <xs:element name="data_size" type="xs:unsignedInt"
+                        dfdl:outputValueCalc="{ if (fn:exists(../../data)) then dfdl:valueLength(../../data, 'bytes') else 4294967295 }"/>
+            <xs:element name="encoding" type="xs:unsignedInt"/>
+            <xs:element name="sample_rate" type="xs:unsignedInt"/>
+            <xs:element name="num_channels" type="xs:unsignedInt"/>
+            <xs:element name="comment" type="xs:string" minOccurs="0" dfdl:lengthKind="delimited" dfdl:terminator="%#r00;">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="padding" type="au:bytes" minOccurs="0"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:choice dfdl:choiceDispatchKey="{ if (./header/data_size eq 4294967295) then 'streamed' else 'known' }">
+          <xs:element name="data" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../header/data_size }"
+                      dfdl:choiceBranchKey="known"/>
+          <xs:element name="streamed_data" type="au:bytes" dfdl:choiceBranchKey="streamed"/>
+        </xs:choice>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:group name="ofs_data">
+    <xs:sequence>
+      <xs:element name="ofs_data" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../header, 'bytes') + 8 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>

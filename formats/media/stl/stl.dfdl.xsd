@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A binary STL file, which describes a 3D object by triangles. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:stl="urn:dfdl-rs:formats:stl"
+           targetNamespace="urn:dfdl-rs:formats:stl">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="stl:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="stl">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="header" type="stl:padded_string" dfdl:length="80"/>
+        <xs:sequence dfdl:hiddenGroupRef="stl:num_triangles"/>
+        <xs:element name="triangles" type="stl:triangle" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_triangles }"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:group name="num_triangles">
+    <xs:sequence>
+      <xs:element name="num_triangles" type="xs:unsignedInt"
+                  dfdl:outputValueCalc="{ fn:count(../triangles) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="triangle">
+    <xs:sequence>
+      <xs:element name="normal" type="stl:vec3d"/>
+      <xs:element name="vertices" type="stl:vec3d" minOccurs="3" maxOccurs="3"/>
+      <!-- The color in some programs -->
+      <xs:element name="abr" type="xs:unsignedShort"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="vec3d">
+    <xs:sequence>
+      <xs:element name="x" type="xs:float"/>
+      <xs:element name="y" type="xs:float"/>
+      <xs:element name="z" type="xs:float"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- A string with zeros at the end. -->
+  <xs:simpleType name="padded_string" dfdl:lengthKind="explicit" dfdl:textPadKind="padChar" dfdl:textTrimKind="padChar"
+                 dfdl:textStringPadCharacter="%NUL;" dfdl:textStringJustification="left">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+</xs:schema>

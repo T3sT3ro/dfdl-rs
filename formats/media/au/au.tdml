@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="au"
+                defaultRoundTrip="onePass">
+  <!-- Written by FFmpeg from a generated tone. -->
+  <tdml:parserTestCase name="tone_au" root="au" model="au.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">tone.au</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">tone.au.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Made by hand, without a comment and without the length of the data. -->
+  <tdml:parserTestCase name="streamed_au" root="au" model="au.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">streamed.au</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">streamed.au.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_shorter_than_its_length" root="au" model="au.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">2e 73 6e 64 00 00 00 18 00 00 00 05 00 00 00 01 00 00 1f 40 00 00 00 01 61 62</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

@@ -1,0 +1,26 @@
+<stl:stl xmlns:stl="urn:dfdl-rs:formats:stl">
+  <header>dfdl-rs sample</header>
+  <triangles>
+    <normal>
+      <x>0.0</x>
+      <y>0.0</y>
+      <z>1.0</z>
+    </normal>
+    <vertices>
+      <x>0.0</x>
+      <y>0.0</y>
+      <z>0.0</z>
+    </vertices>
+    <vertices>
+      <x>1.0</x>
+      <y>0.0</y>
+      <z>0.0</z>
+    </vertices>
+    <vertices>
+      <x>0.0</x>
+      <y>1.5</y>
+      <z>0.0</z>
+    </vertices>
+    <abr>0</abr>
+  </triangles>
+</stl:stl>
