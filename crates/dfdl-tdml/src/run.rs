@@ -40,6 +40,10 @@ pub fn find_files(p: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
+/// The stack of each thread. Schemas with deeply nested types need more than the default of
+/// 2 MiB in debug builds.
+const STACK_SIZE: usize = 16 << 20;
+
 impl Runner {
     /// Runs the test cases whose names `filter` accepts, one file per thread. The results
     /// are sorted by path.
@@ -49,13 +53,14 @@ impl Runner {
         let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         std::thread::scope(|s| {
             for _ in 0..workers {
-                s.spawn(|| {
+                let work = || {
                     loop {
                         let Some(path) = queue.lock().unwrap().next() else { break };
                         let results = Suite::load(path).map(|suite| self.run(&suite, filter));
                         done.lock().unwrap().push(SuiteResult { path: path.clone(), results });
                     }
-                });
+                };
+                std::thread::Builder::new().stack_size(STACK_SIZE).spawn_scoped(s, work).expect("a thread can start");
             }
         });
         let mut done = done.into_inner().unwrap();
