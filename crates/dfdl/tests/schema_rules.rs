@@ -100,3 +100,17 @@ fn zero_rep_with_whitespace_classes() {
     assert!(parse(body, "Z  Z").contains(">0<"));
     assert!(parse(body, "ZZ").contains(">0<"));
 }
+
+/// Spec 12.1.2.
+#[test]
+fn text_with_an_alignment_of_one_bit() {
+    let element = |encoding: &str| {
+        format!(r#"<xs:element name="r" type="xs:string" dfdl:length="1" dfdl:alignmentUnits="bits" {encoding}/>"#)
+    };
+    let e = compile_error(&element(""));
+    assert!(e.contains("must be a multiple of the alignment that encoding UTF-8 requires"), "{e}");
+    compile(&element(
+        r#"dfdl:encoding="X-DFDL-US-ASCII-7-BIT-PACKED" dfdl:lengthUnits="characters" dfdl:fillByte="%#r20;""#,
+    ))
+    .unwrap();
+}

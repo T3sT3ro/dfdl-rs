@@ -162,11 +162,11 @@ pub fn lower(
 }
 
 /// The alignment of text content must be a multiple of the alignment that its encoding
-/// requires (spec 12.1.2). An alignment of 1 is no alignment.
+/// requires (spec 12.1.2).
 fn check_text_alignment(ps: &PropSet, c: &TermCommon, cs: Charset) -> Result<(), Diagnostic> {
     let declared = ps.get("alignment").is_some_and(|v| v.value.trim() != "implicit");
     let mandatory = if cs.is_bit_packed() { 1 } else { 8 };
-    if declared && c.alignment_bits != 1 && !c.alignment_bits.is_multiple_of(mandatory) {
+    if declared && !c.alignment_bits.is_multiple_of(mandatory) {
         return Err(ps.sde(format!(
             "The alignment ({} bits) must be a multiple of the alignment that encoding {} requires ({mandatory} bits) for textual data",
             c.alignment_bits,
