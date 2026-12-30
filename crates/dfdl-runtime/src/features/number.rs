@@ -8,6 +8,7 @@ use dfdl_core::infoset::NodeId;
 use dfdl_core::props::{CheckPolicy, TextNumberRep, ZonedSignStyle};
 use dfdl_core::value::check_integer_range;
 use dfdl_core::{PrimType, Value};
+use dfdl_io::{CharTable, Charset};
 use dfdl_ir::Prop;
 use dfdl_ir::number_pattern::{Affix, NumberPattern, PadPosition};
 use dfdl_ir::text::{self, TextNumber};
@@ -20,10 +21,13 @@ pub struct Symbols {
     pub decimal: Option<char>,
     pub grouping: Option<char>,
     pub exponent: Option<String>,
+    /// The encoding, if it is based on EBCDIC. The zone nibble of the byte with the sign then
+    /// gives the sign, and dfdl:textZonedSignStyle does not apply (spec 13.6).
+    pub ebcdic: Option<&'static CharTable>,
 }
 
 /// Evaluates the separator properties of `n` for the element `node`.
-pub fn symbols(st: &PState<'_>, n: &TextNumber, node: NodeId, what: &str) -> PResult<Symbols> {
+pub fn symbols(st: &PState<'_>, n: &TextNumber, charset: Charset, node: NodeId, what: &str) -> PResult<Symbols> {
     let cur = Some(NodeRef::Real(node));
     let sep = |p: &Option<Prop<char>>, name: &str| -> PResult<Option<char>> {
         p.as_ref()
@@ -49,14 +53,14 @@ pub fn symbols(st: &PState<'_>, n: &TextNumber, node: NodeId, what: &str) -> PRe
         text::check_distinct(n, decimal.map(String::from), grouping.map(String::from), exponent.clone())
             .map_err(|m| st.sde(what, m))?;
     }
-    Ok(Symbols { decimal, grouping, exponent })
+    Ok(Symbols { decimal, grouping, exponent, ebcdic: charset.ebcdic() })
 }
 
 /// Converts the text of a number to its value.
 pub fn parse(text: &str, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Result<Value, String> {
     let fail = || format!("Unable to parse {prim} from text '{text}'");
     if n.rep == TextNumberRep::Zoned {
-        return parse_zoned(text, prim, n).map_err(|m| format!("{}: {m}", fail()));
+        return parse_zoned(text, prim, n, sym.ebcdic).map_err(|m| format!("{}: {m}", fail()));
     }
     if n.base != 10 {
         return parse_base(text, prim, n.base);
@@ -354,7 +358,7 @@ fn parse_base(text: &str, prim: PrimType, base: u32) -> Result<Value, String> {
 
 /// Zoned decimal: the sign is overpunched in the first or last digit (textZonedSignStyle).
 /// Returns why the text is not a zoned number.
-fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber) -> Result<Value, String> {
+fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber, ebcdic: Option<&CharTable>) -> Result<Value, String> {
     let chars: Vec<char> = text.chars().collect();
     let sign_first = n.pattern_text.trim_start().starts_with('+');
     let idx = if sign_first { 0 } else { chars.len().checked_sub(1).ok_or("there are no digits")? };
@@ -362,7 +366,10 @@ fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber) -> Result<Value, Stri
     let mut neg = false;
     for (i, c) in chars.iter().enumerate() {
         if i == idx {
-            let unpunched = if n.zoned_ebcdic { unpunch_ebcdic(*c) } else { unpunch(*c, n.zoned_sign_style) };
+            let unpunched = match ebcdic {
+                Some(page) => unpunch_ebcdic(*c, page),
+                None => unpunch(*c, n.zoned_sign_style),
+            };
             let (d, ng) = unpunched
                 .ok_or_else(|| format!("Invalid zoned digit '{c}': it is not a digit with an overpunched sign"))?;
             neg = ng;
@@ -387,7 +394,7 @@ fn parse_zoned(text: &str, prim: PrimType, n: &TextNumber) -> Result<Value, Stri
 }
 
 /// Formats a zoned decimal (unparsing), the inverse of [`parse_zoned`].
-fn format_zoned(d: &BigDecimal, n: &TextNumber) -> Result<String, String> {
+fn format_zoned(d: &BigDecimal, n: &TextNumber, ebcdic: Option<&CharTable>) -> Result<String, String> {
     let scaled = d * pow10(n.pattern.virtual_decimals);
     let (int, exp) = scaled.with_scale(0).as_bigint_and_exponent();
     if BigDecimal::new(int.clone(), exp) != scaled {
@@ -406,9 +413,12 @@ fn format_zoned(d: &BigDecimal, n: &TextNumber) -> Result<String, String> {
         None
     };
     match sign_at {
-        // In EBCDIC, the zone nibbles C and D give the characters of 'asciiTranslatedEBCDIC'.
-        Some(i) if n.zoned_ebcdic => chars[i] = punch(chars[i], neg, ZonedSignStyle::AsciiTranslatedEbcdic),
-        Some(i) => chars[i] = punch(chars[i], neg, n.zoned_sign_style),
+        Some(i) => {
+            chars[i] = match ebcdic {
+                Some(page) => punch_ebcdic(chars[i], neg, page),
+                None => punch(chars[i], neg, n.zoned_sign_style),
+            }
+        }
         None if neg => return Err(format!("The negative value {d} needs a '+' in the textNumberPattern")),
         None => {}
     }
@@ -431,12 +441,17 @@ fn punch(digit: char, neg: bool, style: ZonedSignStyle) -> char {
     }
 }
 
+/// The character of a digit with its sign in EBCDIC: the zone nibble is C (positive) or D
+/// (negative).
+fn punch_ebcdic(digit: char, neg: bool, page: &CharTable) -> char {
+    let zone = if neg { 0xD0 } else { 0xC0 };
+    page.chars[zone | (digit as usize & 0xF)]
+}
+
 /// The digit and sign of a character in EBCDIC: the zone nibbles B and D are negative, and
 /// A, C, E and F are positive.
-fn unpunch_ebcdic(c: char) -> Option<(char, bool)> {
-    let mut byte = None;
-    dfdl_io::Charset::Ibm037.encode(c, |unit, _| byte = Some(unit));
-    let b = byte?;
+fn unpunch_ebcdic(c: char, page: &CharTable) -> Option<(char, bool)> {
+    let b = page.chars.iter().position(|x| *x == c)?;
     let (zone, digit) = (b >> 4, b & 0xF);
     // The zone of the sign digit is C (positive), B or D (negative), or F (no sign).
     if digit > 9 || !matches!(zone, 0xB | 0xC | 0xD | 0xF) {
@@ -487,7 +502,7 @@ pub fn format(v: &Value, prim: PrimType, n: &TextNumber, sym: &Symbols) -> Resul
     }
     let d = to_decimal(v).ok_or_else(|| format!("Cannot format {} as {prim}", v.prim_type()))?;
     if n.rep == TextNumberRep::Zoned {
-        return format_zoned(&d, n);
+        return format_zoned(&d, n, sym.ebcdic);
     }
     if n.base != 10 {
         let i = d.as_bigint_and_exponent();
@@ -709,12 +724,11 @@ mod tests {
             ignore_case: false,
             rounding: None,
             zoned_sign_style: ZonedSignStyle::AsciiStandard,
-            zoned_ebcdic: false,
         }
     }
 
     fn int(pattern: &str, check: CheckPolicy, text: &str) -> Option<String> {
-        let sym = Symbols { decimal: Some('.'), grouping: Some(','), exponent: Some("E".into()) };
+        let sym = Symbols { decimal: Some('.'), grouping: Some(','), exponent: Some("E".into()), ebcdic: None };
         parse(text, PrimType::Int, &tn(pattern, check), &sym).ok().map(|v| v.to_canonical_string())
     }
 
@@ -761,16 +775,24 @@ mod tests {
 
     #[test]
     fn zoned_signs_in_ebcdic() {
-        // The characters of the bytes D9, C0, B5 and 81 in EBCDIC code page 037.
-        assert_eq!(unpunch_ebcdic('R'), Some(('9', true)));
-        assert_eq!(unpunch_ebcdic('{'), Some(('0', false)));
-        assert_eq!(unpunch_ebcdic('§'), Some(('5', true)));
-        assert_eq!(unpunch_ebcdic('a'), None);
+        let page = |name| Charset::from_name(name).unwrap().ebcdic().unwrap();
+        // The characters of the bytes D9, C0, B5 and 81.
+        let us = page("IBM037");
+        assert_eq!(unpunch_ebcdic('R', us), Some(('9', true)));
+        assert_eq!(unpunch_ebcdic('{', us), Some(('0', false)));
+        assert_eq!(unpunch_ebcdic('§', us), Some(('5', true)));
+        assert_eq!(unpunch_ebcdic('a', us), None);
+        // C0 and D0 are letters in German.
+        let german = page("IBM273");
+        assert_eq!((punch_ebcdic('0', false, german), punch_ebcdic('0', true, german)), ('ä', 'ü'));
+        assert_eq!(unpunch_ebcdic('ä', german), Some(('0', false)));
+        assert_eq!(unpunch_ebcdic('ü', german), Some(('0', true)));
+        assert_eq!(unpunch_ebcdic('{', german), None);
     }
 
     #[test]
     fn engineering_notation() {
-        let sym = Symbols { decimal: Some('.'), grouping: Some(','), exponent: Some("E".into()) };
+        let sym = Symbols { decimal: Some('.'), grouping: Some(','), exponent: Some("E".into()), ebcdic: None };
         let f = |pattern: &str, v: &str| {
             let v = Value::Decimal(BigDecimal::from_str(v).unwrap());
             format(&v, PrimType::Decimal, &tn(pattern, CheckPolicy::Strict), &sym).unwrap()

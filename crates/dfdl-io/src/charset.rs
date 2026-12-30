@@ -8,6 +8,7 @@ use crate::{BitOrder, BitReader};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+mod pages;
 mod tables;
 
 /// A supported character set encoding.
@@ -20,8 +21,6 @@ pub enum Charset {
     Utf16Le,
     Utf32Be,
     Utf32Le,
-    /// EBCDIC code page 037 (IANA name EBCDIC-CP-US).
-    Ibm037,
     /// X-DFDL-US-ASCII-7-BIT-PACKED (spec 33.4).
     UsAscii7BitPacked,
     /// X-DFDL-US-ASCII-6-BIT-PACKED (spec 33.5).
@@ -136,18 +135,20 @@ pub enum Decoded {
 const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
 
 impl Charset {
-    /// Looks up an encoding by name. Names are case-insensitive (spec 11).
+    /// Looks up an encoding by its IANA name, CCSID or DFDL name. Names are case-insensitive
+    /// (spec 11).
     pub fn from_name(name: &str) -> Option<Charset> {
         let n = name.trim().to_ascii_uppercase();
         Some(match n.as_str() {
-            "US-ASCII" | "ASCII" | "ISO646-US" | "ANSI_X3.4-1968" | "CP367" | "IBM367" => Charset::UsAscii,
-            "ISO-8859-1" | "ISO8859-1" | "ISO_8859-1" | "LATIN1" | "L1" | "CP819" | "IBM819" => Charset::Iso8859_1,
+            "US-ASCII" | "ASCII" | "ISO646-US" | "ANSI_X3.4-1968" | "ANSI_X3.4-1986" | "ISO_646.IRV:1991"
+            | "ISO-IR-6" | "US" | "CSASCII" => Charset::UsAscii,
+            "ISO-8859-1" | "ISO8859-1" | "ISO_8859-1" | "ISO_8859-1:1987" | "ISO-IR-100" | "LATIN1" | "L1"
+            | "CSISOLATIN1" => Charset::Iso8859_1,
             "UTF-8" | "UTF8" => Charset::Utf8,
             "UTF-16" | "UTF-16BE" | "UTF16" | "UTF16BE" => Charset::Utf16Be,
             "UTF-16LE" | "UTF16LE" => Charset::Utf16Le,
             "UTF-32" | "UTF-32BE" | "UTF32" | "UTF32BE" => Charset::Utf32Be,
             "UTF-32LE" | "UTF32LE" => Charset::Utf32Le,
-            "EBCDIC-CP-US" | "IBM037" | "CP037" | "IBM-037" | "CCSID037" | "EBCDIC-US" => Charset::Ibm037,
             "X-DFDL-US-ASCII-7-BIT-PACKED" => Charset::UsAscii7BitPacked,
             "X-DFDL-US-ASCII-6-BIT-PACKED" | "X-DFDL-US-ASCII-6-BIT-PACKED-LSB-FIRST" => Charset::UsAscii6BitPacked,
             "X-DFDL-HEX-MSBF" => Charset::Radix { bits: 4, bit_order: BitOrder::MostSignificantBitFirst },
@@ -158,8 +159,40 @@ impl Charset {
             "X-DFDL-BASE4-LSBF" => Charset::Radix { bits: 2, bit_order: BitOrder::LeastSignificantBitFirst },
             "X-DFDL-BITS-MSBF" => Charset::Radix { bits: 1, bit_order: BitOrder::MostSignificantBitFirst },
             "X-DFDL-BITS-LSBF" => Charset::Radix { bits: 1, bit_order: BitOrder::LeastSignificantBitFirst },
-            _ => return tables::TABLES.iter().find(|t| t.name.eq_ignore_ascii_case(&n)).map(|t| Charset::Table(t)),
+            _ => {
+                let table = tables::TABLES.iter().copied().find(|t| t.name.eq_ignore_ascii_case(&n));
+                let table = table.or_else(|| pages::by_name(&n));
+                return table.map(Charset::Table).or_else(|| Charset::from_ccsid(&n));
+            }
         })
+    }
+
+    /// Looks up an encoding by its CCSID: a decimal number (spec 11), which can also follow
+    /// "CCSID", "CP" or "IBM", as in many IANA names.
+    fn from_ccsid(name: &str) -> Option<Charset> {
+        let number = ["CCSID", "CP", "IBM-", "IBM"].iter().find_map(|p| name.strip_prefix(p)).unwrap_or(name);
+        if !number.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        // UTF-8, UTF-16 and UTF-32 have a second CCSID, which adds the private use area of IBM.
+        Some(match number.parse().ok()? {
+            367 => Charset::UsAscii,
+            819 => Charset::Iso8859_1,
+            1208 | 1209 => Charset::Utf8,
+            1200 | 1201 => Charset::Utf16Be,
+            1202 | 1203 => Charset::Utf16Le,
+            1232 | 1233 => Charset::Utf32Be,
+            1234 | 1235 => Charset::Utf32Le,
+            n => return pages::by_ccsid(n).map(Charset::Table),
+        })
+    }
+
+    /// The characters of the encoding if it is based on EBCDIC, where the digits are F0 to F9.
+    pub fn ebcdic(self) -> Option<&'static CharTable> {
+        match self {
+            Charset::Table(t) if t.bits == 8 && t.chars[0xF0] == '0' && t.chars[0xF9] == '9' => Some(t),
+            _ => None,
+        }
     }
 
     /// The canonical name of the encoding.
@@ -172,7 +205,6 @@ impl Charset {
             Charset::Utf16Le => "UTF-16LE",
             Charset::Utf32Be => "UTF-32BE",
             Charset::Utf32Le => "UTF-32LE",
-            Charset::Ibm037 => "EBCDIC-CP-US",
             Charset::UsAscii7BitPacked => "X-DFDL-US-ASCII-7-BIT-PACKED",
             Charset::UsAscii6BitPacked => "X-DFDL-US-ASCII-6-BIT-PACKED",
             Charset::Radix { bits: 4, bit_order: BitOrder::MostSignificantBitFirst } => "X-DFDL-HEX-MSBF",
@@ -190,7 +222,7 @@ impl Charset {
     /// The width of every character in bits, or `None` for variable-width encodings.
     pub fn fixed_width(self) -> Option<u32> {
         match self {
-            Charset::UsAscii | Charset::Iso8859_1 | Charset::Ibm037 => Some(8),
+            Charset::UsAscii | Charset::Iso8859_1 => Some(8),
             Charset::Utf8 => None,
             // Surrogate pairs make UTF-16 variable unless dfdl:utf16Width is 'fixed'.
             Charset::Utf16Be | Charset::Utf16Le => Some(16),
@@ -205,10 +237,7 @@ impl Charset {
     /// The narrowest character width in bits; also the mandatory alignment of text in
     /// this encoding is related to this value (spec 12.1.2).
     pub fn min_width(self) -> u32 {
-        match self {
-            Charset::Utf8 => 8,
-            other => other.fixed_width().unwrap(),
-        }
+        self.fixed_width().unwrap_or(8)
     }
 
     /// True for encodings whose characters are not whole bytes.
@@ -250,10 +279,6 @@ impl Charset {
             },
             Charset::Iso8859_1 => match byte(0) {
                 Some(b) => Decoded::Char(b as u8 as char, 8),
-                None => Decoded::Truncated(avail as u32),
-            },
-            Charset::Ibm037 => match byte(0) {
-                Some(b) => Decoded::Char(IBM037_TO_UNICODE[b as usize], 8),
                 None => Decoded::Truncated(avail as u32),
             },
             Charset::Utf8 => decode_utf8(r, pos, bo, avail),
@@ -341,13 +366,6 @@ impl Charset {
                     false
                 }
             }
-            Charset::Ibm037 => match IBM037_TO_UNICODE.iter().position(|x| *x == c) {
-                Some(b) => {
-                    emit(b as u32, 8);
-                    true
-                }
-                None => false,
-            },
             Charset::Utf8 => {
                 let mut buf = [0u8; 4];
                 for b in c.encode_utf8(&mut buf).bytes() {
@@ -419,7 +437,6 @@ impl Charset {
         }
     }
 
-    /// The number of bits needed to encode `c`, or `None` if it cannot be encoded.
     /// The character that replaces a character that the encoding does not have, when
     /// unparsing with dfdl:encodingErrorPolicy 'replace' (spec 11.2). `None` if the encoding
     /// defines no such character.
@@ -432,6 +449,7 @@ impl Charset {
         }
     }
 
+    /// The number of bits needed to encode `c`, or `None` if it cannot be encoded.
     pub fn encoded_bits(self, c: char) -> Option<u32> {
         let mut n = 0;
         if self.encode(c, |_, w| n += w) { Some(n) } else { None }
@@ -467,41 +485,6 @@ fn decode_utf8(r: &BitReader<'_>, pos: u64, bo: BitOrder, avail: u64) -> Decoded
 
 /// X-DFDL-US-ASCII-6-BIT-PACKED translation table (spec 33.5.2).
 const ASCII_6BIT: [u8; 64] = *b"@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_ !\"#$%&'()*+,-./0123456789:;<=>?";
-
-/// EBCDIC code page 037 to Unicode.
-const IBM037_TO_UNICODE: [char; 256] = {
-    const T: [u16; 256] = [
-        0x0000, 0x0001, 0x0002, 0x0003, 0x009C, 0x0009, 0x0086, 0x007F, 0x0097, 0x008D, 0x008E, 0x000B, 0x000C, 0x000D,
-        0x000E, 0x000F, 0x0010, 0x0011, 0x0012, 0x0013, 0x009D, 0x0085, 0x0008, 0x0087, 0x0018, 0x0019, 0x0092, 0x008F,
-        0x001C, 0x001D, 0x001E, 0x001F, 0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x000A, 0x0017, 0x001B, 0x0088, 0x0089,
-        0x008A, 0x008B, 0x008C, 0x0005, 0x0006, 0x0007, 0x0090, 0x0091, 0x0016, 0x0093, 0x0094, 0x0095, 0x0096, 0x0004,
-        0x0098, 0x0099, 0x009A, 0x009B, 0x0014, 0x0015, 0x009E, 0x001A, 0x0020, 0x00A0, 0x00E2, 0x00E4, 0x00E0, 0x00E1,
-        0x00E3, 0x00E5, 0x00E7, 0x00F1, 0x00A2, 0x002E, 0x003C, 0x0028, 0x002B, 0x007C, 0x0026, 0x00E9, 0x00EA, 0x00EB,
-        0x00E8, 0x00ED, 0x00EE, 0x00EF, 0x00EC, 0x00DF, 0x0021, 0x0024, 0x002A, 0x0029, 0x003B, 0x00AC, 0x002D, 0x002F,
-        0x00C2, 0x00C4, 0x00C0, 0x00C1, 0x00C3, 0x00C5, 0x00C7, 0x00D1, 0x00A6, 0x002C, 0x0025, 0x005F, 0x003E, 0x003F,
-        0x00F8, 0x00C9, 0x00CA, 0x00CB, 0x00C8, 0x00CD, 0x00CE, 0x00CF, 0x00CC, 0x0060, 0x003A, 0x0023, 0x0040, 0x0027,
-        0x003D, 0x0022, 0x00D8, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066, 0x0067, 0x0068, 0x0069, 0x00AB, 0x00BB,
-        0x00F0, 0x00FD, 0x00FE, 0x00B1, 0x00B0, 0x006A, 0x006B, 0x006C, 0x006D, 0x006E, 0x006F, 0x0070, 0x0071, 0x0072,
-        0x00AA, 0x00BA, 0x00E6, 0x00B8, 0x00C6, 0x00A4, 0x00B5, 0x007E, 0x0073, 0x0074, 0x0075, 0x0076, 0x0077, 0x0078,
-        0x0079, 0x007A, 0x00A1, 0x00BF, 0x00D0, 0x00DD, 0x00DE, 0x00AE, 0x005E, 0x00A3, 0x00A5, 0x00B7, 0x00A9, 0x00A7,
-        0x00B6, 0x00BC, 0x00BD, 0x00BE, 0x005B, 0x005D, 0x00AF, 0x00A8, 0x00B4, 0x00D7, 0x007B, 0x0041, 0x0042, 0x0043,
-        0x0044, 0x0045, 0x0046, 0x0047, 0x0048, 0x0049, 0x00AD, 0x00F4, 0x00F6, 0x00F2, 0x00F3, 0x00F5, 0x007D, 0x004A,
-        0x004B, 0x004C, 0x004D, 0x004E, 0x004F, 0x0050, 0x0051, 0x0052, 0x00B9, 0x00FB, 0x00FC, 0x00F9, 0x00FA, 0x00FF,
-        0x005C, 0x00F7, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057, 0x0058, 0x0059, 0x005A, 0x00B2, 0x00D4, 0x00D6, 0x00D2,
-        0x00D3, 0x00D5, 0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037, 0x0038, 0x0039, 0x00B3, 0x00DB,
-        0x00DC, 0x00D9, 0x00DA, 0x009F,
-    ];
-    let mut out = ['\0'; 256];
-    let mut i = 0;
-    while i < 256 {
-        out[i] = match char::from_u32(T[i] as u32) {
-            Some(c) => c,
-            None => '\u{FFFD}',
-        };
-        i += 1;
-    }
-    out
-};
 
 #[cfg(test)]
 mod tests {
@@ -547,7 +530,8 @@ mod tests {
     #[test]
     fn ebcdic_letters() {
         let msb = BitOrder::MostSignificantBitFirst;
-        assert_eq!(decode_all(Charset::Ibm037, &[0xC1, 0xC2, 0xF1, 0x40], msb), "AB1 ");
+        let cs = Charset::from_name("ebcdic-cp-us").unwrap();
+        assert_eq!(decode_all(cs, &[0xC1, 0xC2, 0xF1, 0x40], msb), "AB1 ");
     }
 
     #[test]
@@ -585,5 +569,47 @@ mod tests {
         // Code unit 27 of DFI 1661 is not a character.
         let dfi = Charset::from_name("X-DFDL-5-BIT-DFI-1661-DUI-001").unwrap();
         assert_eq!(dfi.decode(&BitReader::with_bit_len(&[27], 5), 0, msb), Decoded::Malformed(5));
+    }
+
+    fn encoded(cs: Charset, s: &str) -> Option<Vec<u8>> {
+        let mut out = vec![];
+        s.chars().all(|c| cs.encode(c, |unit, _| out.push(unit as u8))).then_some(out)
+    }
+
+    #[test]
+    fn names_and_ccsids() {
+        let name = |n: &str| Charset::from_name(n).map(Charset::name);
+        for (names, expected) in [
+            (["ebcdic-cp-us", "CP037", "37"], "IBM037"),
+            (["IBM01140", "ccsid01140", "1140"], "IBM01140"),
+            (["cp1252", "windows-1252", "5348"], "windows-1252"),
+            (["latin2", "ISO_8859-2:1987", "912"], "ISO-8859-2"),
+            (["ibm850", "cp850", "850"], "IBM850"),
+            (["UTF-8", "utf-8", "1208"], "UTF-8"),
+            (["UTF-16", "utf-16be", "1200"], "UTF-16BE"),
+            (["ascii", "us-ascii", "367"], "US-ASCII"),
+        ] {
+            assert_eq!(names.map(name), [Some(expected); 3], "{names:?}");
+        }
+        for unknown in ["", "0", "IBM", "CP", "99999", "99999999999", "ISO-8859-12", "ISO-2022-JP", "-37"] {
+            assert_eq!(name(unknown), None, "{unknown}");
+        }
+        let mut all: Vec<_> = pages::PAGES.iter().flat_map(|p| [&[p.table.name], p.aliases].concat()).collect();
+        assert!(all.iter().all(|n| name(n).is_some()));
+        all.sort();
+        assert!(all.windows(2).all(|w| w[0] != w[1]), "a name stands for one page");
+    }
+
+    #[test]
+    fn ebcdic_pages() {
+        let page = |n: &str| Charset::from_name(n).unwrap();
+        assert_eq!(
+            encoded(page("IBM273"), "Größe [1]"),
+            Some(vec![0xC7, 0x99, 0x6A, 0xA1, 0x85, 0x40, 0x63, 0xF1, 0xFC])
+        );
+        assert_eq!(encoded(page("IBM1047"), "[1]"), Some(vec![0xAD, 0xF1, 0xBD]));
+        assert_eq!((encoded(page("IBM037"), "€"), encoded(page("IBM01140"), "€")), (None, Some(vec![0x9F])));
+        assert!(page("IBM500").ebcdic().is_some());
+        assert!(page("IBM850").ebcdic().is_none() && Charset::UsAscii.ebcdic().is_none());
     }
 }
