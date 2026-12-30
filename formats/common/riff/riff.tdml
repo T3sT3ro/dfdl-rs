@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="riff"
+                defaultRoundTrip="onePass">
+  <!-- An INFO list with two strings, and lists on three levels. -->
+  <tdml:parserTestCase name="nested_lists" root="riff" model="riff.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 49 46 46 70 00 00 00 54 45 53 54 4c 49 53 54 2a 00 00 00 49 4e 46 4f
+                                       49 4e 41 4d 0b 00 00 00 5a 61 c5 bc c3 b3 c5 82 c4 87 00 00 49 53 46 54
+                                       09 00 00 00 64 66 64 6c 2d 72 73 00 00 00 4c 49 53 54 32 00 00 00 6c 76
+                                       6c 31 4c 49 53 54 1a 00 00 00 6c 76 6c 32 4c 49 53 54 0e 00 00 00 6c 76
+                                       6c 33 64 61 74 61 01 00 00 00 01 00 6f 64 64 20 03 00 00 00 01 02 03 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <riff:riff xmlns:riff="urn:dfdl-rs:formats:riff">
+          <id>RIFF</id>
+          <data>
+            <form_type>TEST</form_type>
+            <subchunks>
+              <id>LIST</id>
+              <data>
+                <list>
+                  <form_type>INFO</form_type>
+                  <info_subchunks>
+                    <id>INAM</id>
+                    <data>
+                      <string>Zażółć</string>
+                    </data>
+                  </info_subchunks>
+                  <info_subchunks>
+                    <id>ISFT</id>
+                    <data>
+                      <string>dfdl-rs</string>
+                      <rest>00</rest>
+                    </data>
+                  </info_subchunks>
+                </list>
+              </data>
+            </subchunks>
+            <subchunks>
+              <id>LIST</id>
+              <data>
+                <list>
+                  <form_type>lvl1</form_type>
+                  <subchunks>
+                    <id>LIST</id>
+                    <data>
+                      <list>
+                        <form_type>lvl2</form_type>
+                        <subchunks>
+                          <id>LIST</id>
+                          <data>
+                            <list>
+                              <form_type>lvl3</form_type>
+                              <bytes>64617461010000000100</bytes>
+                            </list>
+                          </data>
+                        </subchunks>
+                      </list>
+                    </data>
+                  </subchunks>
+                  <subchunks>
+                    <id>odd </id>
+                    <data>
+                      <bytes>010203</bytes>
+                    </data>
+                  </subchunks>
+                </list>
+              </data>
+            </subchunks>
+          </data>
+        </riff:riff>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="no_riff_chunk" root="riff" model="riff.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 49 46 58 00 00 00 04 54 45 53 54</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>does not start with a RIFF chunk</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="length_beyond_the_end" root="riff" model="riff.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">52 49 46 46 08 00 00 00 54 45 53 54</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
