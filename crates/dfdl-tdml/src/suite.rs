@@ -29,7 +29,8 @@ pub enum RoundTrip {
     /// Parser test cases unparse the infoset, parse that data again and compare the
     /// infoset with the expected infoset.
     TwoPass,
-    /// Like `TwoPass`, then unparse again and compare the data with the first unparse.
+    /// Like `TwoPass`, then unparse again and compare the data with the first unparse. The
+    /// infoset of the first parse can differ from the expected infoset.
     ThreePass,
 }
 
@@ -187,7 +188,9 @@ impl Suite {
                     suite.configs.insert(name, read_config(n));
                 }
                 "parserTestCase" | "unparserTestCase" => {
-                    suite.tests.push(test_case(n, path, &default_validation, default_round_trip, &default_impls));
+                    let mut t = test_case(n, path, &default_validation, default_round_trip, &default_impls);
+                    t.config = t.config.or_else(|| root.attribute("defaultConfig").map(str::to_string));
+                    suite.tests.push(t);
                 }
                 _ => {}
             }

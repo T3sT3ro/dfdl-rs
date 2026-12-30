@@ -263,7 +263,10 @@ impl Runner {
         let as_xml = |decl| processor.is_string_as_xml(decl);
         let expected = match &t.infoset {
             Some(Ok(e)) => {
-                if let Err(m) = compare::compare(&out.infoset, e, &opts.blobs, &as_xml) {
+                // With three passes, the infoset is the one of the second parse.
+                if t.round_trip != RoundTrip::ThreePass
+                    && let Err(m) = compare::compare(&out.infoset, e, &opts.blobs, &as_xml)
+                {
                     return (Status::Fail, m);
                 }
                 Some(e)
