@@ -363,7 +363,7 @@ fn simple(
                     return Err(st.pe_for(what, format!("Unable to parse {} from empty string", s.prim)));
                 }
             } else {
-                text::convert(st, s.prim, rep, trimmed, node, what)?
+                text::convert(st, s.prim, rep, tc.charset, trimmed, node, what)?
             }
         }
         Representation::Binary => match region {
@@ -711,7 +711,7 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
             Representation::Text => {
                 let tc = tc.expect("checked above");
                 let rep = s.text.as_ref().expect("text representation");
-                let mut text = text::format(st, s.prim, rep, &v, node, what)?;
+                let mut text = text::format(st, s.prim, rep, tc.charset, &v, node, what)?;
                 if let (Length::Delimited, Some(es)) = (&e.length, &rep.escape_scheme) {
                     let (esc, esc_esc) = escape_chars(st, e, s, node)?;
                     text = markup::escape(st, &text, es, esc, esc_esc);

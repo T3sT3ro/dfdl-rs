@@ -7,6 +7,7 @@ use crate::state::{PResult, PState};
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::Justification;
 use dfdl_core::{PrimType, Value};
+use dfdl_io::Charset;
 use dfdl_ir::TextRep;
 use dfdl_ir::text::Padding;
 
@@ -69,7 +70,15 @@ pub fn trim<'s>(s: &'s str, p: &Padding) -> &'s str {
 }
 
 /// Converts the text of a simple element to its typed value.
-pub fn convert(st: &PState<'_>, prim: PrimType, rep: &TextRep, text: &str, node: NodeId, what: &str) -> PResult<Value> {
+pub fn convert(
+    st: &PState<'_>,
+    prim: PrimType,
+    rep: &TextRep,
+    charset: Charset,
+    text: &str,
+    node: NodeId,
+    what: &str,
+) -> PResult<Value> {
     let fail = |m: String| st.pe_for(what, m);
     match prim {
         PrimType::String => Ok(Value::String(text.to_string())),
@@ -99,7 +108,7 @@ pub fn convert(st: &PState<'_>, prim: PrimType, rep: &TextRep, text: &str, node:
         }
         p if p.is_numeric() => {
             let n = rep.number.as_ref().expect("text numbers have number properties");
-            let sym = number::symbols(st, n, node, what)?;
+            let sym = number::symbols(st, n, charset, node, what)?;
             number::parse(text, p, n, &sym).map_err(fail)
         }
         p if p.is_calendar() => {
@@ -114,7 +123,15 @@ pub fn convert(st: &PState<'_>, prim: PrimType, rep: &TextRep, text: &str, node:
 }
 
 /// The text of a simple value (unparsing), the inverse of [`convert`].
-pub fn format(st: &PState<'_>, prim: PrimType, rep: &TextRep, v: &Value, node: NodeId, what: &str) -> PResult<String> {
+pub fn format(
+    st: &PState<'_>,
+    prim: PrimType,
+    rep: &TextRep,
+    charset: Charset,
+    v: &Value,
+    node: NodeId,
+    what: &str,
+) -> PResult<String> {
     let fail = |m: String| st.ue_for(what, m);
     match (prim, v) {
         (_, Value::String(s) | Value::AnyUri(s)) => Ok(s.clone()),
@@ -130,7 +147,7 @@ pub fn format(st: &PState<'_>, prim: PrimType, rep: &TextRep, v: &Value, node: N
         }
         (p, v) if p.is_numeric() => {
             let n = rep.number.as_ref().expect("text numbers have number properties");
-            let sym = number::symbols(st, n, node, what)?;
+            let sym = number::symbols(st, n, charset, node, what)?;
             number::format(v, p, n, &sym).map_err(fail)
         }
         (p, v) if p.is_calendar() => {

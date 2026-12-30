@@ -70,9 +70,6 @@ pub struct TextNumber {
     /// textNumberRounding 'explicit' with this mode and increment.
     pub rounding: Option<(RoundingMode, f64)>,
     pub zoned_sign_style: ZonedSignStyle,
-    /// The encoding is EBCDIC, so the zone nibble of the byte with the sign gives the sign,
-    /// and dfdl:textZonedSignStyle does not apply (spec 13.6).
-    pub zoned_ebcdic: bool,
 }
 
 /// textBooleanTrueRep and textBooleanFalseRep.

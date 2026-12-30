@@ -194,9 +194,9 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
             Some((mode, inc))
         }
     };
-    let zoned_ebcdic = rep == TextNumberRep::Zoned
-        && ps.get("encoding").and_then(|v| dfdl_io::Charset::from_name(&v.value)) == Some(dfdl_io::Charset::Ibm037);
-    let zoned_sign_style = if rep == TextNumberRep::Zoned && !zoned_ebcdic {
+    // In EBCDIC, the zone nibble gives the sign (spec 13.6).
+    let ebcdic = ps.get("encoding").and_then(|v| ps.charsets.lookup(&v.value)).is_some_and(|c| c.ebcdic().is_some());
+    let zoned_sign_style = if rep == TextNumberRep::Zoned && !ebcdic {
         ps.needed_enum("textZonedSignStyle", ZonedSignStyle::parse, "asciiStandard")?
     } else {
         ps.enum_or("textZonedSignStyle", ZonedSignStyle::parse, ZonedSignStyle::AsciiStandard)?
@@ -216,7 +216,6 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
         ignore_case: ps.req_yes_no("ignoreCase")?,
         rounding,
         zoned_sign_style,
-        zoned_ebcdic,
     };
     if standard {
         let c = |p: &Option<Prop<char>>| p.as_ref().and_then(Prop::as_const).map(|c| c.to_string());
