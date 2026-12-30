@@ -1,6 +1,5 @@
 //! Sequences and choices (spec 14, 15).
 
-use crate::annotations;
 use crate::features::{common, layer, statements};
 use crate::lower::{BranchKey, Ctx, Lowerer};
 use crate::props::{ChainLink, PropSet, parse_u64};
@@ -10,7 +9,7 @@ use dfdl_core::props::{
 };
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
-use dfdl_core::{Diagnostic, QName};
+use dfdl_core::{Check, Diagnostic, QName};
 use dfdl_ir::Prop;
 use dfdl_ir::group::{Choice, Dispatch, Sequence};
 use dfdl_ir::markup::{Separator, zero_length_initiator};
@@ -31,7 +30,7 @@ pub fn lower_model_group(
 ) -> Result<Term, Diagnostic> {
     let kind = x.name.local.clone();
     let what = format!("{kind} in {}", l.set.docs[doc].uri.rsplit('/').next().unwrap_or(""));
-    let mut chain = vec![ChainLink { doc, props: annotations::component_props(x, &kind, doc)?, what: kind.clone() }];
+    let mut chain = vec![ChainLink { doc, props: l.component_props(x, &kind, doc)?, what: kind.clone() }];
     chain.extend(outer);
     let ps = PropSet::combine(&mut l.set, chain, what.clone(), x.loc.clone(), &l.opts)?;
     let mut sources = vec![(Arc::new(x.clone()), doc)];
@@ -57,8 +56,8 @@ pub fn lower_model_group(
                 },
             }),
             Ok(None) => None,
-            Err(e) if ps.get("separator").is_none() => {
-                let _ = e;
+            Err(_) if ps.get("separator").is_none() => {
+                ps.needed("separator", "")?;
                 None
             }
             Err(e) => return Err(e),
@@ -74,6 +73,9 @@ pub fn lower_model_group(
         }
         let layer = layer::lower(l, &ps, separator.is_some())?;
         let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
+        if separator.is_some() && common::uses_new_line(&ps, "separator") {
+            ps.needed_to_unparse("outputNewLine", "%LF;");
+        }
         let initiated_content = ps.req_yes_no("initiatedContent")?;
         if initiated_content {
             check_initiated(l, &ps, &children)?;
@@ -91,6 +93,18 @@ pub fn lower_model_group(
     } else {
         if children.is_empty() {
             return Err(ps.sde("A choice must have at least one branch"));
+        }
+        for (t, _) in &children {
+            if let Term::Element(id) = t
+                && let Some(Some(e)) = l.elements.get(id.0 as usize)
+                && e.input_value_calc.is_some()
+            {
+                let m = format!(
+                    "Daffodil does not allow dfdl:inputValueCalc on a branch of a choice, such as the element {}",
+                    e.name.local
+                );
+                ps.report(Check::CalculatedChoiceBranch, ps.sde(m))?;
+            }
         }
         // The root of a branch must not be optional (spec 15).
         for (t, _) in &children {

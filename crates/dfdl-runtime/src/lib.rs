@@ -151,6 +151,7 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
     st.blobs = opts.blobs.0.clone();
     st.match_local_names = opts.match_local_names;
     let r = supports(schema, ParseUnparsePolicy::ParseOnly, "unparse")
+        .and_then(|()| report_unparse_problems(&mut st))
         .and_then(|()| bind_variables(&mut st, &opts.variables))
         .and_then(|()| features::augment::build(&mut st, root, input))
         .and_then(|node| unparse_passes(&mut st, root, node));
@@ -162,6 +163,16 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
     };
     let out = std::mem::take(&mut st.out);
     UnparseOutcome { bit_len: out.bit_len(), data: out.into_bytes(), diagnostics: st.warnings, error }
+}
+
+/// Reports the problems of the schema that only matter for unparsing.
+fn report_unparse_problems(st: &mut PState<'_>) -> state::PResult<()> {
+    let problems = &st.schema.unparse_problems;
+    if let Some(e) = problems.iter().find(|d| d.kind.is_error()) {
+        return Err(PErr::Sde(e.clone()));
+    }
+    st.warnings.extend(problems.iter().cloned());
+    Ok(())
 }
 
 /// An error if the schema was compiled with the policy `without`, which does not support

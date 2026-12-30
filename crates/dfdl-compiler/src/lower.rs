@@ -4,14 +4,14 @@
 //! [`crate::features`].
 
 use crate::CompileOptions;
-use crate::annotations;
+use crate::annotations::{self, PropMap};
 use crate::features::{self, common, group, length, nil, occurs, paths, simple, statements};
 use crate::props::{ChainLink, PropSet};
 use crate::schema_set::{DocId, Global, SchemaSet};
 use dfdl_core::props::{LengthKind, LengthUnits};
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
-use dfdl_core::{Diagnostic, PrimType, QName, Value};
+use dfdl_core::{Check, Diagnostic, PrimType, QName, Value};
 use dfdl_ir::{Content, Element, ElementId, Facets, Schema, Term};
 use std::sync::Arc;
 
@@ -20,6 +20,8 @@ pub struct Lowerer {
     pub opts: CompileOptions,
     pub elements: Vec<Option<Element>>,
     pub warnings: Vec<Diagnostic>,
+    /// Problems that only matter if the schema is used to unparse.
+    pub unparse_problems: Vec<Diagnostic>,
     /// Names of the variables in the order of `Schema::variables`.
     pub variable_ids: Vec<QName>,
     /// Types of the variables in the order of `Schema::variables`.
@@ -80,6 +82,7 @@ impl Lowerer {
             opts,
             elements: Vec::new(),
             warnings: Vec::new(),
+            unparse_problems: Vec::new(),
             variable_ids: Vec::new(),
             variable_prims: Vec::new(),
             stack: Vec::new(),
@@ -91,8 +94,27 @@ impl Lowerer {
         }
     }
 
-    /// Takes the expressions compiled through `ps`, with the current element as context.
+    /// Reports a problem that `check` found, with the level of the check.
+    pub fn report(&mut self, check: Check, d: Diagnostic) -> Result<(), Diagnostic> {
+        self.opts.rules.report(check, d, &mut self.warnings)
+    }
+
+    /// The DFDL properties that are written on the component `x`.
+    pub fn component_props(&mut self, x: &XmlElement, kind: &str, doc: DocId) -> Result<PropMap, Diagnostic> {
+        features::appinfo::check(self, x)?;
+        annotations::component_props(x, kind, doc)
+    }
+
+    /// Takes the warnings of `ps`, and the expressions compiled through it, with the current
+    /// element as context.
     pub fn record(&mut self, ps: &PropSet) {
+        for (from, to) in [(&ps.warnings, &mut self.warnings), (&ps.unparse_problems, &mut self.unparse_problems)] {
+            for d in from.borrow_mut().drain(..) {
+                if !to.iter().any(|w| w.rule == d.rule && w.message == d.message) {
+                    to.push(d);
+                }
+            }
+        }
         let Some(context) = self.context.last().copied() else { return };
         for (expr, loc) in ps.compiled.borrow_mut().drain(..) {
             self.exprs.push(paths::ExprUse { expr, context, loc, what: ps.what.clone() });
@@ -113,6 +135,8 @@ impl Lowerer {
                 roots,
                 variables,
                 tunables: self.opts.tunables,
+                rules: self.opts.rules,
+                unparse_problems: self.unparse_problems,
                 charsets: self.set.charsets.clone(),
                 prefixes,
                 parse_unparse_policy: Default::default(),
@@ -210,18 +234,18 @@ impl Lowerer {
                     Some(n) => format!("simpleType {n}"),
                     None => "anonymous simpleType".to_string(),
                 };
-                chain.push(ChainLink { doc: *d, props: annotations::component_props(t, "simpleType", *d)?, what });
+                chain.push(ChainLink { doc: *d, props: self.component_props(t, "simpleType", *d)?, what });
             }
         }
         chain.push(ChainLink {
             doc: u.decl_doc,
-            props: annotations::component_props(&u.decl, "element", u.decl_doc)?,
+            props: self.component_props(&u.decl, "element", u.decl_doc)?,
             what: what.clone(),
         });
         if let Some((r, d)) = &u.reference {
             chain.push(ChainLink {
                 doc: *d,
-                props: annotations::component_props(r, "element", *d)?,
+                props: self.component_props(r, "element", *d)?,
                 what: format!("{what} (reference)"),
             });
         }
@@ -257,6 +281,16 @@ impl Lowerer {
         };
         if ivc.is_some() && ovc.is_some() {
             return Err(ps.sde("dfdl:inputValueCalc and dfdl:outputValueCalc cannot both be specified"));
+        }
+        if ivc.is_some() {
+            let (x, d) = u.reference.clone().unwrap_or((u.decl.clone(), u.decl_doc));
+            let others = without(self.component_props(&x, "element", d)?, "inputValueCalc");
+            if let Some(names) = property_names(&others) {
+                let m = format!(
+                    "An element with dfdl:inputValueCalc cannot have other DFDL properties, but it has {names}"
+                );
+                ps.report(Check::InputValueCalcProperties, ps.sde(m))?;
+            }
         }
         let rep_type = match &ty {
             TypeInfo::Simple { prim, chain, .. } => features::rep_type::lower(self, &ps, chain, *prim)?,
@@ -345,13 +379,32 @@ impl Lowerer {
             features::binary::check_calendar_length(&ps, s, &length)?;
             features::binary::check_float_length(&ps, s, &length)?;
         }
+        if let Some(b) = simple_info.as_ref().and_then(|s| s.binary.as_ref())
+            && common.bit_order == dfdl_io::BitOrder::LeastSignificantBitFirst
+            && b.byte_order.as_const() == Some(&dfdl_core::props::ByteOrder::BigEndian)
+            && simple_info.as_ref().is_some_and(|s| s.prim != PrimType::HexBinary)
+            && has_rep
+        {
+            let m =
+                "Daffodil does not support dfdl:byteOrder 'bigEndian' with dfdl:bitOrder 'leastSignificantBitFirst'";
+            ps.report(Check::ByteOrderWithBitOrder, ps.sde(m))?;
+        }
+        if let (Some(t), dfdl_ir::Length::Pattern { .. }) = (&content, &length)
+            && let Some(child) = self.binary_child(t)
+        {
+            let m = format!(
+                "Daffodil does not support dfdl:lengthKind 'pattern' on a complex element that has binary content, \
+                 such as the element {child}"
+            );
+            ps.report(Check::PatternWithBinaryChild, ps.sde(m))?;
+        }
         // A delimited element must not have a terminator that matches nothing (spec 12.2).
         if matches!(length, dfdl_ir::Length::Delimited)
             && let Some(dfdl_ir::Prop::Const(t)) = &common.markup.terminator
         {
             dfdl_ir::literals::check_delimited_terminator(t).map_err(|m| ps.sde(m))?;
         }
-        let nil = if nillable && has_rep { Some(nil::lower(self, &ps, simple_info.as_ref())?) } else { None };
+        let nil = if nillable && has_rep { Some(nil::lower(&ps, simple_info.as_ref(), &common.markup)?) } else { None };
         let empty_value_delimiter_policy =
             if has_rep && (common.markup.initiator.is_some() || common.markup.terminator.is_some()) {
                 ps.req_enum("emptyValueDelimiterPolicy", dfdl_core::props::DelimiterPolicy::parse)?
@@ -399,6 +452,23 @@ impl Lowerer {
             self.leave();
         }
         Ok(id)
+    }
+
+    /// The name of the first element in `t`, at any depth, that has a binary representation.
+    fn binary_child(&self, t: &Term) -> Option<String> {
+        match t {
+            Term::Element(id) => {
+                let e = self.elements.get(id.0 as usize)?.as_ref()?;
+                match &e.content {
+                    Content::Simple(s) => {
+                        (s.binary.is_some() && e.input_value_calc.is_none()).then(|| self.display_name(&e.name))
+                    }
+                    Content::Complex(t) => self.binary_child(t),
+                }
+            }
+            Term::Sequence(s) => s.children.iter().find_map(|c| self.binary_child(c)),
+            Term::Choice(c) => c.branches.iter().find_map(|c| self.binary_child(c)),
+        }
     }
 
     /// Resolves the type of an element use.
@@ -482,6 +552,15 @@ impl Lowerer {
                 return Err(Diagnostic::sde("xs:restriction needs a base").with_loc(Some(r.loc.clone())));
             }
         };
+        for side in ["max", "min"] {
+            let has = |bound: &str| facet_levels.iter().any(|r| r.first(ns::XSD, &format!("{side}{bound}")).is_some());
+            if has("Inclusive") && has("Exclusive") {
+                let m = format!(
+                    "Daffodil does not support {side}Inclusive and {side}Exclusive in the same chain of derived types"
+                );
+                self.report(Check::InclusiveWithExclusive, Diagnostic::sde(m).with_loc(Some(chain[0].0.loc.clone())))?;
+            }
+        }
         let mut facets = simple::collect_facets(&facet_levels, prim, self.opts.tunables.invalid_restriction_policy)?;
         facets.union_members = union_members;
         Ok(TypeInfo::Simple { prim, chain, facets })
@@ -611,20 +690,17 @@ impl Lowerer {
                     let key = format!("group {q}");
                     self.enter(key, x)?;
                     let inner = group_model(&g.xml)?;
-                    let props = without(annotations::component_props(x, "sequence", doc)?, "hiddenGroupRef");
+                    let props = without(self.component_props(x, "sequence", doc)?, "hiddenGroupRef");
                     // Spec 14.5: the sequence cannot have other DFDL properties.
-                    if !props.is_empty() {
-                        let names: Vec<String> = props
-                            .keys()
-                            .map(|k| if k.contains(':') { k.clone() } else { format!("dfdl:{k}") })
-                            .collect();
-                        return Err(Diagnostic::sde(format!(
-                            "A sequence with dfdl:hiddenGroupRef cannot have other DFDL properties, but it has {}",
-                            names.join(", ")
-                        ))
-                        .with_loc(Some(x.loc.clone())));
+                    if let Some(names) = property_names(&props) {
+                        let m = format!(
+                            "A sequence with dfdl:hiddenGroupRef cannot have other DFDL properties, but it has {names}"
+                        );
+                        self.report(Check::HiddenGroupProperties, Diagnostic::sde(m).with_loc(Some(x.loc.clone())))?;
                     }
-                    let outer = ChainLink { doc, props, what: "sequence (hidden group reference)".into() };
+                    // The other properties have no effect.
+                    let outer =
+                        ChainLink { doc, props: PropMap::new(), what: "sequence (hidden group reference)".into() };
                     let t = group::lower_model_group(
                         self,
                         inner,
@@ -657,7 +733,7 @@ impl Lowerer {
                 let inner = group_model(&g.xml)?;
                 let outer = ChainLink {
                     doc,
-                    props: annotations::component_props(x, "group", doc)?,
+                    props: self.component_props(x, "group", doc)?,
                     what: format!("group reference {r}"),
                 };
                 let reference = Some((Arc::new(x.clone()), doc));
@@ -789,6 +865,13 @@ fn check_prefix_properties(ps: &PropSet, stmts: &dfdl_ir::Statements, ty: &str) 
         Some((_, what)) => Err(ps.sde(format!("dfdl:prefixLengthType {ty} must not have {what}"))),
         None => Ok(()),
     }
+}
+
+/// The names of properties as users write them, or `None` if there are none.
+fn property_names(props: &PropMap) -> Option<String> {
+    let names: Vec<String> =
+        props.keys().map(|k| if k.contains(':') { k.clone() } else { format!("dfdl:{k}") }).collect();
+    (!names.is_empty()).then(|| names.join(", "))
 }
 
 /// The result type of dfdl:inputValueCalc and dfdl:outputValueCalc must conform to the

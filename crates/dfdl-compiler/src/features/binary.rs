@@ -157,11 +157,20 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep,
     } else {
         (None, 0)
     };
+    let is_packed = number_rep != BinaryNumberRep::Binary
+        || matches!(
+            calendar_rep,
+            Some(BinaryCalendarRep::Packed | BinaryCalendarRep::Bcd | BinaryCalendarRep::Ibm4690Packed)
+        );
+    let number_check = if is_packed {
+        ps.needed_enum("binaryNumberCheckPolicy", CheckPolicy::parse, "lax")?
+    } else {
+        ps.enum_or("binaryNumberCheckPolicy", CheckPolicy::parse, CheckPolicy::Lax)?
+    };
     let calendar_epoch = if prim.is_calendar() { ps.get("binaryCalendarEpoch").map(|v| v.value.clone()) } else { None };
     // The epoch is an xs:dateTime, with an optional time zone (spec 13.13).
-    if matches!(calendar_rep, Some(BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds))
-        && let Some(epoch) = &calendar_epoch
-    {
+    if matches!(calendar_rep, Some(BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds)) {
+        let epoch = ps.needed("binaryCalendarEpoch", "1970-01-01T00:00:00+00:00")?;
         Calendar::parse_date_time(epoch.trim()).map_err(|m| {
             ps.sde(format!(
                 "Failed to parse binaryCalendarEpoch '{}': {m}. The format must match the pattern \
@@ -177,7 +186,7 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<BinaryRep,
         decimal_virtual_point,
         decimal_signed: prim != PrimType::Decimal || ps.req_yes_no("decimalSigned")?,
         packed_sign_codes,
-        number_check: ps.enum_or("binaryNumberCheckPolicy", CheckPolicy::parse, CheckPolicy::Lax)?,
+        number_check,
         boolean_true,
         boolean_false,
         calendar_rep,

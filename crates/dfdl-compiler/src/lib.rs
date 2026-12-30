@@ -20,7 +20,7 @@ pub mod xsd_rules;
 
 use dfdl_core::ports::{Functions, Layers, SchemaResolver};
 use dfdl_core::xml::XmlDocument;
-use dfdl_core::{Diagnostic, Diagnostics, QName};
+use dfdl_core::{Diagnostic, Diagnostics, QName, Rules};
 use dfdl_expr::UnqualifiedPathStepPolicy;
 use dfdl_ir::Schema;
 use std::sync::Arc;
@@ -33,6 +33,9 @@ pub struct CompileOptions {
     pub root: Option<(Option<String>, String)>,
     pub unqualified_path_step_policy: UnqualifiedPathStepPolicy,
     pub tunables: dfdl_ir::Tunables,
+    /// How the compiler and the processor treat problems in the schema, and which side they
+    /// follow where Daffodil differs from the spec.
+    pub rules: Rules,
     /// The layers that dfdlx:layer can name.
     pub layers: Layers,
     /// The functions that expressions can call in addition to the functions of DFDL.
@@ -42,11 +45,17 @@ pub struct CompileOptions {
 }
 
 impl CompileOptions {
-    /// Sets the Daffodil tunable `name` to `value`: `unqualifiedPathStepPolicy` or one of
-    /// the [`Tunables`](dfdl_ir::Tunables).
+    /// Sets the Daffodil tunable `name` to `value`: `unqualifiedPathStepPolicy`,
+    /// `escalateWarningsToErrors` or one of the [`Tunables`](dfdl_ir::Tunables).
     pub fn set_tunable(&mut self, name: &str, value: &str) -> Result<(), String> {
         match name {
             "unqualifiedPathStepPolicy" => self.unqualified_path_step_policy = value.parse()?,
+            "escalateWarningsToErrors" => {
+                self.rules.deny_warnings = value
+                    .trim()
+                    .parse()
+                    .map_err(|_| format!("'{value}' is not a valid value for the tunable {name}"))?
+            }
             _ => self.tunables.set(name, value)?,
         }
         Ok(())
@@ -95,13 +104,14 @@ pub fn compile(
         }
     };
     let mut l = lower::Lowerer::new(set, opts);
+    features::appinfo::check_schemas(&mut l).map_err(one)?;
     let variables = features::variables::lower(&mut l).map_err(one)?;
     let root = l.lower_root(&root_name).map_err(one)?;
     let policy = features::policy::check(&l, root).map_err(one)?;
     let exprs = std::mem::take(&mut l.exprs);
-    let (mut schema, warnings) = l.finish(vec![root], variables);
+    let (mut schema, mut warnings) = l.finish(vec![root], variables);
     schema.parse_unparse_policy = policy;
-    features::paths::check(&schema, &exprs).map_err(one)?;
+    features::paths::check(&schema, &exprs, &mut warnings).map_err(one)?;
     Ok(Compiled { schema, warnings })
 }
 

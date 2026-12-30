@@ -22,14 +22,12 @@ pub struct PropVal {
 /// Properties by name. Daffodil extension properties are keyed as `dfdlx:name`.
 pub type PropMap = BTreeMap<String, PropVal>;
 
-fn is_dfdl_source(src: Option<&str>) -> bool {
-    match src {
-        Some(s) => {
-            let s = s.trim();
-            s.starts_with("http://www.ogf.org/dfdl/")
-        }
-        None => false,
-    }
+/// The source of the xs:appinfo elements that hold DFDL annotations (spec 7).
+pub const DFDL_SOURCE: &str = "http://www.ogf.org/dfdl/";
+
+/// Like Daffodil, this also accepts longer sources, such as the DFDL namespace.
+pub fn is_dfdl_source(src: Option<&str>) -> bool {
+    src.is_some_and(|s| s.trim().starts_with(DFDL_SOURCE))
 }
 
 /// The `xs:appinfo` elements with a DFDL source under the `xs:annotation` children of `e`.

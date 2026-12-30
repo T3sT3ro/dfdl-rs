@@ -73,6 +73,9 @@ pub struct Schema {
     pub roots: Vec<ElementId>,
     pub variables: Vec<VariableDef>,
     pub tunables: Tunables,
+    pub rules: dfdl_core::Rules,
+    /// Problems in the schema that only matter for unparsing: errors and warnings.
+    pub unparse_problems: Vec<dfdl_core::Diagnostic>,
     /// The character sets that the schema defines (dfdlx:defineCharacterSet).
     pub charsets: dfdl_io::Charsets,
     /// The prefixes that the schema documents bind to their target namespaces, by namespace.

@@ -8,6 +8,7 @@ use dfdl_core::props::{
 };
 use dfdl_core::qname::ns;
 use dfdl_core::{Diagnostic, PrimType};
+use dfdl_ir::calendar_pattern::Token;
 use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text_with, is_dfdl_whitespace};
 use dfdl_ir::text::{self, EscapeScheme, Padding, TextBoolean, TextCalendar, TextNumber};
 use dfdl_ir::{Prop, TextRep};
@@ -25,6 +26,7 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
     } else {
         "String"
     };
+    ps.needed_to_unparse("textPadKind", "none");
     let pad_kind = ps.enum_or("textPadKind", TextPadKind::parse, TextPadKind::None)?;
     let trim_kind = ps.req_enum("textTrimKind", TextTrimKind::parse)?;
     let mut padding = Padding {
@@ -38,14 +40,20 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
         padding.pad_char = Some(pad_char(ps, &name, &pc.value)?);
         padding.justification = Some(ps.req_enum(&format!("text{class}Justification"), Justification::parse)?);
     }
+    let fixed_length = matches!(ps.get("lengthKind").map(|v| v.value.trim()), Some("explicit" | "implicit"));
     if padding.pad {
+        if prim != PrimType::String && !fixed_length {
+            ps.needed_to_unparse("textOutputMinLength", "0");
+        }
         padding.output_min_length = ps.u64_or("textOutputMinLength", 0)?;
+    }
+    if prim == PrimType::String && fixed_length {
+        ps.needed_to_unparse("truncateSpecifiedLengthString", "no");
     }
     let truncate = prim == PrimType::String && ps.yes_no("truncateSpecifiedLengthString", false)?;
     let number = if prim.is_numeric() { Some(lower_number(ps, prim)?) } else { None };
     let boolean = if prim == PrimType::Boolean {
-        let fixed = matches!(ps.get("lengthKind").map(|v| v.value.trim()), Some("explicit" | "implicit"));
-        Some(lower_boolean(ps, fixed && (pad_kind == TextPadKind::None || trim_kind == TextTrimKind::None))?)
+        Some(lower_boolean(ps, fixed_length && (pad_kind == TextPadKind::None || trim_kind == TextTrimKind::None))?)
     } else {
         None
     };
@@ -164,21 +172,35 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
     } else {
         None
     };
-    let rep_text = |name: &str, default: &str| text::plain_text(name, ps.str_or(name, default), false);
-    let infinity_rep = rep_text("textStandardInfinityRep", "Inf").map_err(|m| ps.sde(m))?;
-    let nan_rep = rep_text("textStandardNaNRep", "NaN").map_err(|m| ps.sde(m))?;
-    let zero_reps = text::zero_reps(ps.str_or("textStandardZeroRep", "")).map_err(|m| ps.sde(m))?;
+    let is_float = matches!(prim, PrimType::Float | PrimType::Double);
+    let rep_text = |name: &str, fallback: &str| {
+        let v = if standard && is_float { ps.needed(name, fallback)? } else { ps.str_or(name, fallback) };
+        text::plain_text(name, v, false).map_err(|m| ps.sde(m))
+    };
+    let infinity_rep = rep_text("textStandardInfinityRep", "Inf")?;
+    let nan_rep = rep_text("textStandardNaNRep", "NaN")?;
+    let zero = if standard { ps.needed("textStandardZeroRep", "")? } else { ps.str_or("textStandardZeroRep", "") };
+    let zero_reps = text::zero_reps(zero).map_err(|m| ps.sde(m))?;
+    if base == 10 {
+        ps.needed_to_unparse("textNumberRounding", "pattern");
+    }
     let rounding = match ps.enum_or("textNumberRounding", TextNumberRounding::parse, TextNumberRounding::Pattern)? {
         TextNumberRounding::Pattern => None,
         TextNumberRounding::Explicit => {
+            ps.needed_to_unparse("textNumberRoundingMode", "roundHalfEven");
+            ps.needed_to_unparse("textNumberRoundingIncrement", "0");
             let mode = ps.enum_or("textNumberRoundingMode", RoundingMode::parse, RoundingMode::HalfEven)?;
             let inc = ps.str_or("textNumberRoundingIncrement", "0").trim().parse::<f64>().unwrap_or(0.0);
             Some((mode, inc))
         }
     };
-    let zoned_sign_style = ps.enum_or("textZonedSignStyle", ZonedSignStyle::parse, ZonedSignStyle::AsciiStandard)?;
     let zoned_ebcdic = rep == TextNumberRep::Zoned
         && ps.get("encoding").and_then(|v| dfdl_io::Charset::from_name(&v.value)) == Some(dfdl_io::Charset::Ibm037);
+    let zoned_sign_style = if rep == TextNumberRep::Zoned && !zoned_ebcdic {
+        ps.needed_enum("textZonedSignStyle", ZonedSignStyle::parse, "asciiStandard")?
+    } else {
+        ps.enum_or("textZonedSignStyle", ZonedSignStyle::parse, ZonedSignStyle::AsciiStandard)?
+    };
     let n = TextNumber {
         rep,
         pattern_text,
@@ -252,6 +274,21 @@ pub fn lower_calendar(
     } else {
         (String::new(), Vec::new())
     };
+    // These are only needed for the pattern letters that they explain.
+    let has = |letters: &str| tokens.iter().any(|t| matches!(t, Token::Field(c, _) if letters.contains(*c)));
+    if has("YwWe") {
+        ps.needed("calendarDaysInFirstWeek", "1")?;
+        ps.needed("calendarFirstDayOfWeek", "Sunday")?;
+    }
+    if tokens.iter().any(|t| matches!(t, Token::Field('y' | 'Y', 2))) {
+        ps.needed("calendarCenturyStart", "53")?;
+    }
+    if tokens.iter().any(|t| matches!(t, Token::Field('M' | 'E' | 'e' | 'a' | 'G', n) if *n > 2)) {
+        ps.needed("calendarLanguage", "en")?;
+    }
+    if packed.is_none() && !has("zZOvVxX") {
+        ps.needed("calendarTimeZone", "")?;
+    }
     let days_in_first_week = ps.u64_or("calendarDaysInFirstWeek", 1)?;
     if !(1..=7).contains(&days_in_first_week) {
         return Err(ps.sde(format!("calendarDaysInFirstWeek must be from 1 to 7, not {days_in_first_week}")));
@@ -278,7 +315,10 @@ pub fn lower_calendar(
 
 /// Resolves dfdl:escapeSchemeRef (spec 13.2.1). An empty reference means no escaping.
 fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeScheme>, Diagnostic> {
-    let Some(v) = ps.get("escapeSchemeRef").cloned() else { return Ok(None) };
+    let Some(v) = ps.get("escapeSchemeRef").cloned() else {
+        ps.needed("escapeSchemeRef", "")?;
+        return Ok(None);
+    };
     if v.value.trim().is_empty() {
         return Ok(None);
     }

@@ -1,13 +1,12 @@
 //! Nillable elements (spec 13.16).
 
-use crate::lower::Lowerer;
 use crate::props::PropSet;
 use dfdl_core::Diagnostic;
 use dfdl_core::props::{DelimiterPolicy, NilKind, Representation};
-use dfdl_ir::NilSpec;
 use dfdl_ir::literals::{EntityRules, parse_literal, parse_literal_list};
+use dfdl_ir::{Markup, NilSpec};
 
-pub fn lower(_l: &mut Lowerer, ps: &PropSet, simple: Option<&dfdl_ir::SimpleType>) -> Result<NilSpec, Diagnostic> {
+pub fn lower(ps: &PropSet, simple: Option<&dfdl_ir::SimpleType>, markup: &Markup) -> Result<NilSpec, Diagnostic> {
     let kind = ps.req_enum("nilKind", NilKind::parse)?;
     let v = ps.req("nilValue")?;
     if dfdl_expr::is_expression(&v.value) {
@@ -51,8 +50,18 @@ pub fn lower(_l: &mut Lowerer, ps: &PropSet, simple: Option<&dfdl_ir::SimpleType
     if literals.is_empty() && logical_values.is_empty() {
         return Err(ps.sde("dfdl:nilValue must not be empty"));
     }
-    let delimiter_policy = ps.enum_or("nilValueDelimiterPolicy", DelimiterPolicy::parse, DelimiterPolicy::Both)?;
-    let use_nil_for_default = ps.yes_no("useNilForDefault", false)?;
+    let has_markup = markup.initiator.is_some() || markup.terminator.is_some();
+    let delimiter_policy = if has_markup && kind != NilKind::LogicalValue {
+        ps.needed_enum("nilValueDelimiterPolicy", DelimiterPolicy::parse, "both")?
+    } else {
+        ps.enum_or("nilValueDelimiterPolicy", DelimiterPolicy::parse, DelimiterPolicy::Both)?
+    };
+    // Only simple elements can have a default.
+    let use_nil_for_default = if simple.is_some() {
+        ps.needed_yes_no("useNilForDefault", false)?
+    } else {
+        ps.yes_no("useNilForDefault", false)?
+    };
     Ok(NilSpec { kind, literals, logical_values, delimiter_policy, use_nil_for_default })
 }
 

@@ -5,7 +5,7 @@
 //! a path whose value is used must not lead to a complex element.
 
 use dfdl_core::props::{OccursCountKind, SequenceKind};
-use dfdl_core::{Diagnostic, PrimType, SchemaLoc};
+use dfdl_core::{Check, Diagnostic, PrimType, SchemaLoc};
 use dfdl_expr::CompiledExpr;
 use dfdl_expr::ast::{Axis, BinaryOp, Expr, Func, NodeTest, Path, Step};
 use dfdl_ir::{Content, ElementId, Schema, Term};
@@ -22,13 +22,17 @@ pub struct ExprUse {
 }
 
 /// Checks the paths of all expressions against the element tree of the schema.
-pub fn check(schema: &Schema, uses: &[ExprUse]) -> Result<(), Diagnostic> {
+pub fn check(schema: &Schema, uses: &[ExprUse], warnings: &mut Vec<Diagnostic>) -> Result<(), Diagnostic> {
     let tree = Tree::new(schema);
     let counts = RefCell::new(BTreeMap::new());
     let sde = |u: &ExprUse, m: String| Diagnostic::sde(m).with_component(u.what.clone()).with_loc(Some(u.loc.clone()));
     for (index, u) in uses.iter().enumerate() {
-        let c = Checker { schema, tree: &tree, u, index, counts: &counts };
-        c.expr(&u.expr.ast).map_err(|m| sde(u, m))?;
+        let c = Checker { schema, tree: &tree, u, index, counts: &counts, problems: Default::default() };
+        let result = c.expr(&u.expr.ast);
+        result.map_err(|m| sde(u, m))?;
+        for (check, m) in c.problems.take() {
+            schema.rules.report(check, sde(u, m), warnings)?;
+        }
     }
     // An expression in a shared group has a use for each place of the group. Its fn:count
     // argument must be an array in all of them, or in none, as in Daffodil, and an array or
@@ -169,6 +173,15 @@ enum Want {
     Nodes,
 }
 
+/// True for a path to the current element or one of its ancestors, such as `..`.
+fn only_goes_up(e: &Expr) -> bool {
+    let Expr::Path(p) = e else { return false };
+    !p.absolute
+        && p.steps.iter().all(|s| {
+            matches!(s.axis, Axis::SelfAxis | Axis::Parent) && s.test == NodeTest::AnyNode && s.predicate.is_none()
+        })
+}
+
 struct Checker<'a> {
     schema: &'a Schema,
     tree: &'a Tree,
@@ -178,6 +191,8 @@ struct Checker<'a> {
     /// For each call of fn:count: whether its argument is an array or an optional element
     /// in some use, and the first use.
     counts: &'a RefCell<BTreeMap<CountKey, CountArg>>,
+    /// The problems that checks with a level found.
+    problems: RefCell<Vec<(Check, String)>>,
 }
 
 impl Checker<'_> {
@@ -241,7 +256,15 @@ impl Checker<'_> {
                     _ => Want::Value,
                 };
                 f.args.iter().try_for_each(|a| self.expr_in(a, want))?;
-                if f.func == Func::Count {
+                if matches!(f.func, Func::Count | Func::Exists | Func::Empty | Func::ExactlyOne)
+                    && only_goes_up(&f.args[0])
+                {
+                    let m = format!(
+                        "The function {} cannot be applied to the current element or one of its ancestors ('{}')",
+                        f.lexical, f.args[0]
+                    );
+                    self.problems.borrow_mut().push((Check::CountOfAncestor, m));
+                } else if f.func == Func::Count {
                     self.count_argument(&f.args[0])?;
                 }
                 if matches!(f.func, Func::Abs | Func::Ceiling | Func::Floor | Func::Round | Func::RoundHalfToEven) {
@@ -280,6 +303,17 @@ impl Checker<'_> {
             }
         }
         Ok(())
+    }
+
+    /// True if at most one of the elements can be in the infoset, because they are in
+    /// different branches of a choice.
+    fn exclusive(&self, ids: &[ElementId]) -> bool {
+        let branches = |id| self.tree.branches.get(id).map(Vec::as_slice).unwrap_or_default();
+        ids.iter().enumerate().all(|(i, a)| {
+            ids[i + 1..]
+                .iter()
+                .all(|b| branches(a).iter().any(|(choice, x)| branches(b).iter().any(|(c, y)| c == choice && x != y)))
+        })
     }
 
     /// Checks that a path given to a numeric function leads to numeric elements. The type
@@ -345,6 +379,16 @@ impl Checker<'_> {
                     "Expression Evaluation Error: No element corresponding to step {name} found: child element \
                      {name} does not exist (in the path '{p}')"
                 ));
+            }
+            let required: Vec<ElementId> =
+                next.iter().copied().filter(|id| !self.schema.element(*id).is_array_or_optional()).collect();
+            if required.len() > 1 && !self.exclusive(&required) {
+                let m = format!(
+                    "The step {} of the path '{p}' is ambiguous: {} elements match it",
+                    step.message_name(),
+                    required.len()
+                );
+                self.problems.borrow_mut().push((Check::AmbiguousPathStep, m));
             }
             if let Some(pred) = &step.predicate {
                 self.expr(pred)?;
