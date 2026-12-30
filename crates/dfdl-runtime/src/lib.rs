@@ -186,8 +186,9 @@ fn supports(schema: &Schema, without: ParseUnparsePolicy, what: &str) -> state::
     ))))
 }
 
-/// The most passes of one unparse. Each pass knows the lengths and values of the one before.
-const MAX_UNPARSE_PASSES: usize = 8;
+/// The most passes of one unparse. Each pass knows the lengths and values of the one before,
+/// so lengths that contain other calculated lengths need about one pass per level.
+const MAX_UNPARSE_PASSES: usize = 32;
 
 /// Writes the augmented infoset. A dfdl:outputValueCalc that needs a length or value of data
 /// that comes later gets a placeholder, and the next pass writes everything again with the
@@ -196,6 +197,7 @@ const MAX_UNPARSE_PASSES: usize = 8;
 fn unparse_passes(st: &mut PState<'_>, root: ElementId, node: dfdl_core::infoset::NodeId) -> state::PResult<()> {
     let vars = st.vars.borrow().clone();
     let warnings = st.warnings.len();
+    // The output of the pass before, if no value was missing in it.
     let mut previous: Option<(Vec<u8>, u64)> = None;
     for pass in 1..=MAX_UNPARSE_PASSES {
         st.out = dfdl_io::BitWriter::new();
@@ -205,19 +207,26 @@ fn unparse_passes(st: &mut PState<'_>, root: ElementId, node: dfdl_core::infoset
         st.warnings.truncate(warnings);
         st.occurs_index.clear();
         st.provisional.clear();
+        st.outdated = false;
+        st.pass = pass;
         st.placeholders = pass < MAX_UNPARSE_PASSES;
         let r = features::element::unparse_element(st, root, node);
-        if !st.provisional.is_empty() {
-            previous = Some((Vec::new(), u64::MAX));
+        if !st.provisional.is_empty() || st.outdated {
+            previous = None;
             continue;
         }
         let output = (st.out.as_bytes().to_vec(), st.out.bit_len());
-        if r.is_err() || previous.as_ref().is_none_or(|p| *p == output) {
+        // The first pass uses nothing from an earlier pass, so its result is final. An error
+        // of a later pass can come from a value that is out of date.
+        if pass == 1 || previous.as_ref() == Some(&output) || (r.is_err() && !st.placeholders) {
             return r;
         }
         previous = Some(output);
     }
-    Ok(())
+    Err(st.ue_for(
+        &st.schema.element(root).common.description,
+        format!("The calculated lengths and values still change after {MAX_UNPARSE_PASSES} passes"),
+    ))
 }
 
 fn bind_variables(st: &mut PState<'_>, vars: &[ExternalVariable]) -> state::PResult<()> {

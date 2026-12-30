@@ -48,3 +48,27 @@ fn set_variable_to_a_later_length() {
   </xs:sequence></xs:group>"#;
     round_trip("variable", body, &[2, 7, 8].repeat(40));
 }
+
+/// The outer length includes a pad byte that is there only if the inner length is odd, so the
+/// first value of the outer length is too small.
+#[test]
+fn length_of_content_with_calculated_lengths() {
+    let body = r#"  <xs:element name="r"><xs:complexType><xs:sequence>
+    <xs:sequence dfdl:hiddenGroupRef="len"/>
+    <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }"><xs:complexType><xs:sequence>
+      <xs:element name="chunk" maxOccurs="unbounded"><xs:complexType><xs:sequence>
+        <xs:sequence dfdl:hiddenGroupRef="len"/>
+        <xs:element name="data" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../len }"/>
+        <xs:sequence dfdl:hiddenGroupRef="pad"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:sequence></xs:complexType></xs:element>
+  </xs:sequence></xs:complexType></xs:element>
+  <xs:group name="len"><xs:sequence>
+    <xs:element name="len" type="xs:unsignedByte" dfdl:outputValueCalc="{ dfdl:valueLength(../data, 'bytes') }"/>
+  </xs:sequence></xs:group>
+  <xs:group name="pad"><xs:sequence>
+    <xs:element name="pad" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../len mod 2 }"
+                dfdl:outputValueCalc="{ if (../len mod 2 eq 1) then xs:hexBinary('00') else xs:hexBinary('') }"/>
+  </xs:sequence></xs:group>"#;
+    round_trip("nested", body, &[9, 3, 1, 2, 3, 0, 1, 5, 0, 0]);
+}
