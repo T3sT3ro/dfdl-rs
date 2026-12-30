@@ -52,8 +52,9 @@ pub struct VarInstance {
 #[derive(Clone, Debug, Default)]
 pub struct Vars {
     pub stacks: Vec<Vec<VarInstance>>,
-    /// The values that were provided externally, by variable.
-    pub external: Vec<Option<Value>>,
+    /// The default values that were provided externally or calculated before processing
+    /// started, by variable.
+    pub defaults: Vec<Option<Value>>,
     /// Variables whose default value is being computed, to detect circular definitions.
     pub evaluating: Vec<usize>,
 }
