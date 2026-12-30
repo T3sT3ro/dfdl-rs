@@ -33,6 +33,7 @@ bigdecimal = "0.4"
 roxmltree = "0.21"
 regex = "1"
 fancy-regex = "0.22"
+regex-syntax = "0.8"
 regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "hybrid", "unicode"] }
 typed-arena = "2"
 flate2 = "1"

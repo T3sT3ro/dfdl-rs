@@ -1,1 +1,3 @@
-//! Code generation from the schema IR (not started).
+//! Code generation from the compiled form of a DFDL schema.
+
+pub mod wireshark;

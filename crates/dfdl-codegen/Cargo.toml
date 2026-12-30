@@ -1,12 +1,16 @@
 [package]
 name = "dfdl-codegen"
-description = "Generates Rust parsers and serializers from a compiled DFDL schema (planned)"
+description = "Generates code from a compiled DFDL schema: Wireshark dissectors in Lua"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
 dfdl-core.workspace = true
+dfdl-expr.workspace = true
+dfdl-io.workspace = true
+dfdl-ir.workspace = true
+regex-syntax.workspace = true
 
 [lints]
 workspace = true
