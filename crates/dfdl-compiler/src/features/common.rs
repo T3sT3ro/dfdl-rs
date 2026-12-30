@@ -7,7 +7,7 @@ use dfdl_core::{Diagnostic, PrimType};
 use dfdl_io::Charset;
 use dfdl_ir::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_list};
 use dfdl_ir::markup::DelimList;
-use dfdl_ir::{Markup, Prop, Statements, TermCommon};
+use dfdl_ir::{FillByte, Markup, NoFillByte, Prop, Statements, TermCommon};
 
 /// Checks that a property that is only supported with the value 'no' does not have another
 /// value. A missing property means 'no' unless `required`.
@@ -102,7 +102,7 @@ pub fn lower_term_common(
         only_no(ps, "textBidi", t.require_text_bidi_property)?;
     }
     only_no(ps, "floating", t.require_floating_property)?;
-    let fill_byte = if has_rep { lower_fill_byte(ps, encoding.as_ref())? } else { None };
+    let fill_byte = if has_rep { lower_fill_byte(ps, encoding.as_ref())? } else { Err(NoFillByte::NotDefined) };
     Ok(TermCommon {
         loc: ps.loc.clone(),
         description,
@@ -119,30 +119,23 @@ pub fn lower_term_common(
 }
 
 /// dfdl:fillByte: a byte entity, or a character whose encoding is one byte.
-fn lower_fill_byte(ps: &PropSet, encoding: Option<&Prop<Charset>>) -> Result<Option<u8>, Diagnostic> {
-    let Some(v) = ps.get("fillByte") else { return Ok(None) };
+fn lower_fill_byte(ps: &PropSet, encoding: Option<&Prop<Charset>>) -> Result<FillByte, Diagnostic> {
+    let Some(v) = ps.get("fillByte") else { return Ok(Err(NoFillByte::NotDefined)) };
     let lit =
         parse_literal(v.value.trim(), EntityRules::PLAIN).map_err(|m| ps.sde(format!("Property fillByte: {m}")))?;
     let charset = encoding.and_then(Prop::as_const).copied().unwrap_or(Charset::Iso8859_1);
-    let one_byte = match lit.parts.as_slice() {
-        [LiteralPart::Byte(b)] => Some(*b),
+    match lit.parts.as_slice() {
+        [LiteralPart::Byte(b)] => Ok(Ok(*b)),
         [LiteralPart::Char(c)] => {
             let mut units = Vec::new();
             let ok = charset.encode(*c, |u, w| units.push((u, w)));
-            match units.as_slice() {
-                [(u, 8)] if ok => Some(*u as u8),
-                _ => None,
-            }
+            Ok(match units.as_slice() {
+                [(u, 8)] if ok => Ok(*u as u8),
+                _ => Err(NoFillByte::NotOneByte(charset)),
+            })
         }
-        _ => None,
-    };
-    one_byte.map(Some).ok_or_else(|| {
-        ps.sde(format!(
-            "Property fillByte '{}' must be a byte entity or 1 character, which must be a single-byte character in the encoding {}",
-            v.value.trim(),
-            charset.name()
-        ))
-    })
+        _ => Err(ps.sde(format!("Property fillByte '{}' must be a byte entity or 1 character", v.value.trim()))),
+    }
 }
 
 /// Common properties of an element; text content needs an encoding.
