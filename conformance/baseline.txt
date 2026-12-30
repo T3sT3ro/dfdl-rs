@@ -79,7 +79,6 @@ org/apache/daffodil/section13/text_number_props/TextPad.tdml: long_form_pad_char
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: short_form_pad_char
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01
 org/apache/daffodil/section14/occursCountKind/ockImplicit.tdml: ockImplicit12
-org/apache/daffodil/section14/sequence_groups/SequenceGroup.tdml: hiddenGroupIgnoredProps
 org/apache/daffodil/section14/sequence_groups/SequenceGroupNestedArray.tdml: csv_nohang_1
 org/apache/daffodil/section15/choice_groups/ChoiceBranches.tdml: choiceBranch_e6
 org/apache/daffodil/section15/choice_groups/choice-unparse2.tdml: choice_with_presence_bits_followed_by_array

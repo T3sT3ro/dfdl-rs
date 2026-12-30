@@ -60,6 +60,8 @@ pub struct Config {
     /// External variable bindings: namespace (if known), local name and value.
     pub variables: Vec<(Option<String>, String, String)>,
     pub tunables: dfdl::Tunables,
+    /// Daffodil's tunable escalateWarningsToErrors.
+    pub deny_warnings: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -199,6 +201,7 @@ pub fn read_config(n: Node<'_, '_>) -> Config {
     let mut c = Config::default();
     for d in n.descendants().filter(|d| d.is_element()) {
         match d.tag_name().name() {
+            "escalateWarningsToErrors" => c.deny_warnings = text_of(d).trim() == "true",
             "unqualifiedPathStepPolicy" => c.unqualified_path_step_policy = text_of(d).parse().ok(),
             "bind" if d.tag_name().namespace() == Some(DAF_NS) => {
                 let name = d.attribute("name").unwrap_or("").trim();
