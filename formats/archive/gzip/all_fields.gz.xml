@@ -1,0 +1,28 @@
+<gz:gzip xmlns:gz="urn:dfdl-rs:formats:gzip">
+  <compression_method>8</compression_method>
+  <flags>
+    <is_text>true</is_text>
+    <has_header_crc>true</has_header_crc>
+    <has_extra>true</has_extra>
+    <has_name>true</has_name>
+    <has_comment>true</has_comment>
+    <reserved1>0</reserved1>
+  </flags>
+  <mod_time>1798637862</mod_time>
+  <extra_flags>2</extra_flags>
+  <os>3</os>
+  <extras>
+    <subfields>
+      <entries>
+        <id>16961</id>
+        <data>6578747261</data>
+      </entries>
+    </subfields>
+  </extras>
+  <name>name.txt</name>
+  <comment>a comment</comment>
+  <header_crc16>24794</header_crc16>
+  <body>4BCCC95148CB4CCD49290600</body>
+  <body_crc32>3760634827</body_crc32>
+  <len_uncompressed>10</len_uncompressed>
+</gz:gzip>

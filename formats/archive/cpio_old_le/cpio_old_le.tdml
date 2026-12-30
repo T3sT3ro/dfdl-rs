@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="cpio_old_le"
+                defaultRoundTrip="onePass">
+  <!-- Written by GNU cpio with "cpio -o -H bin" from two small files. -->
+  <tdml:parserTestCase name="two_files_cpio" root="cpio_old_le" model="cpio_old_le.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">two_files.cpio</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">two_files.cpio.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_header" root="cpio_old_le" model="cpio_old_le.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">c7 71 00 00 01 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

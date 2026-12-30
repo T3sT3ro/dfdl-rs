@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A gzip file (RFC 1952). The content stays compressed. The body goes to 8 bytes before the end
+     of the data, so it contains further members if there are any. The tunable
+     maximumRegexMatchLengthInCharacters limits its length to 1 MiB by default. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:gz="urn:dfdl-rs:formats:gzip"
+           targetNamespace="urn:dfdl-rs:formats:gzip">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="gz:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="gzip" dfdl:initiator="%#r1F;%#r8B;">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="compression_method" type="xs:unsignedByte"/>
+        <xs:element name="flags">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="is_text" type="gz:flag"/>
+              <xs:element name="has_header_crc" type="gz:flag" dfdl:outputValueCalc="{ fn:exists(../../header_crc16) }"/>
+              <xs:element name="has_extra" type="gz:flag" dfdl:outputValueCalc="{ fn:exists(../../extras) }"/>
+              <xs:element name="has_name" type="gz:flag" dfdl:outputValueCalc="{ fn:exists(../../name) }"/>
+              <xs:element name="has_comment" type="gz:flag" dfdl:outputValueCalc="{ fn:exists(../../comment) }"/>
+              <xs:element name="reserved1" type="gz:bits" dfdl:length="3"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <!-- Seconds since 1970, or 0 -->
+        <xs:element name="mod_time" type="xs:unsignedInt"/>
+        <xs:element name="extra_flags" type="xs:unsignedByte"/>
+        <xs:element name="os" type="xs:unsignedByte"/>
+        <xs:element name="extras" type="gz:extras" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../flags/has_extra) then 1 else 0 }"/>
+        <xs:element name="name" type="gz:string" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../flags/has_name) then 1 else 0 }"/>
+        <xs:element name="comment" type="gz:string" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../flags/has_comment) then 1 else 0 }"/>
+        <xs:element name="header_crc16" type="xs:unsignedShort" minOccurs="0" dfdl:occursCountKind="expression"
+                  dfdl:occursCount="{ if (../flags/has_header_crc) then 1 else 0 }"/>
+        <xs:element name="body" type="xs:hexBinary" dfdl:lengthKind="pattern"
+                    dfdl:lengthPattern="[\x00-\xFF]*(?=[\x00-\xFF]{8}\z)"/>
+        <xs:element name="body_crc32" type="xs:unsignedInt"/>
+        <xs:element name="len_uncompressed" type="xs:unsignedInt"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="extras">
+    <xs:sequence>
+      <xs:sequence dfdl:hiddenGroupRef="gz:len_subfields"/>
+      <xs:element name="subfields" dfdl:lengthKind="explicit" dfdl:length="{ ../len_subfields }">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="entries" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                </xs:appinfo>
+              </xs:annotation>
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="id" type="xs:unsignedShort"/>
+                  <xs:sequence dfdl:hiddenGroupRef="gz:len_data"/>
+                  <xs:element name="data" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../len_data }"/>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len_subfields">
+    <xs:sequence>
+      <xs:element name="len_subfields" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../subfields, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="len_data">
+    <xs:sequence>
+      <xs:element name="len_data" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../data, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:simpleType name="string" dfdl:lengthKind="delimited" dfdl:terminator="%#r00;">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <!-- Bits, with the lowest one first. -->
+  <xs:simpleType name="flag" dfdl:lengthKind="explicit" dfdl:length="1" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits"
+                 dfdl:bitOrder="leastSignificantBitFirst">
+    <xs:restriction base="xs:boolean"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="bits" dfdl:lengthKind="explicit" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits"
+                 dfdl:bitOrder="leastSignificantBitFirst">
+    <xs:restriction base="xs:unsignedInt"/>
+  </xs:simpleType>
+</xs:schema>
