@@ -144,3 +144,30 @@ fn text_shorter_than_its_length_in_characters() {
     let error = run("none").error.unwrap().to_string();
     assert!(error.contains("Unparse Error") && error.contains("has 1 characters"), "{error}");
 }
+
+/// dfdl:utf16Width says whether a surrogate pair is one character or two (spec 11).
+#[test]
+fn utf16_width() {
+    let element = |length: &str| {
+        format!(
+            r#"<xs:element name="r"><xs:complexType><xs:sequence>
+                 <xs:element name="n" type="xs:int" dfdl:lengthKind="explicit" dfdl:length="1"/>
+                 <xs:element name="a" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="{length}"/>
+                 <xs:element name="b" type="xs:string"/>
+               </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    let utf16 = |text: &str| text.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
+    let format =
+        |encoding: &str, width: &str| format!(r#"encoding="{encoding}" utf16Width="{width}" lengthUnits="characters""#);
+    // The length of a is a constant or an expression, and so is the encoding.
+    for (length, encoding) in [("2", "UTF-16BE"), ("{ xs:unsignedInt(../n) }", "{ 'UTF-16' }")] {
+        let p = compile("variable", &format(encoding, "variable"), &element(length)).unwrap();
+        assert_eq!(round_trip(&p, &utf16("2😀ab")), ["2", "😀a", "b"]);
+        let p = compile("fixed", &format(encoding, "fixed"), &element(length)).unwrap();
+        assert_eq!(round_trip(&p, &utf16("2😀ab")), ["2", "😀", "ab"]);
+    }
+    let p = compile("prefix16", &format("UTF-16LE", "variable"), &prefixed(1, "no")).unwrap();
+    let data: Vec<u8> = "2😀a".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(round_trip(&p, &data), ["😀a"]);
+}

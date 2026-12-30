@@ -2,7 +2,7 @@
 
 use crate::lower::Lowerer;
 use crate::props::PropSet;
-use dfdl_core::props::{AlignmentUnits, BitOrder, EncodingErrorPolicy};
+use dfdl_core::props::{AlignmentUnits, BitOrder, EncodingErrorPolicy, Utf16Width};
 use dfdl_core::{Diagnostic, PrimType};
 use dfdl_io::Charset;
 use dfdl_ir::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_list};
@@ -102,6 +102,12 @@ pub fn lower_term_common(
         only_no(ps, "textBidi", t.require_text_bidi_property)?;
     }
     only_no(ps, "floating", t.require_floating_property)?;
+    let utf16 = matches!(encoding, Some(Prop::Const(Charset::Utf16Be | Charset::Utf16Le)));
+    let utf16_width = if has_text && utf16 {
+        ps.needed_enum("utf16Width", Utf16Width::parse, "fixed")?
+    } else {
+        ps.enum_or("utf16Width", Utf16Width::parse, Utf16Width::Fixed)?
+    };
     let fill_byte = if has_rep { lower_fill_byte(ps, encoding.as_ref())? } else { Err(NoFillByte::NotDefined) };
     Ok(TermCommon {
         loc: ps.loc.clone(),
@@ -111,6 +117,7 @@ pub fn lower_term_common(
         trailing_skip_bits,
         markup,
         encoding,
+        utf16_variable: utf16_width == Utf16Width::Variable,
         encoding_error_policy,
         bit_order,
         fill_byte,
