@@ -171,6 +171,15 @@ rustup target add wasm32-unknown-unknown
 python3 -m http.server -d web    # then open http://localhost:8000
 ```
 
+## Formats
+
+[formats](formats) holds DFDL schemas for binary formats, with tests. [#82](https://github.com/T3sT3ro/dfdl-rs/issues/82) tracks them, and lists public schemas for other formats.
+
+```sh
+./target/release/dfdl parse -s formats/filesystem/mbr_partition_table/mbr_partition_table.dfdl.xsd \
+  formats/filesystem/mbr_partition_table/three_partitions.bin
+```
+
 ## Crates
 
 | Crate | Role |

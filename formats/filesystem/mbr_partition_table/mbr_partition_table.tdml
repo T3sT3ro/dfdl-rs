@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="mbr_partition_table"
+                defaultRoundTrip="onePass">
+  <!-- Made with sfdisk on an empty image of 32 GiB. The last partition ends after cylinder 1023,
+       the highest one that an address can hold. -->
+  <tdml:parserTestCase name="three_partitions" root="mbr_partition_table" model="mbr_partition_table.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">three_partitions.bin</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">three_partitions.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="no_boot_signature" root="mbr_partition_table" model="mbr_partition_table.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">no_boot_signature.bin</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>The boot signature is not 55 AA</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
