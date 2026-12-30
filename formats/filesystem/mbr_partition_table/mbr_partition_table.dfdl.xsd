@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The master boot record: the first sector of a disk, with its four primary partitions.
+     Extended partitions have further tables in other sectors, which are not part of it. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:mbr="urn:dfdl-rs:formats:mbr_partition_table"
+           targetNamespace="urn:dfdl-rs:formats:mbr_partition_table">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="mbr:GeneralFormat" representation="binary" byteOrder="littleEndian"
+                   lengthKind="implicit" occursCountKind="implicit"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="mbr_partition_table">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="bootstrap_code" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="446"/>
+        <xs:element name="partitions" type="mbr:partition_entry" minOccurs="4" maxOccurs="4"/>
+        <xs:element name="boot_signature" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="2"
+                    dfdl:outputValueCalc="{ xs:hexBinary('55AA') }">
+          <xs:annotation>
+            <xs:appinfo source="http://www.ogf.org/dfdl/">
+              <dfdl:assert test="{ . eq xs:hexBinary('55AA') }" message="The boot signature is not 55 AA"/>
+            </xs:appinfo>
+          </xs:annotation>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="partition_entry">
+    <xs:sequence>
+      <!-- 128 if the partition is active (bootable), otherwise 0. -->
+      <xs:element name="status" type="xs:unsignedByte"/>
+      <xs:element name="chs_start" type="mbr:chs"/>
+      <xs:element name="partition_type" type="xs:unsignedByte"/>
+      <xs:element name="chs_end" type="mbr:chs"/>
+      <xs:element name="lba_start" type="xs:unsignedInt"/>
+      <xs:element name="num_sectors" type="xs:unsignedInt"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- A sector address: 8 bits for the head, the upper 2 bits of the cylinder, 6 bits for the
+       sector and the lower 8 bits of the cylinder. -->
+  <xs:complexType name="chs">
+    <xs:sequence>
+      <xs:element name="head" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="mbr:cylinder_high"/>
+      <xs:element name="sector" type="mbr:bits" dfdl:length="6"/>
+      <xs:sequence dfdl:hiddenGroupRef="mbr:cylinder_low"/>
+      <xs:element name="cylinder" type="xs:unsignedInt"
+                  dfdl:inputValueCalc="{ ../cylinder_high * 256 + ../cylinder_low }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="cylinder_high">
+    <xs:sequence>
+      <xs:element name="cylinder_high" type="mbr:bits" dfdl:length="2"
+                  dfdl:outputValueCalc="{ ../cylinder idiv 256 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="cylinder_low">
+    <xs:sequence>
+      <xs:element name="cylinder_low" type="mbr:bits" dfdl:length="8"
+                  dfdl:outputValueCalc="{ ../cylinder mod 256 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:simpleType name="bits" dfdl:lengthKind="explicit" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits">
+    <xs:restriction base="xs:unsignedInt"/>
+  </xs:simpleType>
+</xs:schema>
