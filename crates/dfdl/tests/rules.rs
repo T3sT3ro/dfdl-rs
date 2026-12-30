@@ -175,6 +175,30 @@ fn path_to_another_branch() {
 }
 
 #[test]
+fn variable_set_after_it_was_read() {
+    let body = format!(
+        r#"<xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+             <dfdl:defineVariable name="v" type="xs:string" defaultValue="x"/>
+           </xs:appinfo></xs:annotation>{}"#,
+        complex(
+            "",
+            r#"<xs:sequence>
+                 <xs:element name="a" type="xs:string" dfdl:inputValueCalc="{ $v }"/>
+                 <xs:sequence><xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+                   <dfdl:setVariable ref="v" value="y"/>
+                 </xs:appinfo></xs:annotation></xs:sequence>
+                 <xs:element name="b" type="xs:string" dfdl:inputValueCalc="{ $v }"/>
+               </xs:sequence>"#
+        )
+    );
+    let e = parse(&compile("", &body, rules(Profile::Default, &[])).unwrap(), "").unwrap_err();
+    assert!(e.contains("[variable-set-after-read]"), "{e}");
+    let p = compile("", &body, rules(Profile::Daffodil, &[])).unwrap();
+    assert_eq!(parse(&p, "").unwrap(), "<r><a>x</a><b>y</b></r>");
+    assert_eq!(p.parse(b"", &ParseOptions::default()).diagnostics.len(), 1);
+}
+
+#[test]
 fn limits_of_daffodil() {
     let two_as = r#"<xs:sequence dfdl:separator=",">
         <xs:element name="a" type="xs:string"/><xs:element name="a" type="xs:string"/>

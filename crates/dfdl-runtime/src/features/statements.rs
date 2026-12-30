@@ -4,7 +4,7 @@ use crate::expr_ctx::{self, NodeRef};
 use crate::features::markup::{TextCtx, char_at};
 use crate::state::{PErr, PResult, PState, Pou, VarInstance};
 use dfdl_core::props::FailureType;
-use dfdl_core::{DiagKind, Diagnostic, QName, Value};
+use dfdl_core::{Check, DiagKind, Diagnostic, QName, Value};
 use dfdl_expr::ExprError;
 use dfdl_ir::regex::DfdlRegex;
 use dfdl_ir::statements::{Assertion, Test};
@@ -144,25 +144,29 @@ pub fn set_variables(st: &mut PState<'_>, s: &Statements, current: Option<NodeRe
 
 /// Sets the current instance of a variable to `v`, which already has the type of the
 /// variable. A variable instance is set once, and not after it was read.
-fn assign(st: &PState<'_>, var: VariableId, v: Value) -> PResult<()> {
+fn assign(st: &mut PState<'_>, var: VariableId, v: Value) -> PResult<()> {
     let w = what(st, var);
-    let mut vars = st.vars.borrow_mut();
-    let inst = vars.stacks[var.0 as usize].last_mut().expect("every variable has an instance");
-    if inst.set {
-        drop(vars);
+    let (set, read) = {
+        let vars = st.vars.borrow();
+        let inst = vars.stacks[var.0 as usize].last().expect("every variable has an instance");
+        (inst.set, inst.read)
+    };
+    if set {
         return Err(st.sde(&w, format!("Cannot set {w} twice. State was: VariableSet.")));
     }
-    if inst.read {
-        drop(vars);
-        return Err(st.sde(&w, format!("Cannot set {w} after reading the default value. State was: VariableRead.")));
+    if read {
+        let m = format!("Cannot set {w} after reading the default value. State was: VariableRead.");
+        st.report(Check::VariableSetAfterRead, &w, m)?;
     }
+    let mut vars = st.vars.borrow_mut();
+    let inst = vars.stacks[var.0 as usize].last_mut().expect("every variable has an instance");
     inst.value = Some(v);
     inst.set = true;
     Ok(())
 }
 
 /// Sets a variable to a value that the processor computed, such as the result of a layer.
-pub fn set_variable_value(st: &PState<'_>, var: VariableId, v: &Value) -> PResult<()> {
+pub fn set_variable_value(st: &mut PState<'_>, var: VariableId, v: &Value) -> PResult<()> {
     let def = &st.schema.variables[var.0 as usize];
     let v = v.cast_to(def.prim).map_err(|m| st.sde(&what(st, var), m))?;
     assign(st, var, v)

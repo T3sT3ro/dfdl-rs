@@ -77,7 +77,7 @@ fn params(st: &PState<'_>, l: &LayerUse, what: &str) -> PResult<Vec<Value>> {
         .collect()
 }
 
-fn results(st: &PState<'_>, l: &LayerUse, values: &[Value], what: &str) -> PResult<()> {
+fn results(st: &mut PState<'_>, l: &LayerUse, values: &[Value], what: &str) -> PResult<()> {
     if values.len() != l.results.len() {
         let m = format!(
             "The layer {} returned {} result(s), but it has {} result variable(s)",
