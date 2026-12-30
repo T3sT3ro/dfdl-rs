@@ -104,6 +104,8 @@ struct Tree {
     /// The choice branches that contain an element, from the root down: the address of each
     /// choice and the index of the branch.
     branches: HashMap<ElementId, Vec<(usize, usize)>>,
+    /// The element that contains a choice, by the address of the choice.
+    choice_owner: HashMap<usize, ElementId>,
 }
 
 impl Tree {
@@ -113,6 +115,7 @@ impl Tree {
             parent: HashMap::new(),
             children: HashMap::new(),
             branches: HashMap::new(),
+            choice_owner: HashMap::new(),
         };
         let mut todo = schema.roots.clone();
         while let Some(id) = todo.pop() {
@@ -121,6 +124,7 @@ impl Tree {
                 let outer = t.branches.get(&id).cloned().unwrap_or_default();
                 collect(term, &mut outer.clone(), &mut |k, path| {
                     kids.push(k);
+                    t.choice_owner.extend(path[outer.len()..].iter().map(|(choice, _)| (*choice, id)));
                     t.branches.insert(k, path.to_vec());
                 });
             }
@@ -293,7 +297,9 @@ impl Checker<'_> {
         let Some(from) = self.tree.branches.get(&self.u.context) else { return Ok(()) };
         for id in ids {
             let Some(to) = self.tree.branches.get(id) else { continue };
-            let other = from.iter().any(|(choice, b)| to.iter().any(|(c, b2)| c == choice && b2 != b));
+            let other = from
+                .iter()
+                .any(|(choice, b)| to.iter().any(|(c, b2)| c == choice && b2 != b) && self.same_occurrence(p, *choice));
             if other {
                 return Err(format!(
                     "The path '{p}' leads from a branch of a choice to the element {}, which is in another branch \
@@ -303,6 +309,33 @@ impl Checker<'_> {
             }
         }
         Ok(())
+    }
+
+    /// True if the path cannot lead to another occurrence of the choice. It can if it goes up
+    /// out of an array that contains the choice, and down again: `../../a[1]/b`.
+    fn same_occurrence(&self, p: &Path, choice: usize) -> bool {
+        // The highest element on the path; `None` is the document node.
+        let mut top = (!p.absolute).then_some(self.u.context);
+        let (mut level, mut lowest) = (0, 0);
+        for s in &p.steps {
+            match s.axis {
+                Axis::Child => level += 1,
+                Axis::Parent => level -= 1,
+                Axis::SelfAxis => {}
+            }
+            if level < lowest {
+                lowest = level;
+                top = top.and_then(|e| self.tree.parent.get(&e).copied());
+            }
+        }
+        let mut e = self.tree.choice_owner.get(&choice).copied();
+        while let Some(id) = e.filter(|_| e != top) {
+            if self.schema.element(id).is_array() {
+                return false;
+            }
+            e = self.tree.parent.get(&id).copied();
+        }
+        true
     }
 
     /// True if at most one of the elements can be in the infoset, because they are in
@@ -399,12 +432,11 @@ impl Checker<'_> {
                          '{p}')"
                     ));
                 }
-                // Like Daffodil, treat an optional element with occursCountKind 'parsed' or
-                // 'stopValue' as an array.
+                // An optional element is an array if the parser ignores xs:maxOccurs (spec 16.1).
                 let repeats = |id: &ElementId| {
                     let o = &self.schema.element(*id).occurs;
                     o.max != Some(1)
-                        || (o.min == 0 && matches!(o.kind, OccursCountKind::Parsed | OccursCountKind::StopValue))
+                        || (o.min == 0 && !matches!(o.kind, OccursCountKind::Fixed | OccursCountKind::Implicit))
                 };
                 if !next.iter().any(repeats) {
                     return Err(format!(
