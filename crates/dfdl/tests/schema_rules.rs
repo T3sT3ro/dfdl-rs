@@ -46,6 +46,27 @@ fn parse(body: &str, data: &str) -> String {
     dfdl_xml::infoset_to_xml(&out.infoset, &BTreeMap::new())
 }
 
+/// The branches of two occurrences of a choice can differ.
+#[test]
+fn path_to_another_occurrence_of_a_choice() {
+    let chunks = |path: &str| {
+        format!(
+            r#"<xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:sequence>
+                 <xs:element name="chunk" maxOccurs="2" dfdl:lengthKind="implicit"><xs:complexType>
+                   <xs:choice dfdl:initiatedContent="yes">
+                     <xs:element name="head" type="xs:int" dfdl:initiator="H" dfdl:length="1"/>
+                     <xs:element name="body" type="xs:string" dfdl:initiator="B" dfdl:length="{{ {path} }}"/>
+                   </xs:choice></xs:complexType></xs:element>
+               </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    for path in ["../../chunk[1]/head", "/r/chunk[1]/head"] {
+        assert!(parse(&chunks(path), "H2Bxy").contains("<body>xy</body>"), "{path}");
+    }
+    let e = compile_error(&chunks("../head"));
+    assert!(e.contains("another branch of the same choice"), "{e}");
+}
+
 #[test]
 fn path_to_another_branch_of_a_choice() {
     let e = compile_error(
