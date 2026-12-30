@@ -2,7 +2,7 @@
 //! with it, and describes the schema and the infoset as JSON.
 //!
 //! [`run`] does the work and also runs on the host, for tests. The module `exports` is
-//! the WebAssembly interface that `web/app.js` calls.
+//! the WebAssembly interface that the visualizer in `web/` calls.
 
 mod exports;
 mod json;

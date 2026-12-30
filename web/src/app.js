@@ -1,10 +1,15 @@
 // The dfdl-rs visualizer: parses data with a DFDL schema in the browser, and shows the
-// schema, the infoset and the data side by side. The processor is crates/dfdl-wasm,
-// built by scripts/build-web.sh.
+// schema, the infoset and the data side by side. The processor is crates/dfdl-wasm.
+
+import processorUrl from '../../target/wasm32-unknown-unknown/release/dfdl_wasm.wasm?url';
+import pointsSchema from '../../examples/points/points.dfdl.xsd?url&no-inline';
+import pointsData from '../../examples/points/points.csv?url&no-inline';
+import readingsSchema from '../../examples/readings/readings.dfdl.xsd?url&no-inline';
+import readingsData from '../../examples/readings/readings.bin?url&no-inline';
 
 const EXAMPLES = [
-  { name: 'Points (CSV text)', schemas: ['examples/points/points.dfdl.xsd'], data: 'examples/points/points.csv' },
-  { name: 'Readings (binary)', schemas: ['examples/readings/readings.dfdl.xsd'], data: 'examples/readings/readings.bin' },
+  { name: 'Points (CSV text)', schema: pointsSchema, file: 'points.dfdl.xsd', data: pointsData, dataFile: 'points.csv' },
+  { name: 'Readings (binary)', schema: readingsSchema, file: 'readings.dfdl.xsd', data: readingsData, dataFile: 'readings.bin' },
 ];
 
 const BYTES_PER_ROW = 16;
@@ -39,8 +44,8 @@ let wasmModule;
 let wasm;
 
 async function loadProcessor() {
-  const response = await fetch('dfdl.wasm');
-  if (!response.ok) throw new Error('dfdl.wasm is missing: run scripts/build-web.sh');
+  const response = await fetch(processorUrl);
+  if (!response.ok) throw new Error('The processor could not be loaded');
   wasmModule = await WebAssembly.compile(await response.arrayBuffer());
   wasm = await WebAssembly.instantiate(wasmModule, {});
 }
@@ -487,12 +492,8 @@ function setData(name, bytes) {
 }
 
 async function loadExample(example) {
-  const files = new Map();
-  for (const path of example.schemas) {
-    files.set(path.split('/').pop(), await (await fetch(path)).text());
-  }
-  setFiles(files);
-  setData(example.data.split('/').pop(), new Uint8Array(await (await fetch(example.data)).arrayBuffer()));
+  setFiles(new Map([[example.file, await (await fetch(example.schema)).text()]]));
+  setData(example.dataFile, new Uint8Array(await (await fetch(example.data)).arrayBuffer()));
   await update();
 }
 

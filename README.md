@@ -179,8 +179,10 @@ A page that shows the schema, the infoset and the data side by side. Selecting a
 
 ```sh
 rustup target add wasm32-unknown-unknown
-./scripts/build-web.sh
-python3 -m http.server -d web    # then open http://localhost:8000
+cd web
+pnpm install
+pnpm dev      # then open http://localhost:5173
+pnpm build    # writes a static page to web/dist
 ```
 
 ## Formats
