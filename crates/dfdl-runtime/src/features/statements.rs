@@ -240,14 +240,7 @@ pub fn expression_asserts(st: &mut PState<'_>, s: &Statements, current: Option<N
     }
     for a in &s.discriminators {
         if let Test::Expr(e) = &a.test {
-            // A discriminator that cannot be evaluated, for example because a path names an
-            // element that was not parsed, says that the branch is wrong: it is a parse error.
-            let ok = expr_ctx::eval_bool(st, e, current, what_).map_err(|err| match err {
-                PErr::Sde(d) if d.kind == DiagKind::RuntimeSchemaDefinitionError => {
-                    PErr::Parse(Diagnostic { kind: DiagKind::ParseError, ..d })
-                }
-                other => other,
-            })?;
+            let ok = expr_ctx::eval_discriminator(st, e, current, what_)?;
             outcome(st, a, true, ok, current, what_)?;
         }
     }

@@ -34,6 +34,26 @@ impl ExprCtx<'_, '_> {
         ExprError::dynamic(msg)
     }
 
+    /// Checks that the `kind` length of a node can be known. When parsing, the length of an
+    /// element that is not complete depends on the expression itself, which is a deadlock and
+    /// so a Schema Definition Error (spec 18.6).
+    fn check_complete(&self, id: NodeId, kind: &str) -> Result<(), ExprError> {
+        let mut open = self.st.parent;
+        while !self.st.unparsing
+            && let Some(o) = open
+        {
+            let node = self.st.infoset.node(o);
+            if o == id {
+                return Err(ExprError::deadlock(format!(
+                    "{kind} length unknown: the expression is inside the element {}, whose content is not complete",
+                    node.name
+                )));
+            }
+            open = node.parent;
+        }
+        Ok(())
+    }
+
     fn real(&self, n: NodeRef) -> Result<NodeId, ExprError> {
         match n {
             NodeRef::Real(id) => Ok(id),
@@ -123,6 +143,9 @@ impl Context for ExprCtx<'_, '_> {
     fn value_length(&self, n: NodeRef, units: LengthUnits) -> Result<u64, ExprError> {
         let id = self.real(n)?;
         let node = self.st.infoset.node(id);
+        if node.value_range.is_none() {
+            self.check_complete(id, "Value")?;
+        }
         let range = node.value_range.or(node.content_range);
         let (s, e) = range.ok_or_else(|| self.not_yet("The value length is not known yet".into()))?;
         length_in(units, e - s, node.value.as_ref())
@@ -131,6 +154,9 @@ impl Context for ExprCtx<'_, '_> {
     fn content_length(&self, n: NodeRef, units: LengthUnits) -> Result<u64, ExprError> {
         let id = self.real(n)?;
         let node = self.st.infoset.node(id);
+        if node.content_range.is_none() {
+            self.check_complete(id, "Content")?;
+        }
         let (s, e) = node.content_range.ok_or_else(|| self.not_yet("The content length is not known yet".into()))?;
         length_in(units, e - s, node.value.as_ref())
     }
@@ -189,7 +215,9 @@ pub fn expr_err(e: ExprError, what: &str, pos: u64) -> PErr {
     let d = |k| Diagnostic::new(k, e.message.clone()).with_component(what.to_string()).at_bit(pos);
     match e.kind {
         ExprErrorKind::Dynamic => PErr::Parse(d(DiagKind::ParseError)),
-        ExprErrorKind::Static | ExprErrorKind::RuntimeSde => PErr::Sde(d(DiagKind::RuntimeSchemaDefinitionError)),
+        ExprErrorKind::Static | ExprErrorKind::RuntimeSde | ExprErrorKind::Deadlock => {
+            PErr::Sde(d(DiagKind::RuntimeSchemaDefinitionError))
+        }
     }
 }
 
@@ -202,6 +230,19 @@ pub fn eval(st: &PState<'_>, e: &CompiledExpr, current: Option<NodeRef>, what: &
 pub fn eval_bool(st: &PState<'_>, e: &CompiledExpr, current: Option<NodeRef>, what: &str) -> PResult<bool> {
     let ctx = ExprCtx { st, current };
     e.evaluate_bool(&ctx).map_err(|err| expr_err(err, what, st.pos))
+}
+
+/// Evaluates the test of a discriminator. A test that cannot be evaluated, for example
+/// because a path names an element that was not parsed, says that the branch is wrong, so it
+/// is a parse error. A deadlock stays a Schema Definition Error.
+pub fn eval_discriminator(st: &PState<'_>, e: &CompiledExpr, current: Option<NodeRef>, what: &str) -> PResult<bool> {
+    let ctx = ExprCtx { st, current };
+    e.evaluate_bool(&ctx).map_err(|mut err| {
+        if err.kind != ExprErrorKind::Deadlock {
+            err.kind = ExprErrorKind::Dynamic;
+        }
+        expr_err(err, what, st.pos)
+    })
 }
 
 /// Evaluates a property: a constant, or an expression whose value is converted.
