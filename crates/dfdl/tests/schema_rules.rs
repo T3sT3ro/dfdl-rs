@@ -172,3 +172,14 @@ fn properties_that_parsing_needs_are_required() {
         compile_without(p, int).unwrap();
     }
 }
+
+#[test]
+fn pattern_with_a_long_match() {
+    let r = |pattern: &str| {
+        format!(r#"<xs:element name="r" type="xs:string" dfdl:lengthKind="pattern" dfdl:lengthPattern="{pattern}"/>"#)
+    };
+    let data = "a".repeat(200_000);
+    for pattern in ["a*?(?=;)", "a+"] {
+        assert!(parse(&r(pattern), &format!("{data};")).contains(&format!("<r>{data}</r>")), "{pattern}");
+    }
+}
