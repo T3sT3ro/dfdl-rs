@@ -1,27 +1,22 @@
 // The dfdl-rs visualizer: parses data with a DFDL schema in the browser, and shows the
 // schema, the infoset and the data side by side. The processor is crates/dfdl-wasm.
 //
-// The part of the URL after # is the selected element.
+// The URL holds the format, the sample and, after #, the selected element.
 import processorUrl from '../../target/wasm32-unknown-unknown/release/dfdl_wasm.wasm?url';
-import pointsSchema from '../../examples/points/points.dfdl.xsd?url&no-inline';
-import pointsData from '../../examples/points/points.csv?url&no-inline';
-import readingsSchema from '../../examples/readings/readings.dfdl.xsd?url&no-inline';
-import readingsData from '../../examples/readings/readings.bin?url&no-inline';
 import { ByteTable } from './bytes.ts';
 import { byId, h } from './dom.ts';
 import { type Item, Model, describeRange, describeSize } from './model.ts';
 import type { ElementDecl, InfosetElement, Request, Result, SchemaTerm } from './processor.ts';
+import { formats, readSchemas, samplesOf } from './samples.ts';
 import { Tree } from './tree.ts';
 
-const EXAMPLES = [
-  { name: 'Points (CSV text)', schema: pointsSchema, file: 'points.dfdl.xsd', data: pointsData, dataFile: 'points.csv' },
-  { name: 'Readings (binary)', schema: readingsSchema, file: 'readings.dfdl.xsd', data: readingsData, dataFile: 'readings.bin' },
-];
-
+/** The query of the URL whose sample is open. */
+let openSearch = '';
 const request = { main: '', root: '', data: new Uint8Array(), files: new Map<string, string>() };
 let model = new Model({ errors: [] }, 0);
 
-const example = byId('example', HTMLSelectElement);
+const format = byId('format', HTMLSelectElement);
+const sample = byId('sample', HTMLSelectElement);
 const main = byId('main', HTMLSelectElement);
 const root = byId('root', HTMLSelectElement);
 const status = byId('status', HTMLOutputElement);
@@ -82,6 +77,7 @@ async function parse(request: Request): Promise<Result> {
 async function update({ keepOpen = false } = {}) {
   if (!request.main) return;
   busy.hidden = false;
+  showStatus('Parsing…');
   try {
     const { data } = request;
     const result = await parse(request);
@@ -189,13 +185,20 @@ function options(names: Iterable<string>, selected?: string): HTMLOptionElement[
   return Array.from(names, (name) => new Option(name, name, false, name === selected));
 }
 
-function setSchema(files: Map<string, string>, name?: string) {
+function group(label: string, children: HTMLOptionElement[]): HTMLOptGroupElement {
+  return h('optgroup', { label, hidden: children.length === 0 }, ...children);
+}
+
+function setSchema(files: Map<string, string>, name?: string, rootName = '') {
   request.files = files;
   request.main = name ?? [...files.keys()].find((n) => n.endsWith('.dfdl.xsd')) ?? [...files.keys()][0] ?? '';
-  request.root = '';
+  request.root = rootName;
   main.replaceChildren(...options(files.keys(), request.main));
   root.replaceChildren();
-  clearSelection();
+}
+
+function clearSelection() {
+  history.replaceState(null, '', location.pathname + location.search);
 }
 
 function setData(name: string, data: Uint8Array<ArrayBuffer>) {
@@ -203,15 +206,30 @@ function setData(name: string, data: Uint8Array<ArrayBuffer>) {
   byId('data-name', HTMLElement).textContent = `${name}, ${describeSize(data.length * 8)}`;
 }
 
-function clearSelection() {
-  history.replaceState(null, '', location.pathname + location.search);
+/** Opens the sample that the URL names, or else the first one. */
+async function openFromUrl() {
+  const { search } = location;
+  const query = new URLSearchParams(search);
+  const chosen = formats.find((f) => f.id === query.get('format')) ?? formats[0]!;
+  const samples = await samplesOf(chosen);
+  const current = samples.find((s) => s.name === query.get('sample')) ?? samples[0]!;
+  format.value = chosen.id;
+  const names = (isInvalid: boolean) => options(samples.filter((s) => s.isInvalid === isInvalid).map((s) => s.name), current.name);
+  sample.replaceChildren(group('Valid data', names(false)), group('Data with an error', names(true)));
+
+  const [files, data] = await Promise.all([readSchemas(current.schema), current.read()]);
+  if (location.search !== search) return; // The user has chosen something else.
+  openSearch = `?${new URLSearchParams({ format: chosen.id, sample: current.name })}`;
+  history.replaceState(null, '', openSearch + location.hash);
+  setSchema(files, current.schema.slice(current.schema.lastIndexOf('/') + 1), current.root);
+  setData(current.name, data);
+  await update();
 }
 
-async function openExample({ schema, file, data, dataFile }: (typeof EXAMPLES)[number]) {
-  const [text, bytes] = await Promise.all([fetch(schema).then((r) => r.text()), fetch(data).then((r) => r.arrayBuffer())]);
-  setSchema(new Map([[file, text]]));
-  setData(dataFile, new Uint8Array(bytes));
-  await update();
+/** Goes to a sample, as a link would. */
+function goTo(query: Record<string, string>) {
+  history.pushState(null, '', `?${new URLSearchParams(query)}`);
+  void openFromUrl();
 }
 
 /** Opens files of the user. Files that end in .xsd or .xml are schemas. */
@@ -219,7 +237,10 @@ async function openFiles(schemas: File[], data: File | undefined) {
   if (schemas.length) setSchema(new Map(await Promise.all(schemas.map(async (f) => [f.name, await f.text()] as const))));
   if (data) setData(data.name, new Uint8Array(await data.arrayBuffer()));
   if (!schemas.length && !data) return;
-  example.selectedIndex = -1;
+  format.selectedIndex = -1;
+  sample.replaceChildren();
+  openSearch = '';
+  history.pushState(null, '', location.pathname);
   await update();
 }
 
@@ -242,6 +263,7 @@ document.addEventListener('drop', (event) => {
 
 main.addEventListener('change', () => {
   setSchema(request.files, main.value);
+  clearSelection();
   void update();
 });
 root.addEventListener('change', () => {
@@ -249,8 +271,15 @@ root.addEventListener('change', () => {
   clearSelection();
   void update();
 });
-example.addEventListener('change', () => void openExample(EXAMPLES[example.selectedIndex]!));
+format.addEventListener('change', () => goTo({ format: format.value }));
+sample.addEventListener('change', () => goTo({ format: format.value, sample: sample.value }));
 addEventListener('hashchange', showSelection);
+addEventListener('popstate', () => {
+  if (location.search !== openSearch) void openFromUrl();
+});
 
-example.replaceChildren(...options(EXAMPLES.map((e) => e.name)));
-await openExample(EXAMPLES[0]!);
+const categories = Map.groupBy(formats, (f) => f.category);
+format.replaceChildren(
+  ...Array.from(categories, ([category, members]) => group(category, members.map((f) => new Option(f.name, f.id)))),
+);
+await openFromUrl();
