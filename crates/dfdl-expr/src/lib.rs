@@ -73,6 +73,10 @@ pub enum ExprErrorKind {
     /// A failure that DFDL classifies as a Schema Definition Error even at runtime, such as
     /// reading a variable that has no value, or a path step that cannot match any element.
     RuntimeSde,
+    /// The expression needs something that depends on the expression itself, such as the
+    /// length of an element that contains it. This is always a Schema Definition Error
+    /// (spec 18.6).
+    Deadlock,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -90,6 +94,9 @@ impl ExprError {
     }
     pub fn runtime_sde(m: impl Into<String>) -> Self {
         ExprError { kind: ExprErrorKind::RuntimeSde, message: m.into() }
+    }
+    pub fn deadlock(m: impl Into<String>) -> Self {
+        ExprError { kind: ExprErrorKind::Deadlock, message: m.into() }
     }
 }
 

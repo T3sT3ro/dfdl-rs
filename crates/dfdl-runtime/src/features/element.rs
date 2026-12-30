@@ -444,11 +444,14 @@ fn complex(
     st.parent = Some(node);
     if let Some(end) = end {
         st.limit = end.min(saved_limit);
-        // A known length can be used by expressions in the content (dfdl:contentLength).
-        // The value length is the same until the content shows unused bits at the end.
+        // Expressions in the content can use a length that is known (dfdl:contentLength). A
+        // length prefix gives the value length too. An explicit length does not, because it
+        // can include fill, which the value length excludes (spec 18.5.3).
         let n = st.infoset.node_mut(node);
         n.content_range = Some((start, end));
-        n.value_range = Some((start, end));
+        if matches!(e.length, Length::Prefixed { .. }) {
+            n.value_range = Some((start, end));
+        }
     }
     let r = parse_term(st, term, false);
     st.parent = saved_parent;
