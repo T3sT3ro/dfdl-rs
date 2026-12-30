@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="blender_blend"
+                defaultRoundTrip="onePass">
+  <!-- Made by hand, with a small description of one structure, because the files of Blender are
+       much larger. -->
+  <tdml:parserTestCase name="little_endian_64_blend" root="blender_blend" model="blender_blend.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">little_endian_64.blend</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">little_endian_64.blend.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- The same with the other byte order and pointers of 4 bytes. -->
+  <tdml:parserTestCase name="big_endian_32_blend" root="blender_blend" model="blender_blend.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">big_endian_32.blend</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">big_endian_32.blend.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- The same with the header and the blocks of Blender 5. -->
+  <tdml:parserTestCase name="blender_5_blend" root="blender_blend" model="blender_blend.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">blender_5.blend</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">blender_5.blend.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_block" root="blender_blend" model="blender_blend.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">42 4c 45 4e 44 45 52 2d 76 32 37 39 44 41 54 41 05 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
