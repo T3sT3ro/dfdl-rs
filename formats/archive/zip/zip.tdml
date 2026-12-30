@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="zip"
+                defaultRoundTrip="onePass">
+  <!-- Written by Info-ZIP with "zip -X" from two small files. -->
+  <tdml:parserTestCase name="plain_zip" root="zip" model="zip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">plain.zip</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">plain.zip.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- The same files with "zip -z", which adds times, user IDs and a comment. -->
+  <tdml:parserTestCase name="extra_fields_zip" root="zip" model="zip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">extra_fields.zip</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">extra_fields.zip.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Written by the module zipfile of Python to an output that cannot seek, so the lengths
+       follow the content. -->
+  <tdml:parserTestCase name="streamed_zip" root="zip" model="zip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">streamed.zip</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">streamed.zip.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_file" root="zip" model="zip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">50 4b 03 04 0a 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="unknown_section" root="zip" model="zip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">50 4b 09 09 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <!-- The infoset has no len_body_compressed. -->
+  <tdml:unparserTestCase name="lengths_are_calculated" root="zip" model="zip.dfdl.xsd" roundTrip="false">
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <zip:zip xmlns:zip="urn:dfdl-rs:formats:zip">
+          <sections>
+            <local_file>
+              <header>
+                <version>10</version>
+                <flags>
+                  <file_encrypted>false</file_encrypted>
+                  <comp_options_raw>0</comp_options_raw>
+                  <has_data_descriptor>false</has_data_descriptor>
+                  <reserved_1>0</reserved_1>
+                  <comp_patched_data>false</comp_patched_data>
+                  <strong_encrypt>false</strong_encrypt>
+                  <reserved_2>0</reserved_2>
+                  <lang_encoding>false</lang_encoding>
+                  <reserved_3>0</reserved_3>
+                  <mask_header_values>false</mask_header_values>
+                  <reserved_4>0</reserved_4>
+                </flags>
+                <compression_method>0</compression_method>
+                <file_mod_time>
+                  <time>
+                    <minute>37</minute>
+                    <hour>13</hour>
+                    <second>42</second>
+                  </time>
+                  <date>
+                    <day>30</day>
+                    <month>12</month>
+                    <year>2026</year>
+                  </date>
+                </file_mod_time>
+                <crc32>3982394615</crc32>
+                <len_body_uncompressed>3</len_body_uncompressed>
+                <file_name>a</file_name>
+                <extra/>
+              </header>
+              <body>6F6464</body>
+            </local_file>
+          </sections>
+        </zip:zip>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+    <tdml:document>
+      <tdml:documentPart type="byte">50 4b 03 04 0a 00 00 00 00 00 b5 6c 9e 5d f7 84 5e ed 03 00 00 00 03 00
+                                       00 00 01 00 00 00 61 6f 64 64</tdml:documentPart>
+    </tdml:document>
+  </tdml:unparserTestCase>
+</tdml:testSuite>

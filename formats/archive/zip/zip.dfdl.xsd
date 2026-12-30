@@ -1,0 +1,293 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A ZIP archive, as the sequence of its sections. The content of files stays compressed.
+     ZIP64, encryption headers and digital signatures are not covered. File names are read as
+     UTF-8, as most programs write them now. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:zip="urn:dfdl-rs:formats:zip"
+           xmlns:dos="urn:dfdl-rs:formats:dos_datetime"
+           targetNamespace="urn:dfdl-rs:formats:zip">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:dos_datetime"
+             schemaLocation="../../common/dos_datetime/dos_datetime.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="zip:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="zip">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="sections" minOccurs="0" maxOccurs="unbounded">
+          <xs:annotation>
+            <xs:appinfo source="http://www.ogf.org/dfdl/">
+              <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+            </xs:appinfo>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:choice dfdl:initiatedContent="yes">
+              <xs:element name="local_file" type="zip:local_file" dfdl:initiator="PK%#r03;%#r04;"/>
+              <xs:element name="data_descriptor" type="zip:data_descriptor" dfdl:initiator="PK%#r07;%#r08;"/>
+              <xs:element name="central_dir_entry" type="zip:central_dir_entry" dfdl:initiator="PK%#r01;%#r02;"/>
+              <xs:element name="end_of_central_dir" type="zip:end_of_central_dir" dfdl:initiator="PK%#r05;%#r06;"/>
+            </xs:choice>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="local_file">
+    <xs:sequence>
+      <xs:element name="header">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="version" type="xs:unsignedShort"/>
+            <xs:element name="flags" type="zip:gp_flags"/>
+            <xs:element name="compression_method" type="xs:unsignedShort"/>
+            <xs:element name="file_mod_time" type="dos:dos_datetime"/>
+            <xs:element name="crc32" type="xs:unsignedInt"/>
+            <xs:element name="len_body_compressed" type="xs:unsignedInt"
+                        dfdl:outputValueCalc="{ if (fn:exists(../../body)) then dfdl:valueLength(../../body, 'bytes') else 0 }"/>
+            <xs:element name="len_body_uncompressed" type="xs:unsignedInt"/>
+            <xs:sequence dfdl:hiddenGroupRef="zip:local_file_lengths"/>
+            <xs:element name="file_name" type="zip:string" dfdl:length="{ ../len_file_name }"/>
+            <xs:element name="extra" type="zip:extras" dfdl:lengthKind="explicit" dfdl:length="{ ../len_extra }"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./header/flags/has_data_descriptor and ./header/len_body_compressed eq 0) then 'streamed' else 'known' }">
+        <xs:element name="body" type="xs:hexBinary" dfdl:choiceBranchKey="known"
+                    dfdl:lengthKind="explicit" dfdl:length="{ ../header/len_body_compressed }"/>
+        <!-- The program that wrote the archive did not know the length, so the body goes to the
+             next data descriptor. -->
+        <xs:element name="streamed_body" type="xs:hexBinary" dfdl:choiceBranchKey="streamed"
+                    dfdl:lengthKind="pattern" dfdl:lengthPattern="[\x00-\xFF]*?(?=PK\x07\x08)"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="data_descriptor">
+    <xs:sequence>
+      <xs:element name="crc32" type="xs:unsignedInt"/>
+      <xs:element name="len_body_compressed" type="xs:unsignedInt"/>
+      <xs:element name="len_body_uncompressed" type="xs:unsignedInt"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="central_dir_entry">
+    <xs:sequence>
+      <xs:element name="version_made_by" type="xs:unsignedShort"/>
+      <xs:element name="version_needed_to_extract" type="xs:unsignedShort"/>
+      <xs:element name="flags" type="zip:gp_flags"/>
+      <xs:element name="compression_method" type="xs:unsignedShort"/>
+      <xs:element name="file_mod_time" type="dos:dos_datetime"/>
+      <xs:element name="crc32" type="xs:unsignedInt"/>
+      <xs:element name="len_body_compressed" type="xs:unsignedInt"/>
+      <xs:element name="len_body_uncompressed" type="xs:unsignedInt"/>
+      <xs:sequence dfdl:hiddenGroupRef="zip:central_dir_entry_lengths"/>
+      <xs:element name="disk_number_start" type="xs:unsignedShort"/>
+      <xs:element name="int_file_attr" type="xs:unsignedShort"/>
+      <xs:element name="ext_file_attr" type="xs:unsignedInt"/>
+      <xs:element name="ofs_local_header" type="xs:unsignedInt"/>
+      <xs:element name="file_name" type="zip:string" dfdl:length="{ ../len_file_name }"/>
+      <xs:element name="extra" type="zip:extras" dfdl:lengthKind="explicit" dfdl:length="{ ../len_extra }"/>
+      <xs:element name="comment" type="zip:string" dfdl:length="{ ../len_comment }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="end_of_central_dir">
+    <xs:sequence>
+      <xs:element name="disk_of_end_of_central_dir" type="xs:unsignedShort"/>
+      <xs:element name="disk_of_central_dir" type="xs:unsignedShort"/>
+      <xs:element name="num_central_dir_entries_on_disk" type="xs:unsignedShort"/>
+      <xs:element name="num_central_dir_entries_total" type="xs:unsignedShort"/>
+      <xs:element name="len_central_dir" type="xs:unsignedInt"/>
+      <xs:element name="ofs_central_dir" type="xs:unsignedInt"/>
+      <xs:sequence dfdl:hiddenGroupRef="zip:comment_length"/>
+      <xs:element name="comment" type="zip:string" dfdl:length="{ ../len_comment }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="local_file_lengths">
+    <xs:sequence>
+      <xs:element name="len_file_name" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../file_name, 'bytes') }"/>
+      <xs:element name="len_extra" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../extra, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="central_dir_entry_lengths">
+    <xs:sequence>
+      <xs:element name="len_file_name" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../file_name, 'bytes') }"/>
+      <xs:element name="len_extra" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../extra, 'bytes') }"/>
+      <xs:element name="len_comment" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../comment, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="comment_length">
+    <xs:sequence>
+      <xs:element name="len_comment" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../comment, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="gp_flags">
+    <xs:sequence>
+      <xs:element name="file_encrypted" type="zip:flag"/>
+      <xs:element name="comp_options_raw" type="zip:bits" dfdl:length="2"/>
+      <xs:element name="has_data_descriptor" type="zip:flag"/>
+      <xs:element name="reserved_1" type="zip:bits" dfdl:length="1"/>
+      <xs:element name="comp_patched_data" type="zip:flag"/>
+      <xs:element name="strong_encrypt" type="zip:flag"/>
+      <xs:element name="reserved_2" type="zip:bits" dfdl:length="4"/>
+      <xs:element name="lang_encoding" type="zip:flag"/>
+      <xs:element name="reserved_3" type="zip:bits" dfdl:length="1"/>
+      <xs:element name="mask_header_values" type="zip:flag"/>
+      <xs:element name="reserved_4" type="zip:bits" dfdl:length="2"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="extras">
+    <xs:sequence>
+      <xs:element name="entries" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="code" type="xs:unsignedShort"/>
+            <xs:sequence dfdl:hiddenGroupRef="zip:len_body"/>
+            <xs:element name="body" dfdl:lengthKind="explicit" dfdl:length="{ ../len_body }">
+              <xs:complexType>
+                <xs:choice dfdl:choiceDispatchKey="{ if (../code eq 10) then 'ntfs' else if (../code eq 21589) then 'extended_timestamp' else if (../code eq 30837) then 'infozip_unix_var_size' else 'bytes' }">
+                  <xs:element name="ntfs" type="zip:ntfs" dfdl:choiceBranchKey="ntfs"/>
+                  <xs:element name="extended_timestamp" type="zip:extended_timestamp" dfdl:choiceBranchKey="extended_timestamp"/>
+                  <xs:element name="infozip_unix_var_size" type="zip:infozip_unix_var_size" dfdl:choiceBranchKey="infozip_unix_var_size"/>
+                  <xs:element name="bytes" type="zip:bytes" dfdl:choiceBranchKey="bytes"/>
+                </xs:choice>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- Times of a file on NTFS, in units of 100 ns since 1601. -->
+  <xs:complexType name="ntfs">
+    <xs:sequence>
+      <xs:element name="reserved" type="xs:unsignedInt"/>
+      <xs:element name="attributes" minOccurs="0" maxOccurs="unbounded">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="tag" type="xs:unsignedShort"/>
+            <xs:sequence dfdl:hiddenGroupRef="zip:len_body"/>
+            <xs:element name="body" dfdl:lengthKind="explicit" dfdl:length="{ ../len_body }">
+              <xs:complexType>
+                <xs:choice dfdl:choiceDispatchKey="{ if (../tag eq 1) then 'times' else 'bytes' }">
+                  <xs:sequence dfdl:choiceBranchKey="times">
+                    <xs:element name="last_mod_time" type="xs:unsignedLong"/>
+                    <xs:element name="last_access_time" type="xs:unsignedLong"/>
+                    <xs:element name="creation_time" type="xs:unsignedLong"/>
+                  </xs:sequence>
+                  <xs:element name="bytes" type="zip:bytes" dfdl:choiceBranchKey="bytes"/>
+                </xs:choice>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- Times in seconds since 1970. The central directory has only the first one, even if the flags
+       name others. -->
+  <xs:complexType name="extended_timestamp">
+    <xs:sequence>
+      <xs:element name="flags">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="has_mod_time" type="zip:flag"/>
+            <xs:element name="has_access_time" type="zip:flag"/>
+            <xs:element name="has_create_time" type="zip:flag"/>
+            <xs:element name="reserved" type="zip:bits" dfdl:length="5"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="times" type="xs:unsignedInt" minOccurs="0" maxOccurs="3">
+        <xs:annotation>
+          <xs:appinfo source="http://www.ogf.org/dfdl/">
+            <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+          </xs:appinfo>
+        </xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="infozip_unix_var_size">
+    <xs:sequence>
+      <xs:element name="version" type="xs:unsignedByte"/>
+      <xs:sequence dfdl:hiddenGroupRef="zip:len_uid"/>
+      <xs:element name="uid" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../len_uid }"/>
+      <xs:sequence dfdl:hiddenGroupRef="zip:len_gid"/>
+      <xs:element name="gid" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../len_gid }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:group name="len_body">
+    <xs:sequence>
+      <xs:element name="len_body" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../body, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="len_uid">
+    <xs:sequence>
+      <xs:element name="len_uid" type="xs:unsignedByte"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../uid, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="len_gid">
+    <xs:sequence>
+      <xs:element name="len_gid" type="xs:unsignedByte"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../gid, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:simpleType name="string" dfdl:lengthKind="explicit" dfdl:encoding="UTF-8">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <!-- Bits, with the lowest one first. -->
+  <xs:simpleType name="flag" dfdl:lengthKind="explicit" dfdl:length="1" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits"
+                 dfdl:bitOrder="leastSignificantBitFirst">
+    <xs:restriction base="xs:boolean"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="bits" dfdl:lengthKind="explicit" dfdl:lengthUnits="bits" dfdl:alignmentUnits="bits"
+                 dfdl:bitOrder="leastSignificantBitFirst">
+    <xs:restriction base="xs:unsignedInt"/>
+  </xs:simpleType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>
