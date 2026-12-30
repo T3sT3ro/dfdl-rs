@@ -10,6 +10,7 @@ publish = false
 clap.workspace = true
 dfdl.workspace = true
 dfdl-core.workspace = true
+dfdl-daffodil.workspace = true
 dfdl-io.workspace = true
 dfdl-tdml.workspace = true
 

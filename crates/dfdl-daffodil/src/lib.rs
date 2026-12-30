@@ -24,11 +24,11 @@ mod text;
 use dfdl_core::ports::{Layer, Layers};
 use std::sync::Arc;
 
-pub use layers::{Base64Mime, BoundaryMark, ByteSwap, FixedLength, Gzip, LineFolded};
+pub use layers::{Base64Mime, BoundaryMark, ByteSwap, FixedLength, Gzip, Ipv4Checksum, LineFolded};
 
-/// The layers of Daffodil.
+/// The layers of Daffodil, and layers that public schemas bring as plugins for Daffodil.
 pub fn layers() -> Layers {
-    let all: [Arc<dyn Layer>; 8] = [
+    let all: [Arc<dyn Layer>; 9] = [
         Arc::new(ByteSwap::TWO),
         Arc::new(ByteSwap::FOUR),
         Arc::new(Base64Mime),
@@ -37,6 +37,7 @@ pub fn layers() -> Layers {
         Arc::new(LineFolded::ICALENDAR),
         Arc::new(BoundaryMark),
         Arc::new(FixedLength),
+        Arc::new(Ipv4Checksum::ETHERNET_IP),
     ];
     let mut l = Layers::new();
     for layer in all {

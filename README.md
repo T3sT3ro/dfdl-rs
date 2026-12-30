@@ -183,7 +183,7 @@ python3 -m http.server -d web    # then open http://localhost:8000
 | `dfdl-runtime` | Parser and unparser that interpret the IR |
 | `dfdl-xml` | Adapters: reading schema files, writing and reading XML infosets |
 | `dfdl-json` | Adapters: writing and reading JSON infosets in the format of Daffodil |
-| `dfdl-daffodil` | Extensions of Apache Daffodil: its layers (`dfdlx:layer`), such as gzip and base64, and its `DFDLGeneralFormat` schemas |
+| `dfdl-daffodil` | Extensions of Apache Daffodil: its layers (`dfdlx:layer`), such as gzip and base64, the IPv4 checksum layer of a public schema, and its `DFDLGeneralFormat` schemas |
 | `dfdl-tdml` | Runner for TDML test files |
 | `dfdl-conformance` | Development binary that runs Daffodil's TDML suites against a baseline |
 | `dfdl` | Library facade: compile a schema, parse and unparse data |
