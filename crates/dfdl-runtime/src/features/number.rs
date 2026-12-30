@@ -234,13 +234,18 @@ fn normalize(body: &str, p: &NumberPattern, sym: &Symbols, lax: bool, ci: bool) 
     let mut out = String::new();
     let mut groups: Vec<u32> = Vec::new();
     let mut digits_in_group = 0u32;
+    let mut spaces = false;
     let mut int_digits = 0u32;
     let (mut in_frac, mut in_exp, mut exp_digits) = (false, false, 0);
     let mut rest = body;
     while let Some(c) = rest.chars().next() {
         let mantissa = !in_exp;
         let int_part = mantissa && !in_frac;
-        if int_part && sym.grouping == Some(c) {
+        // Many locales group digits with spaces, so lax parsing accepts a space where the
+        // pattern has grouping.
+        let space = lax && p.grouping > 0 && int_digits > 0 && c.is_whitespace() && sym.decimal != Some(c);
+        if int_part && (sym.grouping == Some(c) || space) {
+            spaces |= sym.grouping != Some(c);
             if int_digits == 0 && !lax {
                 return None;
             }
@@ -293,6 +298,10 @@ fn normalize(body: &str, p: &NumberPattern, sym: &Symbols, lax: bool, ci: bool) 
         rest = &rest[c.len_utf8()..];
     }
     if out.is_empty() || out == "." || (in_exp && exp_digits == 0) {
+        return None;
+    }
+    // A single digit after a space, as in '99 9', is not a group.
+    if spaces && digits_in_group == 1 {
         return None;
     }
     if !groups.is_empty() && !lax {
@@ -720,6 +729,16 @@ mod tests {
         assert_eq!(int("#,##0", Strict, "1,234,567").as_deref(), Some("1234567"));
         assert_eq!(int("#,##0", Strict, "4,3,0"), None);
         assert_eq!(int("#,##0", Lax, "4,3,0").as_deref(), Some("430"));
+    }
+
+    #[test]
+    fn spaces_group_digits_in_lax_mode() {
+        use CheckPolicy::*;
+        assert_eq!(int("#,##0", Lax, "9 999").as_deref(), Some("9999"));
+        assert_eq!(int("#,##0", Lax, "99 9"), None);
+        assert_eq!(int("#,##0", Strict, "9 999"), None);
+        // The pattern has no grouping.
+        assert_eq!(int("#0", Lax, "9 999"), None);
     }
 
     #[test]
