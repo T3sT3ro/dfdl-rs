@@ -1,0 +1,18 @@
+<gz:gzip xmlns:gz="urn:dfdl-rs:formats:gzip">
+  <compression_method>8</compression_method>
+  <flags>
+    <is_text>false</is_text>
+    <has_header_crc>false</has_header_crc>
+    <has_extra>false</has_extra>
+    <has_name>true</has_name>
+    <has_comment>false</has_comment>
+    <reserved1>0</reserved1>
+  </flags>
+  <mod_time>1798637862</mod_time>
+  <extra_flags>0</extra_flags>
+  <os>3</os>
+  <name>hello.txt</name>
+  <body>F348CDC9C9D751482C4ACEC82C4B55E40200</body>
+  <body_crc32>1755811487</body_crc32>
+  <len_uncompressed>16</len_uncompressed>
+</gz:gzip>

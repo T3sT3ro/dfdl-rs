@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A cpio archive in the old binary format, written by a computer with little-endian byte order.
+     Names and contents of files start at even offsets. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:cpio="urn:dfdl-rs:formats:cpio_old_le"
+           targetNamespace="urn:dfdl-rs:formats:cpio_old_le">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="cpio:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0" alignmentUnits="bytes"
+                   fillByte="%#r00;"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="cpio_old_le">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:sequence dfdl:initiatedContent="yes">
+          <xs:element name="files" type="cpio:file" minOccurs="0" maxOccurs="unbounded"
+                      dfdl:initiator="%#rC7;q" dfdl:alignment="2"/>
+        </xs:sequence>
+        <!-- The last file has the name TRAILER!!!. After it, zeros fill up the last block. -->
+        <xs:element name="end_of_file_padding" type="cpio:bytes" minOccurs="0"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="file">
+    <xs:sequence>
+      <xs:element name="header">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="device_number" type="xs:unsignedShort"/>
+            <xs:element name="inode_number" type="xs:unsignedShort"/>
+            <xs:element name="mode" type="xs:unsignedShort"/>
+            <xs:element name="user_id" type="xs:unsignedShort"/>
+            <xs:element name="group_id" type="xs:unsignedShort"/>
+            <xs:element name="number_of_links" type="xs:unsignedShort"/>
+            <xs:element name="r_device_number" type="xs:unsignedShort"/>
+            <xs:sequence dfdl:hiddenGroupRef="cpio:modification_time"/>
+            <!-- Seconds since 1970 -->
+            <xs:element name="modification_time" type="xs:unsignedInt"
+                        dfdl:inputValueCalc="{ ../time_high * 65536 + ../time_low }"/>
+            <xs:sequence dfdl:hiddenGroupRef="cpio:sizes"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="path_name" type="xs:string" dfdl:encoding="UTF-8" dfdl:terminator="%#r00;"
+                  dfdl:lengthKind="explicit" dfdl:length="{ ../header/path_name_size - 1 }"/>
+      <xs:element name="file_data" type="xs:hexBinary" dfdl:alignment="2" dfdl:lengthKind="explicit"
+                  dfdl:length="{ ../header/size_high * 65536 + ../header/size_low }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- Numbers of 4 bytes are stored as two numbers of 2 bytes, with the higher one first. -->
+  <xs:group name="modification_time">
+    <xs:sequence>
+      <xs:element name="time_high" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ ../modification_time idiv 65536 }"/>
+      <xs:element name="time_low" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ ../modification_time mod 65536 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="sizes">
+    <xs:sequence>
+      <xs:element name="path_name_size" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../../path_name, 'bytes') + 1 }"/>
+      <xs:element name="size_high" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../../file_data, 'bytes') idiv 65536 }"/>
+      <xs:element name="size_low" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ dfdl:valueLength(../../file_data, 'bytes') mod 65536 }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>

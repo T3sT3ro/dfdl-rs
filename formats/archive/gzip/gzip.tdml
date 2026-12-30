@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="gzip"
+                defaultRoundTrip="onePass">
+  <!-- Written by GNU gzip from a small file. -->
+  <tdml:parserTestCase name="name_gz" root="gzip" model="gzip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">name.gz</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">name.gz.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Made by hand with every optional field. The command "gzip -t" accepts it. -->
+  <tdml:parserTestCase name="all_fields_gz" root="gzip" model="gzip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">all_fields.gz</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">all_fields.gz.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="wrong_magic" root="gzip" model="gzip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">1f 8c 08 00 00 00 00 00 00 03</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="name_without_end" root="gzip" model="gzip.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">1f 8b 08 08 00 00 00 00 00 03 61 62</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <!-- The infoset has no has_name and no other flags that depend on fields. -->
+  <tdml:unparserTestCase name="flags_are_calculated" root="gzip" model="gzip.dfdl.xsd" roundTrip="false">
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <gz:gzip xmlns:gz="urn:dfdl-rs:formats:gzip">
+          <compression_method>8</compression_method>
+          <flags>
+            <is_text>false</is_text>
+            <reserved1>0</reserved1>
+          </flags>
+          <mod_time>0</mod_time>
+          <extra_flags>2</extra_flags>
+          <os>3</os>
+          <name>a</name>
+          <body>0300</body>
+          <body_crc32>0</body_crc32>
+          <len_uncompressed>0</len_uncompressed>
+        </gz:gzip>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+    <tdml:document>
+      <tdml:documentPart type="byte">1f 8b 08 08 00 00 00 00 02 03 61 00 03 00 00 00 00 00 00 00 00 00</tdml:documentPart>
+    </tdml:document>
+  </tdml:unparserTestCase>
+</tdml:testSuite>
