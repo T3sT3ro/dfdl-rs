@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="quicktime_mov"
+                defaultRoundTrip="onePass">
+  <!-- Written by FFmpeg, with one frame of a test picture of 16x16 pixels. -->
+  <tdml:parserTestCase name="video_mp4" root="quicktime_mov" model="quicktime_mov.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">video.mp4</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">video.mp4.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <!-- Made by hand, with an atom that has a length of 64 bits, and one without a length. -->
+  <tdml:parserTestCase name="lengths_mp4" root="quicktime_mov" model="quicktime_mov.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">lengths.mp4</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">lengths.mp4.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_an_atom" root="quicktime_mov" model="quicktime_mov.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">00 00 00 14 66 74 79 70 69 73 6f 6d</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
