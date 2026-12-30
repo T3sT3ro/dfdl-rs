@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Resource Interchange File Format, the container of WAV and AVI files. Lists can contain
+     lists. DFDL has no recursive types, so the schema reads three levels of them, and gives the
+     content of lists on the third level as bytes. The strings of an INFO list are decoded, and
+     the content of other chunks is given as bytes. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:riff="urn:dfdl-rs:formats:riff"
+           targetNamespace="urn:dfdl-rs:formats:riff">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="riff:GeneralFormat" representation="binary" byteOrder="littleEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="riff">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="id" type="riff:fourcc" dfdl:outputValueCalc="{ 'RIFF' }">
+          <xs:annotation>
+            <xs:appinfo source="http://www.ogf.org/dfdl/">
+              <dfdl:assert test="{ . eq 'RIFF' }" message="The data does not start with a RIFF chunk"/>
+            </xs:appinfo>
+          </xs:annotation>
+        </xs:element>
+        <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+        <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="form_type" type="riff:fourcc"/>
+              <xs:element name="subchunks" type="riff:chunk_level_1" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:simpleType name="fourcc" dfdl:lengthKind="explicit" dfdl:length="4">
+    <xs:restriction base="xs:string"/>
+  </xs:simpleType>
+
+  <!-- The length of a sibling element "data". -->
+  <xs:group name="len">
+    <xs:sequence>
+      <xs:element name="len" type="xs:unsignedInt" dfdl:outputValueCalc="{ dfdl:valueLength(../data, 'bytes') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <!-- The byte that follows data with an odd length. -->
+  <xs:group name="pad_byte">
+    <xs:sequence>
+      <xs:element name="pad_byte" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="{ ../len mod 2 }"
+                  dfdl:outputValueCalc="{ if (../len mod 2 eq 1) then xs:hexBinary('00') else xs:hexBinary('') }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="chunk_level_1">
+    <xs:sequence>
+      <xs:element name="id" type="riff:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../id eq 'LIST') then 'list' else 'bytes' }">
+            <xs:element name="list" type="riff:list_level_1" dfdl:choiceBranchKey="list"/>
+            <xs:element name="bytes" type="riff:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_1">
+    <xs:sequence>
+      <xs:element name="form_type" type="riff:fourcc"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./form_type eq 'INFO') then 'info' else 'other' }">
+        <xs:sequence dfdl:choiceBranchKey="info">
+          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:sequence dfdl:choiceBranchKey="other">
+          <xs:element name="subchunks" type="riff:chunk_level_2" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="chunk_level_2">
+    <xs:sequence>
+      <xs:element name="id" type="riff:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../id eq 'LIST') then 'list' else 'bytes' }">
+            <xs:element name="list" type="riff:list_level_2" dfdl:choiceBranchKey="list"/>
+            <xs:element name="bytes" type="riff:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_2">
+    <xs:sequence>
+      <xs:element name="form_type" type="riff:fourcc"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./form_type eq 'INFO') then 'info' else 'other' }">
+        <xs:sequence dfdl:choiceBranchKey="info">
+          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:sequence dfdl:choiceBranchKey="other">
+          <xs:element name="subchunks" type="riff:chunk_level_3" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="chunk_level_3">
+    <xs:sequence>
+      <xs:element name="id" type="riff:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+        <xs:complexType>
+          <xs:choice dfdl:choiceDispatchKey="{ if (../id eq 'LIST') then 'list' else 'bytes' }">
+            <xs:element name="list" type="riff:list_level_3" dfdl:choiceBranchKey="list"/>
+            <xs:element name="bytes" type="riff:bytes" dfdl:choiceBranchKey="bytes"/>
+          </xs:choice>
+        </xs:complexType>
+      </xs:element>
+      <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="list_level_3">
+    <xs:sequence>
+      <xs:element name="form_type" type="riff:fourcc"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./form_type eq 'INFO') then 'info' else 'other' }">
+        <xs:sequence dfdl:choiceBranchKey="info">
+          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:element name="bytes" type="riff:bytes" dfdl:choiceBranchKey="other"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="info_subchunk">
+    <xs:sequence>
+      <xs:element name="id" type="riff:fourcc"/>
+      <xs:sequence dfdl:hiddenGroupRef="riff:len"/>
+      <xs:element name="data" dfdl:lengthKind="explicit" dfdl:length="{ ../len }">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="string" type="xs:string" dfdl:lengthKind="delimited" dfdl:encoding="UTF-8" dfdl:terminator="%NUL;"/>
+            <!-- Some programs write more than one zero byte. -->
+            <xs:element name="rest" type="riff:bytes" minOccurs="0"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:sequence dfdl:hiddenGroupRef="riff:pad_byte"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>
