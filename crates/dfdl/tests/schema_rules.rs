@@ -279,3 +279,56 @@ fn properties_without_an_element_form() {
         );
     }
 }
+
+/// The compiler reports the errors of all elements, in the order of the schema.
+#[test]
+fn several_errors_in_the_elements() {
+    let error = compile_with(
+        r#"<xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:sequence>
+             <xs:element name="a" type="xs:sting"/>
+             <xs:sequence>
+               <xs:element name="b" type="xs:string" dfdl:lenght="3"/>
+               <xs:element name="c" type="xs:nope"/>
+             </xs:sequence>
+             <xs:element ref="d"/>
+           </xs:sequence></xs:complexType></xs:element>"#,
+        Profile::Default,
+    )
+    .unwrap_err();
+    let lines = [
+        "Schema Definition Error: No type definition was found for 'xs:sting'",
+        "Schema Definition Error: Property length is not defined",
+        "Schema Definition Error: No type definition was found for 'xs:nope'",
+        "Schema Definition Error: Referenced element d was not found",
+        "Schema Definition Warning: The property dfdl:lenght is not recognized",
+    ];
+    let places: Vec<Option<usize>> = lines.iter().map(|l| error.find(l)).collect();
+    assert!(places.iter().all(|p| p.is_some()) && places.is_sorted(), "{error}");
+    assert_eq!(error.matches("Schema Definition").count(), lines.len(), "{error}");
+}
+
+/// The rules of XML Schema apply to all components, also to those that are not used.
+#[test]
+fn several_errors_in_the_schema_document() {
+    let error = compile_error(
+        r#"<xs:element name="r" type="xs:string" size="3"/>
+           <xs:element name="x:unused" type="xs:string"/>
+           <xs:complexType name="t"><xs:sequenze/></xs:complexType>"#,
+    );
+    for m in [
+        "The attribute 'size' is not allowed on xs:element",
+        "The name 'x:unused' of xs:element is not an NCName",
+        "There is no element xs:sequenze in XML Schema",
+    ] {
+        assert!(error.contains(m), "{error}");
+    }
+}
+
+#[test]
+fn number_of_errors_is_limited() {
+    let elements: String = (0..50).map(|i| format!(r#"<xs:element name="e{i}" type="xs:nope"/>"#)).collect();
+    let error = compile_error(&format!(
+        r#"<xs:element name="r"><xs:complexType><xs:sequence>{elements}</xs:sequence></xs:complexType></xs:element>"#
+    ));
+    assert_eq!(error.matches("Schema Definition Error").count(), 20, "{error}");
+}

@@ -2,7 +2,6 @@
 
 use crate::annotations::PropVal;
 use crate::lower::Lowerer;
-use crate::props::PropSet;
 use dfdl_core::qname::ns;
 use dfdl_core::{Diagnostic, PrimType, QName, SchemaLoc};
 use dfdl_ir::{Prop, VarDirection, VariableDef};
@@ -25,7 +24,7 @@ pub fn lower(l: &mut Lowerer) -> Result<Vec<VariableDef>, Diagnostic> {
     ];
     for (name, g) in l.set.variables.clone() {
         let x = &g.xml;
-        let ps = PropSet::combine(&mut l.set, Vec::new(), format!("variable {name}"), x.loc.clone(), &l.opts)?;
+        let ps = l.combine(Vec::new(), format!("variable {name}"), x.loc.clone())?;
         let prim = match x.attr("type") {
             Some(t) => {
                 let q = l.qname_at(g.doc, x, t)?;

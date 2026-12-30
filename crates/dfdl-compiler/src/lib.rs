@@ -69,20 +69,37 @@ pub struct Compiled {
     pub warnings: Vec<Diagnostic>,
 }
 
+/// The most errors of one schema that are reported.
+const MAX_ERRORS: usize = 20;
+
+/// Adds an error, unless it was already found.
+fn push_error(errors: &mut Vec<Diagnostic>, d: Diagnostic) {
+    insert_error(errors, errors.len(), d);
+}
+
+/// Inserts an error at `index`, unless it was already found. Keeps [`MAX_ERRORS`] at most.
+fn insert_error(errors: &mut Vec<Diagnostic>, index: usize, d: Diagnostic) {
+    if !errors.contains(&d) {
+        errors.insert(index, d);
+        errors.truncate(MAX_ERRORS);
+    }
+}
+
 /// Compiles the schema that starts at document `main`. Includes and imports are loaded
-/// through `resolver`.
+/// through `resolver`. If the schema has errors, the result has up to [`MAX_ERRORS`] of them,
+/// followed by the warnings found so far.
 pub fn compile(
     resolver: &dyn SchemaResolver,
     main: Arc<XmlDocument>,
     opts: CompileOptions,
 ) -> Result<Compiled, Diagnostics> {
     let one = |d: Diagnostic| Diagnostics(vec![d]);
-    let mut set = schema_set::SchemaSet::load(resolver, main).map_err(one)?;
+    let mut set = schema_set::SchemaSet::load(resolver, main).map_err(Diagnostics)?;
     set.charsets = features::charsets::define(&set, &opts.charsets).map_err(one)?;
     let root_name = match pick_root(&set, &opts) {
         Ok(q) => q,
         Err(missing) => {
-            // Errors in the global elements of the main document say more about the schema
+            // Errors in the global elements of the main document can say more about the schema
             // than a root that is not there, so they are reported with it.
             let globals: Vec<QName> = set
                 .element_order
@@ -92,27 +109,38 @@ pub fn compile(
                 .collect();
             let mut l = lower::Lowerer::new(set, opts);
             features::variables::lower(&mut l).map_err(one)?;
-            let mut errors = Vec::new();
             for q in &globals {
+                let errors = l.errors.len();
                 if let Err(d) = l.lower_root(q) {
-                    errors.push(d);
+                    insert_error(&mut l.errors, errors, d);
                 }
-                l.clear_stack();
+                l.go_back((0, 0));
             }
-            errors.push(missing);
-            return Err(Diagnostics(errors));
+            return Err(l.failed(missing));
         }
     };
     let mut l = lower::Lowerer::new(set, opts);
-    features::appinfo::check_schemas(&mut l).map_err(one)?;
-    let variables = features::variables::lower(&mut l).map_err(one)?;
-    let root = l.lower_root(&root_name).map_err(one)?;
-    let policy = features::policy::check(&l, root).map_err(one)?;
+    let (variables, root, policy) = match lower(&mut l, &root_name) {
+        Ok(r) => r,
+        Err(d) => return Err(l.failed(d)),
+    };
     let exprs = std::mem::take(&mut l.exprs);
     let (mut schema, mut warnings) = l.finish(vec![root], variables);
     schema.parse_unparse_policy = policy;
     features::paths::check(&schema, &exprs, &mut warnings).map_err(one)?;
     Ok(Compiled { schema, warnings })
+}
+
+/// Lowers the variables and the root element.
+fn lower(
+    l: &mut lower::Lowerer,
+    root: &QName,
+) -> Result<(Vec<dfdl_ir::VariableDef>, dfdl_ir::ElementId, dfdl_core::props::ParseUnparsePolicy), Diagnostic> {
+    features::appinfo::check_schemas(l)?;
+    let variables = features::variables::lower(l)?;
+    let root = l.lower_root(root)?;
+    let policy = features::policy::check(l, root)?;
+    Ok((variables, root, policy))
 }
 
 fn pick_root(set: &schema_set::SchemaSet, opts: &CompileOptions) -> Result<QName, Diagnostic> {

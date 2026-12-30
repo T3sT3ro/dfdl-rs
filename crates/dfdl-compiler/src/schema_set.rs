@@ -49,17 +49,21 @@ pub struct SchemaSet {
     pub charset_defs: Vec<Global>,
     /// The character sets that they define, once they are checked.
     pub charsets: dfdl_io::Charsets,
+    /// The problems that were found while loading, which does not stop at the first one.
+    errors: Vec<Diagnostic>,
     /// Resolved default formats per document (cached).
     default_formats: HashMap<DocId, Arc<PropMap>>,
 }
 
 impl SchemaSet {
     /// Loads a document and everything that it includes or imports.
-    pub fn load(resolver: &dyn SchemaResolver, main: Arc<XmlDocument>) -> Result<SchemaSet, Diagnostic> {
+    pub fn load(resolver: &dyn SchemaResolver, main: Arc<XmlDocument>) -> Result<SchemaSet, Vec<Diagnostic>> {
         let mut set = SchemaSet::default();
         let mut seen: HashMap<(String, String), DocId> = HashMap::new();
-        set.add_doc(resolver, main, None, &mut seen)?;
-        Ok(set)
+        if let Err(d) = set.add_doc(resolver, main, None, &mut seen) {
+            crate::push_error(&mut set.errors, d);
+        }
+        if set.errors.is_empty() { Ok(set) } else { Err(set.errors) }
     }
 
     fn add_doc(
@@ -77,7 +81,7 @@ impl SchemaSet {
             ))
             .with_loc(Some(root.loc.clone())));
         }
-        crate::xsd_rules::check(root)?;
+        crate::xsd_rules::check(root, &mut self.errors);
         let own_tns = root.attr("targetNamespace").map(str::to_string);
         let chameleon = own_tns.is_none();
         let tns = own_tns.or_else(|| chameleon_tns.map(str::to_string)).unwrap_or_default();

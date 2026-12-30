@@ -11,7 +11,7 @@ use crate::schema_set::{DocId, Global, SchemaSet};
 use dfdl_core::props::{LengthKind, LengthUnits};
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
-use dfdl_core::{Check, Diagnostic, PrimType, QName, Value};
+use dfdl_core::{Check, Diagnostic, Diagnostics, PrimType, QName, SchemaLoc, Value};
 use dfdl_ir::{Content, Element, ElementId, Facets, Schema, Term};
 use std::sync::Arc;
 
@@ -20,6 +20,8 @@ pub struct Lowerer {
     pub opts: CompileOptions,
     pub elements: Vec<Option<Element>>,
     pub warnings: Vec<Diagnostic>,
+    /// The errors that were found so far, apart from the one that stops the lowering.
+    pub errors: Vec<Diagnostic>,
     /// Problems that only matter if the schema is used to unparse.
     pub unparse_problems: Vec<Diagnostic>,
     /// Names of the variables in the order of `Schema::variables`.
@@ -82,6 +84,7 @@ impl Lowerer {
             opts,
             elements: Vec::new(),
             warnings: Vec::new(),
+            errors: Vec::new(),
             unparse_problems: Vec::new(),
             variable_ids: Vec::new(),
             variable_prims: Vec::new(),
@@ -171,9 +174,30 @@ impl Lowerer {
         Ok(())
     }
 
-    /// Forgets the definitions that were being lowered when an error stopped the lowering.
-    pub fn clear_stack(&mut self) {
-        self.stack.clear();
+    /// The definitions and elements that are being lowered, for [`go_back`](Self::go_back).
+    pub fn place(&self) -> (usize, usize) {
+        (self.stack.len(), self.context.len())
+    }
+
+    /// Goes back to the place where a component was started whose lowering an error stopped.
+    pub fn go_back(&mut self, (stack, context): (usize, usize)) {
+        self.stack.truncate(stack);
+        self.context.truncate(context);
+    }
+
+    /// The errors and the warnings of a schema whose lowering `d` stopped.
+    pub fn failed(mut self, d: Diagnostic) -> Diagnostics {
+        self.errors.retain(|e| *e != d);
+        crate::insert_error(&mut self.errors, 0, d);
+        Diagnostics(self.errors.into_iter().chain(self.warnings).collect())
+    }
+
+    /// The properties of a component; see [`PropSet::combine`].
+    pub fn combine(&mut self, chain: Vec<ChainLink>, what: String, loc: SchemaLoc) -> Result<PropSet, Diagnostic> {
+        let ps = PropSet::combine(&mut self.set, chain, what, loc, &self.opts)?;
+        // A warning can explain an error in the component, so it is kept if there is one.
+        self.record(&ps);
+        Ok(ps)
     }
 
     fn leave(&mut self) {
@@ -249,7 +273,7 @@ impl Lowerer {
                 what: format!("{what} (reference)"),
             });
         }
-        let ps = PropSet::combine(&mut self.set, chain, what.clone(), loc.clone(), &self.opts)?;
+        let ps = self.combine(chain, what.clone(), loc.clone())?;
 
         let id = ElementId(self.elements.len() as u32);
         self.elements.push(None);

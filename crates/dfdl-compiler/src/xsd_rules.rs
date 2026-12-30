@@ -2,17 +2,18 @@
 //! follow before its components are read: the attributes that XSD elements can have, the
 //! occurrences of model groups and the content of DFDL annotations.
 
-use dfdl_core::qname::ns;
+use crate::push_error;
+use dfdl_core::qname::{is_ncname, ns};
 use dfdl_core::xml::XmlElement;
 use dfdl_core::{Diagnostic, QName};
 
-/// Checks a schema document, with `schema` its xs:schema element.
-pub fn check(schema: &XmlElement) -> Result<(), Diagnostic> {
-    walk(schema, None)
+/// Checks a schema document, with `schema` its xs:schema element, and adds all problems to
+/// `errors`.
+pub fn check(schema: &XmlElement, errors: &mut Vec<Diagnostic>) {
+    walk(schema, None, errors)
 }
 
-fn walk(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
-    let err = |m: String| Err(Diagnostic::sde(m).with_loc(Some(e.loc.clone())));
+fn walk(e: &XmlElement, parent: Option<&XmlElement>, errors: &mut Vec<Diagnostic>) {
     let kind = e.name.local.as_str();
     for a in &e.attrs {
         let allowed = match a.name.ns.as_str() {
@@ -21,8 +22,30 @@ fn walk(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
             _ => true,
         };
         if !allowed {
-            return err(format!("The attribute '{}' is not allowed on xs:{kind}", display(&a.name)));
+            let m = format!("The attribute '{}' is not allowed on xs:{kind}", display(&a.name));
+            push_error(errors, Diagnostic::sde(m).with_loc(Some(e.loc.clone())));
         }
+    }
+    if let Err(d) = check_element(e, parent) {
+        push_error(errors, d);
+    }
+    if !["appinfo", "documentation"].contains(&kind) {
+        for c in e.elements().filter(|c| c.name.ns == ns::XSD) {
+            walk(c, Some(e), errors);
+        }
+    }
+}
+
+fn check_element(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
+    let err = |m: String| Err(Diagnostic::sde(m).with_loc(Some(e.loc.clone())));
+    let kind = e.name.local.as_str();
+    if !ELEMENTS.contains(&kind) {
+        return err(format!("There is no element xs:{kind} in XML Schema"));
+    }
+    if let Some(name) = e.attr("name")
+        && !is_ncname(name.trim())
+    {
+        return err(format!("The name '{name}' of xs:{kind} is not an NCName: a name must not have a prefix"));
     }
     let global = parent.is_some_and(|p| p.is(ns::XSD, "schema"));
     match kind {
@@ -77,29 +100,19 @@ fn walk(e: &XmlElement, parent: Option<&XmlElement>) -> Result<(), Diagnostic> {
                 ));
             }
         }
-        "appinfo" => {
-            if is_dfdl_source(e.attr("source")) {
-                for c in e.elements() {
-                    // Daffodil extensions are reported later, where they are used.
-                    if ![ns::DFDL, ns::DFDLX, ns::DAF].contains(&c.name.ns.as_str()) {
-                        return Err(Diagnostic::sde(format!(
-                            "Invalid DFDL annotation {}: an xs:appinfo with the DFDL source can only contain DFDL \
-                             annotation elements",
-                            display(&c.name)
-                        ))
-                        .with_loc(Some(c.loc.clone())));
-                    }
-                }
+        "appinfo" if is_dfdl_source(e.attr("source")) => {
+            // Daffodil extensions are reported later, where they are used.
+            let known = |c: &&XmlElement| [ns::DFDL, ns::DFDLX, ns::DAF].contains(&c.name.ns.as_str());
+            if let Some(c) = e.elements().find(|c| !known(c)) {
+                return Err(Diagnostic::sde(format!(
+                    "Invalid DFDL annotation {}: an xs:appinfo with the DFDL source can only contain DFDL annotation \
+                     elements",
+                    display(&c.name)
+                ))
+                .with_loc(Some(c.loc.clone())));
             }
-            return Ok(());
         }
-        "documentation" => return Ok(()),
         _ => {}
-    }
-    for c in e.elements() {
-        if c.name.ns == ns::XSD {
-            walk(c, Some(e))?;
-        }
     }
     Ok(())
 }
@@ -188,6 +201,59 @@ fn display(q: &QName) -> String {
         _ => q.expanded(),
     }
 }
+
+/// The elements of XML Schema 1.1.
+const ELEMENTS: &[&str] = &[
+    "all",
+    "alternative",
+    "annotation",
+    "any",
+    "anyAttribute",
+    "appinfo",
+    "assert",
+    "assertion",
+    "attribute",
+    "attributeGroup",
+    "choice",
+    "complexContent",
+    "complexType",
+    "defaultOpenContent",
+    "documentation",
+    "element",
+    "enumeration",
+    "explicitTimezone",
+    "extension",
+    "field",
+    "fractionDigits",
+    "group",
+    "import",
+    "include",
+    "key",
+    "keyref",
+    "length",
+    "list",
+    "maxExclusive",
+    "maxInclusive",
+    "maxLength",
+    "minExclusive",
+    "minInclusive",
+    "minLength",
+    "notation",
+    "openContent",
+    "override",
+    "pattern",
+    "redefine",
+    "restriction",
+    "schema",
+    "selector",
+    "sequence",
+    "simpleContent",
+    "simpleType",
+    "totalDigits",
+    "union",
+    "unique",
+    "whiteSpace",
+];
 
 /// The attributes in no namespace that an XSD element can have (XSD 1.1 Part 1), or `None`
 /// for elements that are not checked.
