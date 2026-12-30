@@ -6,7 +6,7 @@ use crate::state::{PErr, PResult, PState};
 use dfdl_core::infoset::{InputElement, NodeId};
 use dfdl_core::props::OccursCountKind;
 use dfdl_core::{DiagKind, Diagnostic, PrimType, Value};
-use dfdl_ir::{Choice, Content, ElementId, Schema, Term, TermCommon};
+use dfdl_ir::{Choice, Content, ElementDefault, ElementId, Schema, Term, TermCommon};
 
 /// An error in the input infoset. It has no data location: the infoset is checked before
 /// any data is written.
@@ -104,9 +104,13 @@ fn element(
             if e.output_value_calc.is_some() {
                 return Ok(node);
             }
-            let text = match (input, &e.default) {
+            let text = match (input, e.default_value()) {
                 (Some(i), _) => xml.unwrap_or(&i.text),
-                (None, Some(d)) => d.as_str(),
+                (None, Some(ElementDefault::Nil)) => {
+                    st.infoset.node_mut(node).nilled = true;
+                    return Ok(node);
+                }
+                (None, Some(ElementDefault::Value(d))) => d,
                 (None, None) => {
                     return Err(infoset_err(
                         &e.common,
@@ -299,7 +303,7 @@ fn defaultable(schema: &Schema, t: &Term) -> bool {
     match t {
         Term::Element(id) => {
             let e = schema.element(*id);
-            if e.occurs.min == 0 || e.output_value_calc.is_some() || e.default.is_some() || e.fixed.is_some() {
+            if e.occurs.min == 0 || e.output_value_calc.is_some() || e.default_value().is_some() {
                 return true;
             }
             match &e.content {
@@ -326,7 +330,7 @@ fn first_elements(schema: &Schema, t: &Term, may_miss_calculated: bool, out: &mu
             (may_miss_calculated && e.input_value_calc.is_some())
                 || e.occurs.min == 0
                 || e.output_value_calc.is_some()
-                || e.default.is_some()
+                || e.default_value().is_some()
         }
         Term::Sequence(s) => s.children.iter().all(|c| first_elements(schema, c, may_miss_calculated, out)),
         Term::Choice(c) => {

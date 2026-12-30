@@ -286,6 +286,15 @@ pub struct Element {
     pub rep_type: Option<RepType>,
 }
 
+/// The default value of a simple element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElementDefault<'a> {
+    /// The element is nilled (dfdl:useNilForDefault).
+    Nil,
+    /// The XSD default or fixed value, in its lexical form.
+    Value(&'a str),
+}
+
 /// dfdlx:repType, a Daffodil extension. The data holds a value of the representation type,
 /// and that value selects one of the enumerations of the element's type.
 #[derive(Clone, Debug)]
@@ -342,6 +351,16 @@ impl Element {
 
     pub fn is_simple(&self) -> bool {
         matches!(self.content, Content::Simple(_))
+    }
+
+    /// The default value of a simple element (spec 9.4.1). Nil has precedence over the XSD
+    /// properties (spec 13.16).
+    pub fn default_value(&self) -> Option<ElementDefault<'_>> {
+        self.simple()?;
+        if self.nil.as_ref().is_some_and(|n| n.use_nil_for_default) {
+            return Some(ElementDefault::Nil);
+        }
+        self.default.as_deref().or(self.fixed.as_deref()).map(ElementDefault::Value)
     }
 
     /// True if this element can occur more than once.

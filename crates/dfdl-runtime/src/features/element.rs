@@ -11,7 +11,7 @@ use dfdl_core::{Behavior, Check, PrimType, Value};
 use dfdl_io::Charset;
 use dfdl_ir::literals::{Literal, LiteralPart};
 use dfdl_ir::markup::zero_length_initiator;
-use dfdl_ir::{Content, Element, ElementId, Length, NilSpec, Prop, SimpleType, Term};
+use dfdl_ir::{Content, Element, ElementDefault, ElementId, Length, NilSpec, Prop, SimpleType, Term};
 
 /// Parses one occurrence of an element and adds it to the infoset under `st.parent`.
 ///
@@ -72,7 +72,7 @@ fn element_body(st: &mut PState<'_>, e: &Element, node: NodeId, initiated: bool,
     if let Some((initiator, terminator)) = nil {
         // The nil representation has other delimiters than a value: try it first.
         let m = st.mark();
-        let only_nil = Framing { initiator, terminator, nil: NilMode::Only };
+        let only_nil = Framing { initiator, terminator, nil: NilMode::Only, empty: false };
         match framed(st, e, node, tc, initiated, owns_pous, only_nil) {
             Ok(()) => {
                 st.skip(e.common.trailing_skip_bits)?;
@@ -88,12 +88,13 @@ fn element_body(st: &mut PState<'_>, e: &Element, node: NodeId, initiated: bool,
         mode = NilMode::Never;
     }
     let m = st.mark();
-    match framed(st, e, node, tc, initiated, owns_pous, Framing { initiator: true, terminator: true, nil: mode }) {
+    let all = Framing { initiator: true, terminator: true, nil: mode, empty: empty_framing(e).is_none() };
+    match framed(st, e, node, tc, initiated, owns_pous, all) {
         Err(PErr::Parse(first)) if let Some((initiator, terminator)) = empty_framing(e) => {
             // The empty representation has other delimiters than a value: try it.
             st.reset(&m);
             clear_parsed(st, node);
-            let empty = Framing { initiator, terminator, nil: mode };
+            let empty = Framing { initiator, terminator, nil: mode, empty: true };
             match framed(st, e, node, tc, initiated, owns_pous, empty) {
                 Ok(()) if st.infoset.node(node).content_range.is_some_and(|(s, e)| s == e) => {}
                 Ok(()) | Err(PErr::Parse(_)) => {
@@ -152,6 +153,8 @@ struct Framing {
     initiator: bool,
     terminator: bool,
     nil: NilMode,
+    /// These are the delimiters of the empty representation.
+    empty: bool,
 }
 
 /// The initiator and terminator of a literal nil representation, if they differ from those
@@ -208,7 +211,7 @@ fn framed(
     if let (Some(l), Some(tc)) = (&terminator, tc) {
         markup::push_frame(st, DelimKind::Terminator, l.clone(), tc);
     }
-    let r = content(st, e, node, tc, f.nil);
+    let r = content(st, e, node, tc, f);
     if terminator.is_some() && tc.is_some() {
         st.delims.pop();
     }
@@ -231,10 +234,10 @@ fn parse_terminator(st: &mut PState<'_>, e: &Element, list: &[Literal], tc: Opti
     Err(st.pe_for(what, markup::not_found(st, tc, "terminator", list)))
 }
 
-fn content(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>, nil: NilMode) -> PResult<()> {
+fn content(st: &mut PState<'_>, e: &Element, node: NodeId, tc: Option<&TextCtx>, f: Framing) -> PResult<()> {
     match &e.content {
-        Content::Simple(s) => simple(st, e, s, node, tc, nil),
-        Content::Complex(t) => complex(st, e, t, node, tc, nil),
+        Content::Simple(s) => simple(st, e, s, node, tc, f),
+        Content::Complex(t) => complex(st, e, t, node, tc, f.nil),
     }
 }
 
@@ -306,8 +309,9 @@ fn simple(
     s: &SimpleType,
     node: NodeId,
     tc: Option<&TextCtx>,
-    nil: NilMode,
+    f: Framing,
 ) -> PResult<()> {
+    let nil = f.nil;
     let what = e.common.description.as_str();
     if s.representation == Representation::Text {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
@@ -361,37 +365,41 @@ fn simple(
             if nil == NilMode::Only {
                 return Err(not_nil(st, what));
             }
+            if f.empty && st.pos == start && empty_representation(st, e, s, node, f)? {
+                return Ok(());
+            }
             if trimmed.is_empty() && s.prim != PrimType::String {
-                if let Some(d) = &e.default {
-                    Value::parse_lexical(s.prim, d).map_err(|m| st.sde(what, m))?
-                } else {
-                    return Err(st.pe_for(what, format!("Unable to parse {} from empty string", s.prim)));
-                }
-            } else {
-                text::convert(st, s.prim, rep, tc.charset, trimmed, node, what)?
+                return Err(st.pe_for(what, format!("Unable to parse {} from empty string", s.prim)));
             }
+            text::convert(st, s.prim, rep, tc.charset, trimmed, node, what)?
         }
-        Representation::Binary => match region {
-            Region::Bits(n) => {
-                if nil != NilMode::Never
-                    && n.is_multiple_of(8)
-                    && let Some(bytes) = st.input.read_bytes(start, n / 8, st.bit_order)
-                    && nil::binary_is_nil(e, &bytes, tc.map(|t| t.charset))
-                {
-                    st.pos = start + n;
-                    st.infoset.node_mut(node).content_range = Some((start, st.pos));
-                    st.infoset.node_mut(node).nilled = true;
-                    return Ok(());
+        Representation::Binary => {
+            let n = match region {
+                Region::Bits(n) => n,
+                Region::Chars(_) => {
+                    return Err(st.sde(what, "lengthUnits 'characters' is not allowed for binary data"));
                 }
-                if nil == NilMode::Only {
-                    return Err(not_nil(st, what));
-                }
-                binary::parse(st, s, n, NodeRef::Real(node), what)?
+                Region::Delimited => delimited_binary(st, s, tc, what)?,
+            };
+            if nil != NilMode::Never
+                && n.is_multiple_of(8)
+                && let Some(bytes) = st.input.read_bytes(start, n / 8, st.bit_order)
+                && nil::binary_is_nil(e, &bytes, tc.map(|t| t.charset))
+            {
+                st.pos = start + n;
+                st.infoset.node_mut(node).content_range = Some((start, st.pos));
+                st.infoset.node_mut(node).nilled = true;
+                return Ok(());
             }
-            _ if nil == NilMode::Only => return Err(not_nil(st, what)),
-            Region::Chars(_) => return Err(st.sde(what, "lengthUnits 'characters' is not allowed for binary data")),
-            Region::Delimited => delimited_binary(st, e, s, node, tc)?,
-        },
+            if nil == NilMode::Only {
+                return Err(not_nil(st, what));
+            }
+            if f.empty && n == 0 && empty_representation(st, e, s, node, f)? {
+                st.infoset.node_mut(node).content_range = Some((start, start));
+                return Ok(());
+            }
+            binary::parse(st, s, n, NodeRef::Real(node), what)?
+        }
     };
     st.infoset.node_mut(node).content_range = Some((start, st.pos));
     if nil::value_is_nil(e, &value) {
@@ -402,29 +410,48 @@ fn simple(
     Ok(())
 }
 
-/// Binary data with lengthKind 'delimited': the bytes up to the next delimiter. Only
-/// xs:hexBinary and packed decimal numbers and calendars can be delimited (spec 12.3.2).
-fn delimited_binary(
-    st: &mut PState<'_>,
-    e: &Element,
-    s: &SimpleType,
-    node: NodeId,
-    tc: Option<&TextCtx>,
-) -> PResult<Value> {
-    let what = e.common.description.as_str();
+/// Applies the rules for the empty representation (spec 9.4.2). A required occurrence takes the
+/// default value. An optional number, calendar or boolean gets no value, so it is not added to
+/// the infoset (see [`super::occurs::parse_occurrence`]). Returns false if the content is to be
+/// converted like other content.
+fn empty_representation(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId, f: Framing) -> PResult<bool> {
+    if e.empty_is_absent {
+        return Ok(false);
+    }
+    if !is_required(st, e) {
+        // Without framing, the occurrence has length zero, and the sequence handles that.
+        let framed = f.initiator && e.common.markup.initiator.is_some()
+            || f.terminator && e.common.markup.terminator.is_some()
+            || matches!(e.length, Length::Prefixed { .. });
+        return Ok(framed && !matches!(s.prim, PrimType::String | PrimType::HexBinary));
+    }
+    match e.default_value() {
+        None => return Ok(false),
+        Some(ElementDefault::Nil) => st.infoset.node_mut(node).nilled = true,
+        Some(ElementDefault::Value(d)) => {
+            let v = Value::parse_lexical(s.prim, d).map_err(|m| st.sde(&e.common.description, m))?;
+            st.infoset.node_mut(node).value = Some(v);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether the current occurrence is required: its index is not greater than minOccurs
+/// (spec 9.4.1).
+fn is_required(st: &PState<'_>, e: &Element) -> bool {
+    !e.is_array_or_optional() || st.occurs_index.last().is_some_and(|i| *i <= e.occurs.min)
+}
+
+/// The number of bits up to the next delimiter. Only xs:hexBinary and packed decimal
+/// numbers and calendars can be delimited (spec 12.3.2).
+fn delimited_binary(st: &PState<'_>, s: &SimpleType, tc: Option<&TextCtx>, what: &str) -> PResult<u64> {
     if s.prim != PrimType::HexBinary && !s.is_packed() {
         return Err(st.sde(what, format!("lengthKind 'delimited' is not supported for binary {}", s.prim)));
     }
     let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
     let raw = TextCtx { charset: Charset::Iso8859_1, ..*tc };
-    let start = st.pos;
     let sc = markup::scan(st, &raw, None).map_err(|m| st.pe_for(what, m))?;
-    if s.prim != PrimType::HexBinary {
-        st.pos = start;
-        return binary::parse(st, s, sc.end - start, NodeRef::Real(node), what);
-    }
-    st.pos = sc.end;
-    Ok(Value::HexBinary(sc.text.chars().map(|c| c as u32 as u8).collect()))
+    Ok(sc.end - st.pos)
 }
 
 fn insufficient(st: &PState<'_>, what: &str, needed: u64) -> crate::state::PErr {
