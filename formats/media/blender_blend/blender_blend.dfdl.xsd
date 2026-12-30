@@ -5,6 +5,7 @@
      which the definition of Kaitai does not read. Compressed files are not covered. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:fn="http://www.w3.org/2005/xpath-functions"
            xmlns:blend="urn:dfdl-rs:formats:blender_blend"
            targetNamespace="urn:dfdl-rs:formats:blender_blend">
   <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>

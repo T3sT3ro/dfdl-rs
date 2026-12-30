@@ -3,6 +3,7 @@
      are compressed or encrypted, and the content of other frames is given as bytes. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:fn="http://www.w3.org/2005/xpath-functions"
            xmlns:id3="urn:dfdl-rs:formats:id3v2_4"
            xmlns:utf16="urn:dfdl-rs:formats:utf16_with_bom"
            targetNamespace="urn:dfdl-rs:formats:id3v2_4">

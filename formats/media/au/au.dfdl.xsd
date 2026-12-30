@@ -2,6 +2,7 @@
 <!-- An AU sound file of Sun and NeXT. The samples are given as bytes. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:fn="http://www.w3.org/2005/xpath-functions"
            xmlns:au="urn:dfdl-rs:formats:au"
            targetNamespace="urn:dfdl-rs:formats:au">
   <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>

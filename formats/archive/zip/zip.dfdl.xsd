@@ -4,6 +4,7 @@
      UTF-8, as most programs write them now. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:fn="http://www.w3.org/2005/xpath-functions"
            xmlns:zip="urn:dfdl-rs:formats:zip"
            xmlns:dos="urn:dfdl-rs:formats:dos_datetime"
            targetNamespace="urn:dfdl-rs:formats:zip">

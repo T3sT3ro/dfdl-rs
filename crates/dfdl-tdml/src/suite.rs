@@ -255,7 +255,7 @@ fn embedded_schema(text: &str, n: Node<'_, '_>, tdml_path: &Path, name: &str) ->
     add("xs", XSD_NS);
     add("dfdl", "http://www.ogf.org/dfdl/dfdl-1.0/");
     add("xsi", "http://www.w3.org/2001/XMLSchema-instance");
-    add("fn", "http://www.w3.org/2005/xpath-functions");
+    add("dfdlx", "http://www.ogf.org/dfdl/dfdl-1.0/extensions");
     add("ex", tns);
     add("tns", tns);
     let mut includes = String::new();

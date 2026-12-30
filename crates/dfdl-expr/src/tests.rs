@@ -134,9 +134,17 @@ impl Context for Mock {
     }
 }
 
+pub(crate) fn bind_standard_prefixes(s: &mut NamespaceScope) {
+    for (prefix, uri) in [("fn", ns::FN), ("xs", ns::XSD), ("dfdl", ns::DFDL), ("dfdlx", ns::DFDLX), ("math", ns::MATH)]
+    {
+        s.bind(prefix, uri);
+    }
+}
+
 fn scope() -> NamespaceScope {
     let mut s = NamespaceScope::new();
     s.bind("ex", EX);
+    bind_standard_prefixes(&mut s);
     s
 }
 
@@ -236,6 +244,22 @@ fn paths() {
     assert_eq!(ok("fn:count(../ex:arr)"), Value::int(3));
     assert_eq!(ok("fn:count(/ex:root)"), Value::int(1));
     assert_eq!(ok("fn:count(/ex:root/ex:data/../ex:data/ex:arr)"), Value::int(3));
+}
+
+/// XPath has no default prefixes, so the schema must declare the ones that it uses.
+#[test]
+fn unbound_prefixes() {
+    let s = NamespaceScope::new();
+    let error = |text: &str| {
+        let functions = dfdl_core::ports::Functions::new();
+        let sctx =
+            StaticContext { namespaces: &s, unqualified_path_step_policy: Default::default(), functions: &functions };
+        compile(text, &sctx).unwrap_err().message
+    };
+    let hint = "add xmlns:fn=\"http://www.w3.org/2005/xpath-functions\"";
+    assert!(error("fn:abs(1)").contains(hint));
+    assert!(error("../ex:a").ends_with("the path step 'ex:a' is not bound to a namespace"));
+    assert!(error("$ex:a").ends_with("the variable '$ex:a' is not bound to a namespace"));
 }
 
 #[test]

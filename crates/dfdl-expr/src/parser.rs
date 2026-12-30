@@ -454,11 +454,7 @@ impl<'t, 's> Parser<'t, 's> {
         let namespaces = match prefix {
             Some(p) => match scope.lookup(p) {
                 Some(uri) => vec![uri.to_string()],
-                None => {
-                    return Err(ExprError::static_err(format!(
-                        "The prefix '{p}' of the path step '{p}:{local}' is not bound to a namespace"
-                    )));
-                }
+                None => return Err(unbound_prefix(p, &format!("the path step '{p}:{local}'"))),
             },
             None => match (self.sctx.unqualified_path_step_policy, scope.default_ns()) {
                 (UnqualifiedPathStepPolicy::NoNamespace, _) | (_, None) => vec![String::new()],
@@ -531,11 +527,7 @@ impl<'t, 's> Parser<'t, 's> {
         let scope = self.sctx.namespaces;
         let (name, lexical) = match prefix {
             Some(p) => {
-                let uri = scope.lookup(p).or_else(|| well_known_namespace(p)).ok_or_else(|| {
-                    ExprError::static_err(format!(
-                        "The prefix '{p}' of the variable '${p}:{local}' is not bound to a namespace"
-                    ))
-                })?;
+                let uri = scope.lookup(p).ok_or_else(|| unbound_prefix(p, &format!("the variable '${p}:{local}'")))?;
                 (QName::new(uri, local.as_str()), format!("{p}:{local}"))
             }
             None => (QName::new(scope.default_ns().unwrap_or(""), local.as_str()), local.clone()),
@@ -555,11 +547,9 @@ impl<'t, 's> Parser<'t, 's> {
         }
         let uri = match prefix {
             None => ns::FN,
-            Some(p) => self.sctx.namespaces.lookup(p).or_else(|| well_known_namespace(p)).ok_or_else(|| {
-                ExprError::static_err(format!(
-                    "The prefix '{p}' of the function '{lexical}' is not bound to a namespace"
-                ))
-            })?,
+            Some(p) => {
+                self.sctx.namespaces.lookup(p).ok_or_else(|| unbound_prefix(p, &format!("the function '{lexical}'")))?
+            }
         };
         let mut name = QName::new(uri, local);
         // A name that is not a function of DFDL may name a function of the static context.
@@ -622,17 +612,20 @@ fn check_user_call(lexical: &str, f: &UserFunction, args: &[Expr]) -> Result<(),
     Ok(())
 }
 
-/// The standard namespaces of the prefixes that DFDL expressions use without declaring them.
-fn well_known_namespace(prefix: &str) -> Option<&'static str> {
-    Some(match prefix {
+/// The error for a prefix that the schema does not declare. For the usual prefixes, it says
+/// which declaration is missing.
+fn unbound_prefix(prefix: &str, of: &str) -> ExprError {
+    let uri = match prefix {
         "fn" => ns::FN,
         "xs" | "xsd" => ns::XSD,
         "dfdl" => ns::DFDL,
         "dfdlx" => ns::DFDLX,
         "math" => ns::MATH,
-        "daf" => ns::DAF,
-        _ => return None,
-    })
+        _ => return ExprError::static_err(format!("The prefix '{prefix}' of {of} is not bound to a namespace")),
+    };
+    ExprError::static_err(format!(
+        "The prefix '{prefix}' of {of} is not bound to a namespace; add xmlns:{prefix}=\"{uri}\" to the schema"
+    ))
 }
 
 fn binary(op: BinaryOp, left: Expr, right: Expr) -> Expr {
@@ -696,6 +689,7 @@ mod tests {
     fn scope() -> NamespaceScope {
         let mut s = NamespaceScope::new();
         s.bind("ex", "urn:ex");
+        crate::tests::bind_standard_prefixes(&mut s);
         s
     }
 
