@@ -111,6 +111,7 @@ impl Pou {
 #[derive(Clone, Debug)]
 pub struct Mark {
     pub pos: u64,
+    bit_order: BitOrder,
     infoset: InfosetMark,
     vars: Vars,
     warnings: usize,
@@ -214,6 +215,7 @@ impl<'a> PState<'a> {
     pub fn mark(&self) -> Mark {
         Mark {
             pos: self.pos,
+            bit_order: self.bit_order,
             infoset: self.infoset.mark(self.parent),
             vars: self.vars.borrow().clone(),
             warnings: self.warnings.len(),
@@ -222,6 +224,7 @@ impl<'a> PState<'a> {
 
     pub fn reset(&mut self, m: &Mark) {
         self.pos = m.pos;
+        self.bit_order = m.bit_order;
         self.infoset.reset(m.infoset);
         *self.vars.borrow_mut() = m.vars.clone();
         self.warnings.truncate(m.warnings);
