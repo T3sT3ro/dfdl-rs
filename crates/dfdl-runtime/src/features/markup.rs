@@ -2,6 +2,7 @@
 
 use crate::expr_ctx::{self, NodeRef};
 use crate::state::{DelimFrame, DelimKind, PResult, PState};
+use dfdl_core::Behavior;
 use dfdl_core::props::{EncodingErrorPolicy, EscapeKind, GenerateEscape};
 use dfdl_io::{BitOrder, BitReader, Charset, Decoded};
 use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal, parse_literal_list};
@@ -20,9 +21,10 @@ pub struct TextCtx {
     /// dfdl:fillByte, which fills the alignment of text (unparsing).
     pub fill: FillByte,
     /// dfdl:encodingErrorPolicy is 'replace': a character that the encoding does not have
-    /// is written as its replacement character (unparsing), and a partial character at the
-    /// end of a text field is read as U+FFFD (parsing).
+    /// is written as its replacement character (unparsing).
     pub replace: bool,
+    /// Data that is not text in the encoding is an error instead of U+FFFD (parsing).
+    pub decoding_errors: bool,
 }
 
 /// The encoding of a term. Fails with an SDE if the term has none.
@@ -53,6 +55,10 @@ pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PR
         ignore_case: c.markup.ignore_case,
         fill: fill_byte(st, c, current)?,
         replace: c.encoding_error_policy == EncodingErrorPolicy::Replace,
+        // With utf16Width 'fixed', surrogates are characters and never errors (spec 11.2.1).
+        decoding_errors: c.encoding_error_policy == EncodingErrorPolicy::Error
+            && (c.utf16_variable || !matches!(charset, Charset::Utf16Be | Charset::Utf16Le))
+            && !st.schema.rules.like_daffodil(Behavior::DecodingErrors),
     })
 }
 
@@ -66,6 +72,21 @@ pub fn char_at(st: &PState<'_>, tc: &TextCtx, pos: u64) -> Option<(char, u64)> {
         Decoded::Char(c, n) if pos + n as u64 <= st.limit => Some((c, n as u64)),
         Decoded::Malformed(n) if pos + n as u64 <= st.limit => Some(('\u{FFFD}', n as u64)),
         _ => None,
+    }
+}
+
+/// Decodes the character at `pos` of text that ends at `end` or before, and that becomes
+/// part of the infoset or of the match of a pattern. Malformed data is an error if
+/// dfdl:encodingErrorPolicy is 'error' (spec 11.2.1), or else U+FFFD.
+pub fn content_char(st: &PState<'_>, tc: &TextCtx, pos: u64, end: u64) -> Result<Decoded, String> {
+    let input = BitReader::with_bit_len(st.input.data(), end);
+    match tc.charset.decode(&input, pos, tc.bit_order) {
+        Decoded::Malformed(_) if tc.decoding_errors => Err(format!(
+            "The data at bit {pos} is not a character in {}, and encodingErrorPolicy is 'error'",
+            tc.charset.name()
+        )),
+        Decoded::Malformed(n) => Ok(Decoded::Char(char::REPLACEMENT_CHARACTER, n)),
+        d => Ok(d),
     }
 }
 
@@ -293,18 +314,18 @@ pub fn scan(
                 text = inner;
                 p = after;
                 // Content after the block end continues to the next delimiter.
-                let rest = scan_plain(st, tc, p, None);
+                let rest = scan_plain(st, tc, p, None)?;
                 text.push_str(&rest.text);
                 return Ok(Scan { text, end: rest.end, found_delimiter: rest.found_delimiter });
             }
-            match char_at(st, tc, q) {
-                Some((c, n)) => {
+            match content_char(st, tc, q, st.limit)? {
+                Decoded::Char(c, n) => {
                     inner.push(c);
-                    q += n;
+                    q += n as u64;
                 }
                 // Delimiters are not recognized before the end of the block, so the content
                 // has no end.
-                None => {
+                _ => {
                     return Err(format!(
                         "The escape block that starts with '{}' has no end: '{}' was not found",
                         es.block_start, es.block_end
@@ -314,20 +335,26 @@ pub fn scan(
         }
     }
     let esc = escape.filter(|e| e.0.kind == dfdl_core::props::EscapeKind::EscapeCharacter).map(|e| (e.1, e.2));
-    let s = scan_plain(st, tc, p, esc);
+    let s = scan_plain(st, tc, p, esc)?;
     text.push_str(&s.text);
     Ok(Scan { text, end: s.end, found_delimiter: s.found_delimiter })
 }
 
-fn scan_plain(st: &PState<'_>, tc: &TextCtx, mut p: u64, esc: Option<(Option<char>, Option<char>)>) -> Scan {
+fn scan_plain(
+    st: &PState<'_>,
+    tc: &TextCtx,
+    mut p: u64,
+    esc: Option<(Option<char>, Option<char>)>,
+) -> Result<Scan, String> {
     let mut text = String::new();
     loop {
         if delimiter_at(st, tc, p) {
-            return Scan { text, end: p, found_delimiter: true };
+            return Ok(Scan { text, end: p, found_delimiter: true });
         }
-        let Some((c, n)) = char_at(st, tc, p) else {
-            return Scan { text, end: p, found_delimiter: false };
+        let Decoded::Char(c, n) = content_char(st, tc, p, st.limit)? else {
+            return Ok(Scan { text, end: p, found_delimiter: false });
         };
+        let n = n as u64;
         if let Some((Some(e), ee)) = esc {
             if Some(c) == ee
                 && let Some((c2, n2)) = char_at(st, tc, p + n)
@@ -338,12 +365,12 @@ fn scan_plain(st: &PState<'_>, tc: &TextCtx, mut p: u64, esc: Option<(Option<cha
                 continue;
             }
             if c == e {
-                match char_at(st, tc, p + n) {
-                    Some((c2, n2)) => {
+                match content_char(st, tc, p + n, st.limit)? {
+                    Decoded::Char(c2, n2) => {
                         text.push(c2);
-                        p += n + n2;
+                        p += n + n2 as u64;
                     }
-                    None => p += n,
+                    _ => p += n,
                 }
                 continue;
             }

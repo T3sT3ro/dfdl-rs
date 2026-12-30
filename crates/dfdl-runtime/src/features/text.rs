@@ -1,37 +1,45 @@
 //! Text content: decoding, trimming, and converting text to typed values
 //! (spec 13.2 to 13.6, 13.9, 13.11, 13.12).
 
-use crate::features::markup::{TextCtx, char_at};
+use crate::features::markup::{TextCtx, content_char};
 use crate::features::{calendar, number};
 use crate::state::{PResult, PState};
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::Justification;
-use dfdl_core::{PrimType, Value};
-use dfdl_io::Charset;
+use dfdl_core::{Behavior, PrimType, Value};
+use dfdl_io::{Charset, Decoded};
 use dfdl_ir::TextRep;
 use dfdl_ir::text::Padding;
 
-/// Decodes all characters in `[start, end)`.
-pub fn decode_region(st: &PState<'_>, tc: &TextCtx, start: u64, end: u64, what: &str) -> PResult<String> {
+/// Decodes all characters in `[start, end)`. `in_bytes` says that the length of the text is
+/// given in bytes: then part of a character at the end is skipped (spec 11.2.1).
+pub fn decode_region(
+    st: &PState<'_>,
+    tc: &TextCtx,
+    start: u64,
+    end: u64,
+    in_bytes: bool,
+    what: &str,
+) -> PResult<String> {
+    let like_daffodil = st.schema.rules.like_daffodil(Behavior::DecodingErrors);
     let mut s = String::new();
     let mut p = start;
     while p < end {
-        match char_at(st, tc, p) {
-            Some((c, n)) if p + n <= end => {
+        match content_char(st, tc, p, end).map_err(|m| st.pe_for(what, m))? {
+            Decoded::Char(c, n) => {
                 s.push(c);
-                p += n;
+                p += n as u64;
             }
-            // With encodingErrorPolicy 'replace', a partial character at the end is
-            // decoded as the replacement character.
-            _ if tc.replace => {
-                s.push('\u{FFFD}');
-                break;
-            }
-            _ => {
+            _ if in_bytes && !like_daffodil => break,
+            _ if tc.decoding_errors => {
                 return Err(st.pe_for(
                     what,
                     format!("Unable to decode a complete character at bit {p} of a {}-bit text field", end - start),
                 ));
+            }
+            _ => {
+                s.push(char::REPLACEMENT_CHARACTER);
+                break;
             }
         }
     }
@@ -43,12 +51,12 @@ pub fn decode_chars(st: &PState<'_>, tc: &TextCtx, start: u64, n: u64, what: &st
     let mut s = String::new();
     let mut p = start;
     for i in 0..n {
-        match char_at(st, tc, p) {
-            Some((c, w)) => {
+        match content_char(st, tc, p, st.limit).map_err(|m| st.pe_for(what, m))? {
+            Decoded::Char(c, w) => {
                 s.push(c);
-                p += w;
+                p += w as u64;
             }
-            None => {
+            _ => {
                 return Err(st.pe_for(what, format!("Insufficient data: needed {n} characters but found only {i}")));
             }
         }
