@@ -6,14 +6,15 @@
            targetNamespace="urn:example:points">
   <xs:annotation>
     <xs:appinfo source="http://www.ogf.org/dfdl/">
-      <dfdl:format representation="text" encoding="UTF-8" lengthKind="delimited"
+      <dfdl:format representation="text" encoding="UTF-8" encodingErrorPolicy="replace"
+                   bitOrder="mostSignificantBitFirst" lengthKind="delimited"
                    alignment="1" alignmentUnits="bytes" leadingSkip="0" trailingSkip="0"
-                   initiator="" terminator="" ignoreCase="no" occursCountKind="implicit"
-                   sequenceKind="ordered" initiatedContent="no"
+                   initiator="" terminator="" ignoreCase="no" outputNewLine="%LF;" textBidi="no"
+                   sequenceKind="ordered" initiatedContent="no" occursCountKind="implicit" floating="no"
                    separatorPosition="infix" separatorSuppressionPolicy="anyEmpty"
-                   textTrimKind="none"
-                   textNumberRep="standard" textNumberPattern="#0"
-                   textNumberCheckPolicy="lax" textStandardBase="10"
+                   textTrimKind="none" textPadKind="none" escapeSchemeRef=""
+                   textNumberRep="standard" textNumberPattern="#0" textNumberRounding="pattern"
+                   textNumberCheckPolicy="lax" textStandardBase="10" textStandardZeroRep=""
                    textStandardDecimalSeparator="." textStandardGroupingSeparator=","/>
     </xs:appinfo>
   </xs:annotation>

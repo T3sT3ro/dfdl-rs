@@ -4,10 +4,10 @@ use crate::expr_ctx::{self, NodeRef};
 use crate::features::length::{self, Region};
 use crate::features::markup::{self, TextCtx, text_ctx};
 use crate::features::{binary, nil, parse_term, rep_type, statements, text, unparse_term, validation};
-use crate::state::{DelimKind, PErr, PResult, PState, Pou};
+use crate::state::{DelimFrame, DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::infoset::NodeId;
 use dfdl_core::props::{DelimiterPolicy, LengthUnits, NilKind, Representation};
-use dfdl_core::{PrimType, Value};
+use dfdl_core::{Behavior, Check, PrimType, Value};
 use dfdl_io::Charset;
 use dfdl_ir::literals::{Literal, LiteralPart};
 use dfdl_ir::markup::zero_length_initiator;
@@ -242,7 +242,12 @@ fn not_nil(st: &PState<'_>, what: &str) -> PErr {
     st.pe_for(what, "The data is not the nil representation")
 }
 
-fn escape_chars(st: &PState<'_>, e: &Element, s: &SimpleType, node: NodeId) -> PResult<(Option<char>, Option<char>)> {
+fn escape_chars(
+    st: &mut PState<'_>,
+    e: &Element,
+    s: &SimpleType,
+    node: NodeId,
+) -> PResult<(Option<char>, Option<char>)> {
     let what = e.common.description.as_str();
     let Some(es) = s.text.as_ref().and_then(|t| t.escape_scheme.as_ref()) else { return Ok((None, None)) };
     let one = |p: &Option<dfdl_ir::Prop<String>>| -> PResult<Option<char>> {
@@ -258,9 +263,22 @@ fn escape_chars(st: &PState<'_>, e: &Element, s: &SimpleType, node: NodeId) -> P
         }
     };
     let chars = (one(&es.escape_char)?, one(&es.escape_escape_char)?);
-    // The escape characters cannot start an in-scope separator or terminator (spec 13.2.1).
+    // The frame of the element's own terminator is the last one.
+    let own = usize::from(e.common.markup.terminator.is_some()).min(st.delims.len());
+    let (enclosing, own) = st.delims.split_at(st.delims.len() - own);
+    if let Some(m) = escape_conflict(enclosing, chars) {
+        return Err(st.sde(what, m));
+    }
+    if let Some(m) = escape_conflict(own, chars) {
+        st.report(Check::EscapeStartsTerminator, what, m)?;
+    }
+    Ok(chars)
+}
+
+/// The escape characters cannot start an in-scope separator or terminator (spec 13.2.1).
+fn escape_conflict(frames: &[DelimFrame], chars: (Option<char>, Option<char>)) -> Option<String> {
     for c in [chars.0, chars.1].into_iter().flatten() {
-        for f in &st.delims {
+        for f in frames {
             let starts = |d: &&Literal| match d.parts.first() {
                 Some(LiteralPart::Char(first)) => {
                     *first == c || f.ignore_case && first.to_lowercase().eq(c.to_lowercase())
@@ -272,17 +290,14 @@ fn escape_chars(st: &PState<'_>, e: &Element, s: &SimpleType, node: NodeId) -> P
                     DelimKind::Separator => "separator",
                     DelimKind::Terminator => "terminator",
                 };
-                return Err(st.sde(
-                    what,
-                    format!(
-                        "dfdl:terminator and dfdl:separator may not begin with the dfdl:escapeCharacter or \
-                         dfdl:escapeEscapeCharacter, but the {kind} '{d}' begins with '{c}'"
-                    ),
+                return Some(format!(
+                    "dfdl:terminator and dfdl:separator may not begin with the dfdl:escapeCharacter or \
+                     dfdl:escapeEscapeCharacter, but the {kind} '{d}' begins with '{c}'"
                 ));
             }
         }
     }
-    Ok(chars)
+    None
 }
 
 fn simple(
@@ -545,6 +560,7 @@ fn unparse_element_inner(st: &mut PState<'_>, id: ElementId, node: NodeId) -> PR
     let empty = st.pos == content_start;
     let policy = match &e.nil {
         Some(n) if st.infoset.node(node).nilled => n.delimiter_policy,
+        _ if st.schema.rules.like_daffodil(Behavior::EmptyContentDelimiters) => DelimiterPolicy::Both,
         _ => e.empty_value_delimiter_policy,
     };
     if empty && matches!(policy, DelimiterPolicy::None | DelimiterPolicy::Terminator) {

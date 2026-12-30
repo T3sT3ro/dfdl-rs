@@ -1,7 +1,7 @@
 //! The parser state and backtracking support.
 
 use dfdl_core::infoset::{Infoset, InfosetMark, NodeId};
-use dfdl_core::{Diagnostic, Value};
+use dfdl_core::{Check, Diagnostic, Value};
 use dfdl_io::{BitOrder, BitReader, BitWriter, ByteOrder, Charset};
 use dfdl_ir::Schema;
 use dfdl_ir::literals::Literal;
@@ -223,6 +223,11 @@ impl<'a> PState<'a> {
         self.infoset.first_since(m.infoset).is_some_and(|n| self.infoset.node(n).nilled)
     }
 
+    /// True if a simple element was added to the infoset since `m`.
+    pub fn added_simple(&self, m: &Mark) -> bool {
+        self.infoset.since(m.infoset).iter().any(|n| n.prim.is_some())
+    }
+
     /// Removes the infoset nodes added since `m`, but keeps the position and variables.
     pub fn drop_nodes(&mut self, m: &Mark) {
         self.infoset.reset(m.infoset);
@@ -255,6 +260,13 @@ impl<'a> PState<'a> {
                 .with_component(what.to_string())
                 .at_bit(self.pos),
         )
+    }
+
+    /// Reports a problem in the schema that `check` found while processing data, with the
+    /// level of the check.
+    pub fn report(&mut self, check: Check, what: &str, msg: String) -> PResult<()> {
+        let d = self.sde(what, msg).diagnostic().clone();
+        self.schema.rules.report(check, d, &mut self.warnings).map_err(PErr::Sde)
     }
 
     /// Moves forward to the next multiple of `bits`. Fails if that passes the limit.
