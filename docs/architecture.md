@@ -20,6 +20,7 @@ dfdl-rs follows a hexagonal layout: the processor in the middle does no I/O, and
 - **The IR** (`dfdl-ir`) is the contract between the compiler and its consumers. Every DFDL property is resolved during compilation: a value is a constant or a compiled expression (`Prop<T>`), so consumers never deal with XML or property scoping.
 - **The runtime** (`dfdl-runtime`) interprets the IR with recursive descent. Points of uncertainty save and restore the parser state (position, infoset, variables).
 - **Daffodil extensions** that can be separated live in the adapter crate `dfdl-daffodil`: its layers implement the `Layer` port, and it holds the schemas that define their variables. The facade `dfdl` adds them with the cargo feature `daffodil`, which is on by default; the compiler and the runtime only know the port.
+- **Rules** (`dfdl-core/src/rules.rs`) are the places where the spec, Daffodil and real schemas differ. The compiler and the runtime report such a problem through `Rules::report`, which applies its level, or ask `Rules::like_daffodil` which behavior to follow. A new difference from Daffodil needs an entry in that file and a test in `crates/dfdl/tests/rules.rs`.
 - **Code generation** (planned, `dfdl-codegen`) will translate the same IR into Rust code. Generated code depends only on `dfdl-io`, which has no dependencies, so it stays small.
 
 ## Feature slices

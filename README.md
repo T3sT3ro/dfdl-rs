@@ -68,7 +68,7 @@ printf 'origin,0,zero\n' | ./target/release/dfdl parse -s examples/points/points
 
 ```text
 Parse Error: Failed to populate point[1]. Cause: Unable to parse xs:int from text 'zero'
-Schema context: element y Location line 29 column 15 in .../examples/points/points.dfdl.xsd
+Schema context: element y Location line 30 column 15 in .../examples/points/points.dfdl.xsd
 Data location: byte 13 (bit 104)
 ```
 
@@ -80,7 +80,8 @@ Other options:
 - `-D NAME=VALUE` sets an external variable, and `-T NAME=VALUE` sets a Daffodil tunable such as `maxOccursBounds`.
 - `--validate` checks facets and occurrence counts.
 - `--stream` parses again where each parse ends, until the data ends, for data that holds many records. NUL characters separate the infosets. `dfdl unparse --stream` reads such infosets and writes their data one after the other.
-- `--resources DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in. It defines every property, which helps because DFDL has no default values: a property that the data needs and that no format defines is a Schema Definition Error.
+- `--resources DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in. It defines every property, which helps because DFDL has no default values: if no format defines a property that the data needs, `dfdl` prints a warning or an error.
+- `--profile` and `--rule` set how strict `dfdl` is; see [below](#profiles-and-rules).
 
 `dfdl parse --help` lists all options. The exit status is 0 on success, 1 if the schema or the data has errors (validation errors included), and 2 for wrong arguments and files that cannot be read.
 
@@ -119,8 +120,32 @@ printf '<ex:points xmlns:ex="urn:example:points"><point><name>a</name><x>abc</x>
 
 ```text
 Unparse Error: Cannot convert 'abc' to xs:int: it is not a valid xs:int
-Schema context: element x Location line 28 column 15 in .../examples/points/points.dfdl.xsd
+Schema context: element x Location line 29 column 15 in .../examples/points/points.dfdl.xsd
 ```
+
+### Profiles and rules
+
+Schemas in use do not always follow the spec, and Apache Daffodil differs from it in some places. A profile says how `dfdl` treats these cases:
+
+| `--profile` | Problems in the schema | Results |
+|---|---|---|
+| `default` | Warnings, if they do not change the result | As the spec says |
+| `strict` | Errors, for everything that the spec calls an error | As the spec says |
+| `daffodil` | Errors only where Daffodil has them | Like Daffodil where it differs from the spec |
+
+`--rule NAME=VALUE` changes one rule of the profile. A *check* finds a problem and has a level: `off`, `warn` or `error`. A *behavior* is a case where the spec and Daffodil give other results, and follows `spec` or `daffodil`. The name of a category (`spec`, `daffodil`, `suspicious`) sets all its checks. Later options win. Messages of checks end with the name of the rule:
+
+```sh
+sed 's/ textStandardZeroRep=""//' examples/points/points.dfdl.xsd > points.dfdl.xsd
+./target/release/dfdl parse -s points.dfdl.xsd --rule undefined-property=error examples/points/points.csv
+```
+
+```text
+Schema Definition Error: Property textStandardZeroRep is not defined [undefined-property]
+Schema context: element x Location line 29 column 15 in .../points.dfdl.xsd
+```
+
+`dfdl rules` lists all rules with their values in each profile. The `daffodil` profile only covers the differences that have a rule. The library has the same settings in `CompileOptions::rules`.
 
 ### Run TDML test suites
 
@@ -170,7 +195,7 @@ See [docs/architecture.md](docs/architecture.md) for how they fit together.
 
 ## Conformance
 
-The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Both parser and unparser test cases run. CI fails when a test case fails that [conformance/baseline.txt](conformance/baseline.txt) does not list. Some test cases in the baseline expect results that conflict with the DFDL spec; [#75](https://github.com/T3sT3ro/dfdl-rs/issues/75) lists them.
+The tests are the TDML suites of Apache Daffodil, vendored in [conformance/daffodil](conformance/daffodil). Both parser and unparser test cases run. CI fails when a test case fails that [conformance/baseline.txt](conformance/baseline.txt) does not list. Some test cases in the baseline expect results that conflict with the DFDL spec; [#75](https://github.com/T3sT3ro/dfdl-rs/issues/75) lists them. CI also runs the suites with the profile `daffodil`, with which 24 of those 42 test cases pass, against [conformance/baseline-daffodil.txt](conformance/baseline-daffodil.txt).
 
 The development binary `conformance` runs them, with the layers, functions and character sets that Daffodil's tests define. Run it in the repository root:
 
@@ -183,6 +208,7 @@ cargo run --release -p dfdl-conformance -- -v --report report.md conformance/daf
 
 # Update the baseline after fixing test cases
 cargo run --release -p dfdl-conformance -- --write-baseline conformance/baseline.txt
+cargo run --release -p dfdl-conformance -- --profile daffodil --write-baseline conformance/baseline-daffodil.txt
 ```
 
 `--wording` lists the test cases that get the expected kind of error with other text.
