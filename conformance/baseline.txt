@@ -11,6 +11,7 @@ org/apache/daffodil/section00/general/testSchemaWithoutDFDLNamespace.tdml: schem
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: emptyOutputNewLine1
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: truncatedString_1
 org/apache/daffodil/section00/general/testUnparserGeneral.tdml: truncatedString_4
+org/apache/daffodil/section00/general/tunables.tdml: encodingErrorPolicyError
 org/apache/daffodil/section02/processing_errors/ProcessingErrorsUnparse.tdml: incorrectNamespaceUnparse
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_component_err
 org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.tdml: schema_line_number
@@ -64,6 +65,7 @@ org/apache/daffodil/section12/lengthKind/PatternTests.tdml: ComplexWithBinaryChi
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_facets_before_use5
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_check_prefix_for_annotations
 org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_bytes_neg_len
+org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06
 org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
 org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: textNumberRoundingIncrement3
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: long_form_pad_char

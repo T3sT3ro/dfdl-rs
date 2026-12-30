@@ -214,6 +214,9 @@ behaviors! {
     MissingOccurrences = "missing-occurrences",
         "With occursCountKind 'expression', the unparser accepts fewer occurrences than xs:minOccurs (spec 16.1)",
         "It is an Unparse Error";
+    DecodingErrors = "decoding-errors",
+        "Text that cannot be decoded is a Parse Error if encodingErrorPolicy is 'error', and part of a character at the end of a length in bytes is skipped (spec 11.2.1)",
+        "Both are read as U+FFFD";
 }
 
 /// The value of every rule.

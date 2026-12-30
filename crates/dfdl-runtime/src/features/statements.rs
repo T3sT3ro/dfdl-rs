@@ -1,7 +1,7 @@
 //! Assertions, discriminators and variables (spec 7.3 to 7.7, 9.5).
 
 use crate::expr_ctx::{self, NodeRef};
-use crate::features::markup::{TextCtx, char_at};
+use crate::features::markup::{TextCtx, char_at, content_char};
 use crate::state::{PErr, PResult, PState, Pou, VarInstance};
 use dfdl_core::props::FailureType;
 use dfdl_core::{Check, DiagKind, Diagnostic, QName, Value};
@@ -249,7 +249,11 @@ pub fn pattern_matches(st: &PState<'_>, tc: &TextCtx, pattern: &DfdlRegex, what_
         let all_data = ends.len() <= max;
         if all_data || max == most || pattern.is_decided(&text) {
             let len = pattern.match_len(&text).map_err(|m| st.pe_for(what_, m))?;
-            return Ok(len.map(|n| ends[text[..n].chars().count()]));
+            let Some(n) = len.map(|n| text[..n].chars().count()) else { return Ok(None) };
+            for p in &ends[..n] {
+                content_char(st, tc, *p, st.limit).map_err(|m| st.pe_for(what_, m))?;
+            }
+            return Ok(Some(ends[n]));
         }
         max = most.min(max * 8);
     }

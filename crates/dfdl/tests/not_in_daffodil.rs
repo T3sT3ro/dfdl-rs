@@ -153,6 +153,36 @@ fn ibm_floats() {
     }
 }
 
+/// Spec 11.2.1.
+#[test]
+fn encoding_error_policy() {
+    let body = r#"<xs:element name="r"><xs:complexType><xs:sequence>
+        <xs:element name="a" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="2"/>
+        <xs:element name="b" type="xs:string" dfdl:lengthKind="delimited" dfdl:terminator=";"/>
+      </xs:sequence></xs:complexType></xs:element>"#;
+    let format = |policy: &str| format!(r#"representation="text" encoding="UTF-8" encodingErrorPolicy="{policy}""#);
+    let error = compile("error", &format("error"), body);
+    let replace = compile("replace", &format("replace"), body);
+    round_trip(&error, "é\u{FFFD};".as_bytes(), "<r><a>é</a><b>\u{FFFD}</b></r>");
+    for data in [b"\xffab;", b"ab\xff;"] {
+        let e = parse(&error, data).unwrap_err();
+        assert!(e.contains("is not a character in UTF-8, and encodingErrorPolicy is 'error'"), "{e}");
+        assert!(parse(&replace, data).unwrap().contains('\u{FFFD}'));
+    }
+    // Part of a character at the end of a length in bytes is skipped with both policies. The
+    // next byte is not part of the field, so it does not matter that it does not fit.
+    let cut = b"a\xc3b;";
+    for p in [&error, &replace] {
+        assert_eq!(parse(p, cut).unwrap(), "<r><a>a</a><b>b</b></r>");
+    }
+
+    let mut options = Options::default();
+    options.compile.rules.set("decoding-errors", "daffodil").unwrap();
+    let daffodil = compile_with("daffodil", &format("error"), body, &options).unwrap();
+    assert_eq!(parse(&daffodil, cut).unwrap(), "<r><a>a\u{FFFD}</a><b>b</b></r>");
+    assert_eq!(parse(&daffodil, b"ab\xff;").unwrap(), "<r><a>ab</a><b>\u{FFFD}</b></r>");
+}
+
 /// Spec 12.3.6, 11.2 and 6.3.1.
 #[test]
 fn other_features() {

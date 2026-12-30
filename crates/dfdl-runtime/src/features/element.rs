@@ -323,7 +323,12 @@ fn simple(
                     if n > st.remaining() {
                         return Err(insufficient(st, what, n));
                     }
-                    let t = text::decode_region(st, tc, start, start + n, what)?;
+                    let in_bytes = matches!(
+                        e.length,
+                        Length::Explicit { units: LengthUnits::Bytes, .. }
+                            | Length::Prefixed { units: LengthUnits::Bytes, .. }
+                    );
+                    let t = text::decode_region(st, tc, start, start + n, in_bytes, what)?;
                     st.pos = start + n;
                     t
                 }
