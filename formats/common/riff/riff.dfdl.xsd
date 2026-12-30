@@ -31,7 +31,13 @@
           <xs:complexType>
             <xs:sequence>
               <xs:element name="form_type" type="riff:fourcc"/>
-              <xs:element name="subchunks" type="riff:chunk_level_1" minOccurs="0" maxOccurs="unbounded"/>
+              <xs:element name="subchunks" type="riff:chunk_level_1" minOccurs="0" maxOccurs="unbounded">
+                <xs:annotation>
+                  <xs:appinfo source="http://www.ogf.org/dfdl/">
+                    <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                  </xs:appinfo>
+                </xs:annotation>
+              </xs:element>
             </xs:sequence>
           </xs:complexType>
         </xs:element>
@@ -80,10 +86,22 @@
       <xs:element name="form_type" type="riff:fourcc"/>
       <xs:choice dfdl:choiceDispatchKey="{ if (./form_type eq 'INFO') then 'info' else 'other' }">
         <xs:sequence dfdl:choiceBranchKey="info">
-          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded">
+            <xs:annotation>
+              <xs:appinfo source="http://www.ogf.org/dfdl/">
+                <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+              </xs:appinfo>
+            </xs:annotation>
+          </xs:element>
         </xs:sequence>
         <xs:sequence dfdl:choiceBranchKey="other">
-          <xs:element name="subchunks" type="riff:chunk_level_2" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element name="subchunks" type="riff:chunk_level_2" minOccurs="0" maxOccurs="unbounded">
+            <xs:annotation>
+              <xs:appinfo source="http://www.ogf.org/dfdl/">
+                <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+              </xs:appinfo>
+            </xs:annotation>
+          </xs:element>
         </xs:sequence>
       </xs:choice>
     </xs:sequence>
@@ -110,10 +128,22 @@
       <xs:element name="form_type" type="riff:fourcc"/>
       <xs:choice dfdl:choiceDispatchKey="{ if (./form_type eq 'INFO') then 'info' else 'other' }">
         <xs:sequence dfdl:choiceBranchKey="info">
-          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded">
+            <xs:annotation>
+              <xs:appinfo source="http://www.ogf.org/dfdl/">
+                <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+              </xs:appinfo>
+            </xs:annotation>
+          </xs:element>
         </xs:sequence>
         <xs:sequence dfdl:choiceBranchKey="other">
-          <xs:element name="subchunks" type="riff:chunk_level_3" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element name="subchunks" type="riff:chunk_level_3" minOccurs="0" maxOccurs="unbounded">
+            <xs:annotation>
+              <xs:appinfo source="http://www.ogf.org/dfdl/">
+                <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+              </xs:appinfo>
+            </xs:annotation>
+          </xs:element>
         </xs:sequence>
       </xs:choice>
     </xs:sequence>
@@ -140,7 +170,13 @@
       <xs:element name="form_type" type="riff:fourcc"/>
       <xs:choice dfdl:choiceDispatchKey="{ if (./form_type eq 'INFO') then 'info' else 'other' }">
         <xs:sequence dfdl:choiceBranchKey="info">
-          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded"/>
+          <xs:element name="info_subchunks" type="riff:info_subchunk" minOccurs="0" maxOccurs="unbounded">
+            <xs:annotation>
+              <xs:appinfo source="http://www.ogf.org/dfdl/">
+                <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+              </xs:appinfo>
+            </xs:annotation>
+          </xs:element>
         </xs:sequence>
         <xs:element name="bytes" type="riff:bytes" dfdl:choiceBranchKey="other"/>
       </xs:choice>
