@@ -155,6 +155,8 @@ checks! {
         "A step of a path matches several required elements";
     DelimitedHexBinaryEncoding = "delimited-hexbinary-encoding", Daffodil, [Off, Off, Error],
         "A delimited xs:hexBinary has another encoding than ISO-8859-1";
+    ParsedSeparatorPolicy = "parsed-separator-policy", Spec, [Warn, Error, Off],
+        "A sequence has an array with occursCountKind 'parsed', and its separatorSuppressionPolicy is not 'anyEmpty' (spec 14.2.2)";
     ByteOrderWithBitOrder = "byte-order-with-bit-order", Daffodil, [Off, Off, Error],
         "byteOrder 'bigEndian' is used with bitOrder 'leastSignificantBitFirst'";
     PatternWithBinaryChild = "pattern-with-binary-child", Daffodil, [Off, Off, Error],

@@ -319,3 +319,28 @@ fn examples_have_no_problems() {
         assert_eq!(p.schema().unparse_problems.len(), 0);
     }
 }
+
+#[test]
+fn policy_of_a_sequence_with_a_parsed_array() {
+    // The sequence of the array is not positional, so the empty item is a field of the outer
+    // sequence.
+    let body = complex(
+        "",
+        r#"<xs:sequence dfdl:separator="/">
+             <xs:sequence dfdl:separator="/" dfdl:separatorSuppressionPolicy="trailingEmptyStrict">
+               <xs:element name="n" type="xs:string" minOccurs="0" maxOccurs="5" dfdl:occursCountKind="parsed">
+                 <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+                   <dfdl:assert testKind="pattern" testPattern="[0-9]+"/>
+                 </xs:appinfo></xs:annotation>
+               </xs:element>
+             </xs:sequence>
+             <xs:element name="a" type="xs:string"/>
+             <xs:element name="b" type="xs:string"/>
+           </xs:sequence>"#,
+    );
+    check_spec_problem("", &body, "parsed-separator-policy", "must be 'anyEmpty', not 'trailingEmptyStrict'");
+    for profile in [Profile::Default, Profile::Daffodil] {
+        let p = compile("", &body, rules(profile, &[])).unwrap();
+        assert_eq!(parse(&p, "1/2//x").unwrap(), "<r><n>1</n><n>2</n><a></a><b>x</b></r>");
+    }
+}
