@@ -6,8 +6,9 @@ import processorUrl from '../../target/wasm32-unknown-unknown/release/dfdl_wasm.
 import { ByteTable } from './bytes.ts';
 import { byId, h } from './dom.ts';
 import { type Item, Model, describeRange, describeSize } from './model.ts';
-import type { ElementDecl, InfosetElement, Request, Result, SchemaTerm } from './processor.ts';
+import type { BitRange, ElementDecl, InfosetElement, Request, Result, SchemaTerm } from './processor.ts';
 import { formats, readSchemas, samplesOf } from './samples.ts';
+import { hasSource, initSource, openLine, setSourceFiles, showLine } from './source.ts';
 import { Tree } from './tree.ts';
 
 /** The query of the URL whose sample is open. */
@@ -74,7 +75,7 @@ async function parse(request: Request): Promise<Result> {
   });
 }
 
-async function update({ keepOpen = false } = {}) {
+async function update({ isEdit = false } = {}) {
   if (!request.main) return;
   busy.hidden = false;
   showStatus('Parsing…');
@@ -82,7 +83,7 @@ async function update({ keepOpen = false } = {}) {
     const { data } = request;
     const result = await parse(request);
     model = new Model(result, data.length);
-    show(data, keepOpen);
+    show(data, isEdit);
   } catch (error) {
     showStatus(String(error), true);
   }
@@ -92,10 +93,10 @@ async function update({ keepOpen = false } = {}) {
 // ---------------------------------------------------------------------------------------
 // The result
 
-function show(data: Uint8Array<ArrayBuffer>, keepOpen: boolean) {
+function show(data: Uint8Array<ArrayBuffer>, isEdit: boolean) {
   const { result } = model;
-  schemaTree.show(model.terms, keepOpen);
-  infosetTree.show(model.nodes, keepOpen);
+  schemaTree.show(model.terms, isEdit);
+  infosetTree.show(model.nodes, isEdit);
   bytes.show(model, data);
   hover.value = '';
   byId('xml', HTMLPreElement).textContent = result.xml ?? '';
@@ -106,9 +107,11 @@ function show(data: Uint8Array<ArrayBuffer>, keepOpen: boolean) {
   const others = [...(result.warnings ?? []), ...(result.diagnostics ?? [])];
   byId('messages', HTMLUListElement).replaceChildren(
     ...[...errors, ...others].map((d, i) => {
-      const { bit } = d;
-      const text = bit == null ? h('span', {}, d.text) : h('button', { type: 'button', title: 'Show the position in the data' }, d.text);
-      if (bit != null) text.addEventListener('click', () => bytes.scrollTo(Math.floor(bit / 8)));
+      const { bit, doc, line } = d;
+      const text = position(d.text, () => {
+        if (bit != null) bytes.scrollTo(Math.floor(bit / 8));
+        if (hasSource(doc) && line != null) openLine(doc, line);
+      });
       return h('li', { className: i < errors.length ? 'error' : '' }, text);
     }),
   );
@@ -119,7 +122,15 @@ function show(data: Uint8Array<ArrayBuffer>, keepOpen: boolean) {
   else if (bitsConsumed < bitLength) {
     showStatus(`Parsed ${describeSize(bitsConsumed)} of ${describeSize(bitLength)}; the rest is left over`, true);
   } else showStatus(`Parsed ${describeSize(bitLength)}`);
-  showSelection();
+  // While the user edits the source, it must not scroll.
+  showSelection({ scrollSource: !isEdit });
+}
+
+/** A button that shows a position in the data or in the schema. */
+function position(text: string, show: () => void): HTMLButtonElement {
+  const button = h('button', { type: 'button', className: 'position' }, text);
+  button.addEventListener('click', show);
+  return button;
 }
 
 function showStatus(text: string, isError = false) {
@@ -128,12 +139,13 @@ function showStatus(text: string, isError = false) {
 }
 
 /** Shows the element in the URL in the trees, the data and the details. */
-function showSelection() {
+function showSelection({ scrollSource = true } = {}) {
   const path = decodeURIComponent(location.hash.slice(1));
   const node = model.nodes.find((n) => n.path === path);
   const term = node ? model.declaration(node) : model.terms.find((t) => t.path === path);
   const uses = node || !term ? [] : model.uses(term);
   if (term) schemaTree.reveal(term);
+  if (scrollSource && term?.json.kind === 'element' && hasSource(term.json.doc)) showLine(term.json.doc, term.json.line);
   if (node) infosetTree.reveal(node);
   schemaTree.mark(node ? undefined : term, node && term ? [term] : []);
   infosetTree.mark(node, uses);
@@ -149,15 +161,17 @@ function showSelection() {
   else details.replaceChildren(h('p', {}, 'Select an element in the schema, the infoset or the data.'));
 }
 
-type Fact = [name: string, value: string | null | undefined];
+type Fact = [name: string, value: Node | string | null | undefined];
 
 function nodeFacts({ json }: Item<InfosetElement>): Fact[] {
+  const { data, type } = json;
+  const ifDifferent = (range: BitRange | null) => (range && String(range) !== String(data) ? describeRange(range) : null);
   return [
     ['Value', json.nil ? 'nil' : (json.value ?? valueText(json))],
-    ['Type', json.type ?? 'complex'],
-    ['Data', describeRange(json.data)],
-    ['Content', describeRange(json.content)],
-    ['Value range', json.type && describeRange(json.valueRange)],
+    ['Type', type ?? 'complex'],
+    ['Data', describeRange(data)],
+    ['Content', ifDifferent(json.content)],
+    ['Value range', type && ifDifferent(json.valueRange)],
     ['Hidden', json.hidden ? 'yes' : null],
   ];
 }
@@ -169,8 +183,13 @@ function declFacts(json: ElementDecl): Fact[] {
     ['Representation', json.representation],
     ['Input value', json.inputValueCalc && `{${json.inputValueCalc}}`],
     ['Output value', json.outputValueCalc && `{${json.outputValueCalc}}`],
-    ['Declared', `line ${json.line} of ${json.doc}`],
+    ['Declared', declared(json)],
   ];
+}
+
+function declared({ line, doc }: ElementDecl): Node | string {
+  const text = `line ${line} of ${doc}`;
+  return hasSource(doc) ? position(text, () => openLine(doc, line)) : text;
 }
 
 function showDetails(title: string, facts: Fact[]) {
@@ -195,6 +214,7 @@ function setSchema(files: Map<string, string>, name?: string, rootName = '') {
   request.root = rootName;
   main.replaceChildren(...options(files.keys(), request.main));
   root.replaceChildren();
+  setSourceFiles(files, request.main);
 }
 
 function clearSelection() {
@@ -273,7 +293,8 @@ root.addEventListener('change', () => {
 });
 format.addEventListener('change', () => goTo({ format: format.value }));
 sample.addEventListener('change', () => goTo({ format: format.value, sample: sample.value }));
-addEventListener('hashchange', showSelection);
+initSource(() => void update({ isEdit: true }));
+addEventListener('hashchange', () => showSelection());
 addEventListener('popstate', () => {
   if (location.search !== openSearch) void openFromUrl();
 });

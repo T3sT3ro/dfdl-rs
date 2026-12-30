@@ -143,9 +143,37 @@ input[type='radio'] {
 
 /* A section shows only the view of the checked radio button. */
 section:has([value='tree']:not(:checked)) > [data-view='tree'],
+section:has([value='source']:not(:checked)) > [data-view='source'],
 section:has([value='xml']:not(:checked)) > [data-view='xml'],
 section:has([value='json']:not(:checked)) > [data-view='json'] {
   display: none;
+}
+
+/* The schema source */
+
+.source {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  label {
+    padding: 0.35rem 0.75rem;
+  }
+
+  textarea {
+    flex: 1;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 0;
+    border-top: 1px solid var(--line);
+    resize: none;
+    color: inherit;
+    font: 12px/1.5 var(--mono);
+    tab-size: 4;
+    /* The background of the line that source.ts chose. It scrolls with the text. */
+    background: linear-gradient(var(--related) 0 0) no-repeat local 0 calc(0.5rem + (var(--marked-line, -1) - 1) * 1lh) / 100% 1lh;
+  }
 }
 
 /* Trees */
@@ -247,6 +275,7 @@ section:has([value='json']:not(:checked)) > [data-view='json'] {
   }
 
   td {
+    min-width: calc(2ch + 0.4em);
     padding: 0 0.2em;
 
     &.text {
@@ -367,17 +396,19 @@ dd {
     }
   }
 
-  button {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    text-decoration: underline dotted;
-    white-space: inherit;
-    cursor: pointer;
-  }
+}
+
+/* A button that shows a position in the data or in the schema. */
+.position {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  white-space: inherit;
+  cursor: pointer;
 }
 
 /* Dialog */
@@ -432,6 +463,13 @@ dialog {
       flex: none;
       resize: none;
     }
+  }
+
+  .tree,
+  pre,
+  .source,
+  #bytes {
+    min-height: 10rem;
   }
 
   footer {
