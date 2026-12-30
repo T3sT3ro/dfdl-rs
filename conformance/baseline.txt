@@ -30,8 +30,6 @@ org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin19
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: hexBinary_Delimited_04
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: restrictionBaseEmbeddedLeadingSpace
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: restrictionBaseEmbeddedTrailingSpace
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: timeZoneFormats5
-org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: timeZoneFormats6
 org/apache/daffodil/section06/namespaces/namespaces.tdml: combinations_02
 org/apache/daffodil/section06/namespaces/namespaces.tdml: errorLocations_01
 org/apache/daffodil/section06/namespaces/namespaces.tdml: long_chain_05

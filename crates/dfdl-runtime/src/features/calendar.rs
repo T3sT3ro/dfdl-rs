@@ -11,9 +11,13 @@ use dfdl_core::value::{civil_from_days, days_from_civil, days_in_month};
 use dfdl_core::{Calendar, PrimType, Value};
 use dfdl_ir::calendar_pattern::Token;
 use dfdl_ir::text::TextCalendar;
+use dfdl_ir::time_zone::Daylight::{self, Always, ByDate, Never};
 use dfdl_ir::time_zone::TimeZone;
 
 mod names;
+mod zones;
+
+use zones::{GENERIC_NAMES, SPECIFIC_NAMES, ZONES};
 
 /// The value of dfdl:calendarLanguage for an element.
 pub fn language(st: &PState<'_>, c: &TextCalendar, cur: Option<NodeRef>, what: &str) -> PResult<String> {
@@ -117,6 +121,11 @@ struct Fields {
     tz: Option<TimeZone>,
 }
 
+/// Compares without regard to case.
+fn same_letter(a: char, b: char) -> bool {
+    if a.is_ascii() && b.is_ascii() { a.eq_ignore_ascii_case(&b) } else { a.to_lowercase().eq(b.to_lowercase()) }
+}
+
 /// True for fields that are read as digits.
 fn is_numeric(c: char, n: usize) -> bool {
     match c {
@@ -126,48 +135,19 @@ fn is_numeric(c: char, n: usize) -> bool {
     }
 }
 
-/// Time zone names with their standard offsets in minutes.
-const ZONE_NAMES: &[(&str, i32)] = &[
-    ("Eastern Standard Time", -300),
-    ("Eastern Daylight Time", -240),
-    ("Central Standard Time", -360),
-    ("Central Daylight Time", -300),
-    ("Mountain Standard Time", -420),
-    ("Mountain Daylight Time", -360),
-    ("Pacific Standard Time", -480),
-    ("Pacific Daylight Time", -420),
-    ("Greenwich Mean Time", 0),
-    ("Coordinated Universal Time", 0),
-    ("Eastern Time", -300),
-    ("Central Time", -360),
-    ("Mountain Time", -420),
-    ("Pacific Time", -480),
-    ("AKST", -540),
-    ("AKDT", -480),
-    ("AEST", 600),
-    ("AEDT", 660),
-    ("CEST", 120),
-    ("EEST", 180),
-    ("WEST", 60),
-    ("EST", -300),
-    ("EDT", -240),
-    ("CST", -360),
-    ("CDT", -300),
-    ("MST", -420),
-    ("MDT", -360),
-    ("PST", -480),
-    ("PDT", -420),
-    ("HST", -600),
-    ("BST", 60),
-    ("CET", 60),
-    ("EET", 120),
-    ("WET", 0),
-    ("JST", 540),
-    ("IST", 330),
-    ("ET", -300),
-    ("CT", -360),
-    ("MT", -420),
-    ("PT", -480),
+/// Abbreviations that the English names of CLDR do not have, as in [`SPECIFIC_NAMES`].
+const ABBREVIATIONS: &[(&str, &str, Daylight)] = &[
+    ("AEDT", "Australia/Sydney", Always),
+    ("AEST", "Australia/Sydney", Never),
+    ("BST", "Europe/London", Always),
+    ("CEST", "Europe/Paris", Always),
+    ("CET", "Europe/Paris", Never),
+    ("EEST", "Europe/Bucharest", Always),
+    ("EET", "Europe/Bucharest", Never),
+    ("IST", "Asia/Calcutta", Never),
+    ("JST", "Asia/Tokyo", Never),
+    ("WEST", "Atlantic/Canary", Always),
+    ("WET", "Atlantic/Canary", Never),
 ];
 
 struct Reader<'a> {
@@ -182,18 +162,26 @@ impl Reader<'_> {
 
     /// Matches one of `names` without regard to case; returns its index.
     fn name<'n>(&mut self, names: impl IntoIterator<Item = &'n str>) -> Option<usize> {
-        let mut best: Option<(usize, usize)> = None;
-        for (i, n) in names.into_iter().enumerate() {
-            let len = n.chars().count();
-            let Some(text) = self.s.get(self.j..self.j + len) else { continue };
-            let eq = text.iter().zip(n.chars()).all(|(a, b)| a.to_lowercase().eq(b.to_lowercase()));
-            if eq && best.is_none_or(|(_, l)| len > l) {
-                best = Some((i, len));
+        self.named(names.into_iter().enumerate().map(|(i, n)| (n, i)))
+    }
+
+    /// Matches the longest of `names` that fits, without regard to case; returns its value.
+    fn named<'n, T>(&mut self, names: impl IntoIterator<Item = (&'n str, T)>) -> Option<T> {
+        let rest = &self.s[self.j..];
+        let mut best: Option<(T, usize)> = None;
+        for (name, value) in names {
+            let mut len = 0;
+            let fits = name.chars().all(|c| {
+                len += 1;
+                rest.get(len - 1).is_some_and(|t| same_letter(*t, c))
+            });
+            if fits && len > best.as_ref().map_or(0, |(_, l)| *l) {
+                best = Some((value, len));
             }
         }
-        let (i, len) = best?;
+        let (value, len) = best?;
         self.j += len;
-        Some(i)
+        Some(value)
     }
 
     /// Reads digits: exactly `width` of them if given, otherwise as many as there are.
@@ -250,18 +238,64 @@ impl Reader<'_> {
         }
     }
 
-    /// Any time zone form: an ISO offset, GMT or UTC with an optional offset, or a name.
-    fn zone(&mut self, z_allowed: bool, names: bool) -> Option<i32> {
-        if let Some(o) = self.offset(z_allowed) {
-            return Some(o);
+    /// GMT or UTC with an optional offset, such as GMT-08:00.
+    fn gmt(&mut self) -> Option<i32> {
+        self.name(["GMT", "UTC", "UT"])?;
+        let end = self.j;
+        Some(self.offset(false).unwrap_or_else(|| {
+            self.j = end;
+            0
+        }))
+    }
+
+    /// The time zone of a pattern letter that is repeated `n` times. Like ICU, all letters
+    /// read offsets. If a name fits too, the longer text counts, as "Zurich" starts with 'Z'.
+    fn zone(&mut self, letter: char, n: usize) -> Option<TimeZone> {
+        let start = self.j;
+        let offset = self.offset(letter != 'x').or_else(|| {
+            self.j = start;
+            self.gmt()
+        });
+        let end = self.j;
+        self.j = start;
+        let named = self.named_zone(letter, n);
+        match offset {
+            Some(o) if named.is_none() || end >= self.j => {
+                self.j = end;
+                Some(TimeZone::Offset(o))
+            }
+            _ => named,
         }
-        if self.name(["GMT", "UTC", "UT"]).is_some() {
-            return Some(self.offset(false).unwrap_or(0));
-        }
-        if names {
-            return self.name(ZONE_NAMES.iter().map(|(n, _)| *n)).map(|i| ZONE_NAMES[i].1);
-        }
-        None
+    }
+
+    /// The ID, city or name of a time zone, as the pattern letter asks for.
+    fn named_zone(&mut self, letter: char, n: usize) -> Option<TimeZone> {
+        let (id, daylight) = match (letter, n) {
+            ('V', 1) => {
+                // ICU's ID of the unknown zone, which has offset 0.
+                let unknown = ("unk", ("Etc/UTC", ByDate));
+                self.named(ZONES.iter().map(|z| (z.0, (z.1, ByDate))).chain([unknown]))
+            }
+            ('V', 2) => return self.zone_id(),
+            ('V', 3) => self.named(ZONES.iter().map(|z| (z.2, (z.1, ByDate)))),
+            ('z' | 'v' | 'V', _) => {
+                let specific = SPECIFIC_NAMES.iter().chain(ABBREVIATIONS).map(|(n, id, d)| (*n, (*id, *d)));
+                let generic = GENERIC_NAMES.iter().map(|(n, id)| (*n, (*id, ByDate)));
+                self.named(specific.chain(generic).chain(ZONES.iter().map(|z| (z.3, (z.1, ByDate)))))
+            }
+            _ => None,
+        }?;
+        TimeZone::iana(id, daylight)
+    }
+
+    /// The longest text that is an ID of the IANA database.
+    fn zone_id(&mut self) -> Option<TimeZone> {
+        const LONGEST: usize = "America/Argentina/ComodRivadavia".len();
+        let is_id = |c: &&char| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '+' | '-');
+        let text: String = self.s[self.j..].iter().take_while(is_id).take(LONGEST).collect();
+        let (zone, len) = (1..=text.len()).rev().find_map(|n| Some((TimeZone::iana(&text[..n], ByDate)?, n)))?;
+        self.j += len;
+        Some(zone)
     }
 }
 
@@ -382,8 +416,6 @@ fn read_fields(
                 let nine: String = digits.chars().chain(std::iter::repeat('0')).take(9).collect();
                 f.nanos = Some(nine.parse().expect("digits"));
             }
-            // 'V' reads only the zone IDs and GMT formats that the unparser writes, as the
-            // values carry an offset but no time zone ID.
             'X' | 'x' | 'Z' | 'O' | 'z' | 'v' | 'V' => {
                 let z = if n == 0 {
                     // The XML Schema forms: Z or an offset, which may be missing.
@@ -397,16 +429,15 @@ fn read_fields(
                     // The implicit pattern of xs:time ends with a zone (spec 13.11, 'HH:mm:ssZ'),
                     // and like ICU's lenient parsing, lax checking also reads GMT and UTC there.
                     match r.offset(true) {
-                        None if !strict && letter == 'X' => r.zone(true, false),
+                        None if !strict && letter == 'X' => r.gmt(),
                         z => z,
                     }
+                    .map(TimeZone::Offset)
                 } else {
-                    let z = r.zone(letter != 'x', matches!(letter, 'z' | 'v' | 'V'));
-                    // ICU's ID of the unknown zone, which has offset 0.
-                    if z.is_none() && letter == 'V' && n == 1 { r.name(["unk"]).map(|_| 0) } else { z }
+                    r.zone(letter, n)
                 };
                 let z = z.ok_or_else(|| unexpected(&r, "a time zone"))?;
-                f.tz = Some(TimeZone::Offset(z));
+                f.tz = Some(z);
             }
             other => return Err(format!("the pattern letter '{other}' is not supported yet")),
         }
@@ -724,5 +755,75 @@ mod tests {
         assert!(parse("13:99:50-0800", PrimType::Time, &strict, "en").unwrap_err().contains("valid range"));
         let v = parse("2013-01-31T23:12:30.5Z", PrimType::DateTime, &strict, "en").unwrap();
         assert_eq!(v.to_canonical_string(), "2013-01-31T23:12:30.5Z");
+    }
+
+    /// Reads a time zone after the local time `at`.
+    fn zoned(at: &str, field: &str, zone: &str, check: CheckPolicy) -> Result<String, String> {
+        let c = cal(&format!("yyyy-MM-dd HH:mm {field}"), check);
+        parse(&format!("{at} {zone}"), PrimType::DateTime, &c, "en").map(|v| v.to_canonical_string())
+    }
+
+    #[test]
+    fn time_zone_examples_of_the_spec() {
+        for (field, zone, winter, summer) in [
+            ("z", "PDT", "-07:00", "-07:00"),
+            ("zzzz", "Pacific Daylight Time", "-07:00", "-07:00"),
+            ("zzzz", "Pacific Standard Time", "-08:00", "-08:00"),
+            ("v", "PT", "-08:00", "-07:00"),
+            ("vvvv", "Pacific Time", "-08:00", "-07:00"),
+            ("V", "uslax", "-08:00", "-07:00"),
+            ("VV", "America/Los_Angeles", "-08:00", "-07:00"),
+            ("VVV", "Los Angeles", "-08:00", "-07:00"),
+            ("VVVV", "Los Angeles Time", "-08:00", "-07:00"),
+        ] {
+            for (month, offset) in [("01", winter), ("07", summer)] {
+                let expected = format!("2026-{month}-01T08:43:00{offset}");
+                let read = zoned(&format!("2026-{month}-01 08:43"), field, zone, CheckPolicy::Strict);
+                assert_eq!(read, Ok(expected), "{field} {zone}");
+            }
+        }
+        let time = |field: &str, zone: &str| {
+            let c = cal(&format!("HH:mm {field}"), CheckPolicy::Strict);
+            parse(&format!("08:43 {zone}"), PrimType::Time, &c, "en").unwrap().to_canonical_string()
+        };
+        assert_eq!(time("V", "uslax"), "08:43:00-08:00", "a time has the date 1970-01-01");
+        assert_eq!(time("zzzz", "British Summer Time"), "08:43:00+01:00");
+    }
+
+    #[test]
+    fn time_zone_with_the_longest_name_counts() {
+        let summer = |field: &str, zone: &str| zoned("2026-07-01 08:43", field, zone, CheckPolicy::Strict);
+        assert_eq!(summer("VVV", "Zurich").unwrap(), "2026-07-01T08:43:00+02:00", "not 'Z'");
+        assert_eq!(summer("VV", "GMT-08:00").unwrap(), "2026-07-01T08:43:00-08:00", "not the ID 'GMT-0'");
+        assert_eq!(summer("VV", "GMT0").unwrap(), "2026-07-01T08:43:00Z");
+        assert_eq!(summer("VV", "europe/warsaw").unwrap(), "2026-07-01T08:43:00+02:00");
+        assert!(summer("VV", "Europe/Atlantis").unwrap_err().contains("expected a time zone at 'Europe/Atlantis'"));
+        assert!(summer("VV", "Warsaw").is_err());
+    }
+
+    #[test]
+    fn times_that_the_clocks_skip() {
+        let gap = |check| zoned("2026-03-08 02:30", "VV", "America/New_York", check);
+        assert_eq!(gap(CheckPolicy::Lax).unwrap(), "2026-03-08T03:30:00-04:00");
+        assert!(gap(CheckPolicy::Strict).unwrap_err().contains("the time 02:30 does not exist on this day"));
+        // A date has no time that could be skipped, although this day began at 01:00.
+        let c = cal("yyyy-MM-dd VV", CheckPolicy::Strict);
+        let v = parse("2018-11-04 America/Sao_Paulo", PrimType::Date, &c, "en").unwrap();
+        assert_eq!(v.to_canonical_string(), "2018-11-04-02:00");
+    }
+
+    #[test]
+    fn time_zone_tables() {
+        let ids = ZONES.iter().map(|z| z.1).chain(GENERIC_NAMES.iter().map(|n| n.1));
+        let ids = ids.chain(SPECIFIC_NAMES.iter().chain(ABBREVIATIONS).map(|n| n.1));
+        let unknown: Vec<_> = ids.filter(|id| TimeZone::iana(id, ByDate).is_none()).collect();
+        assert_eq!(unknown, Vec::<&str>::new());
+        let names = SPECIFIC_NAMES.iter().chain(ABBREVIATIONS).map(|n| n.0);
+        let mut names: Vec<_> = names.chain(GENERIC_NAMES.iter().map(|n| n.0)).collect();
+        names.extend(ZONES.iter().map(|z| z.3).filter(|n| !n.is_empty()));
+        names.sort();
+        let count = names.len();
+        names.dedup();
+        assert_eq!(names.len(), count, "a name has two meanings");
     }
 }
