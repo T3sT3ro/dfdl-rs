@@ -72,7 +72,7 @@ impl PropSet {
                 defaults.entry(k.clone()).or_insert_with(|| v.clone());
             }
         }
-        Ok(PropSet {
+        let ps = PropSet {
             explicit,
             defaults,
             what,
@@ -84,7 +84,22 @@ impl PropSet {
             unparse_problems: RefCell::new(Vec::new()),
             charsets: set.charsets.clone(),
             compiled: RefCell::new(Vec::new()),
-        })
+        };
+        ps.check_names()?;
+        Ok(ps)
+    }
+
+    /// Reports the properties that dfdl-rs does not know.
+    fn check_names(&self) -> Result<(), Diagnostic> {
+        for (name, v) in self.explicit.iter().chain(&self.defaults) {
+            if !dfdl_core::props::is_property(name) {
+                let full = |n: &str| if n.contains(':') { n.to_string() } else { format!("dfdl:{n}") };
+                let meant = dfdl_core::props::similar_property(name).map(full);
+                let m = not_recognized(&format!("property {}", full(name)), meant);
+                self.report(Check::UnknownProperty, Diagnostic::sde(m).with_loc(Some(v.loc.clone())))?;
+            }
+        }
+        Ok(())
     }
 
     pub fn get(&self, name: &str) -> Option<&PropVal> {
@@ -256,6 +271,13 @@ impl PropSet {
     pub fn length_units(&self) -> Result<LengthUnits, Diagnostic> {
         self.req_enum("lengthUnits", LengthUnits::parse)
     }
+}
+
+/// The message for a property or an attribute that dfdl-rs does not know, with the name that
+/// was probably meant.
+pub fn not_recognized(what: &str, meant: Option<String>) -> String {
+    let hint = meant.map(|m| format!(". Did you mean {m}?")).unwrap_or_default();
+    format!("The {what} is not recognized, so dfdl-rs ignores it{hint}")
 }
 
 /// Converts a literal to a non-negative integer.
