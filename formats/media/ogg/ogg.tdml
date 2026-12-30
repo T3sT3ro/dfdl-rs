@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="ogg"
+                defaultRoundTrip="onePass">
+  <!-- Written by FFmpeg from a generated tone. The stream has the Opus format. -->
+  <tdml:parserTestCase name="opus_ogg" root="ogg" model="ogg.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="file">opus.ogg</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset type="file">opus.ogg.xml</tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="unknown_version" root="ogg" model="ogg.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">4f 67 67 53 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>version of the page</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends_inside_a_page" root="ogg" model="ogg.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">4f 67 67 53 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 05 61 62</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>Insufficient bits</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>
