@@ -68,7 +68,7 @@ printf 'origin,0,zero\n' | ./target/release/dfdl parse -s examples/points/points
 
 ```text
 Parse Error: Failed to populate point[1]. Cause: Unable to parse xs:int from text 'zero'
-Schema context: element y Location line 25 column 15 in .../examples/points/points.dfdl.xsd
+Schema context: element y Location line 29 column 15 in .../examples/points/points.dfdl.xsd
 Data location: byte 13 (bit 104)
 ```
 
@@ -80,7 +80,7 @@ Other options:
 - `-D NAME=VALUE` sets an external variable, and `-T NAME=VALUE` sets a Daffodil tunable such as `maxOccursBounds`.
 - `--validate` checks facets and occurrence counts.
 - `--stream` parses again where each parse ends, until the data ends, for data that holds many records. NUL characters separate the infosets. `dfdl unparse --stream` reads such infosets and writes their data one after the other.
-- `--resources DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in.
+- `--resources DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in. It defines every property, which helps because DFDL has no default values: a property that the data needs and that no format defines is a Schema Definition Error.
 
 `dfdl parse --help` lists all options. The exit status is 0 on success, 1 if the schema or the data has errors (validation errors included), and 2 for wrong arguments and files that cannot be read.
 
@@ -118,8 +118,8 @@ printf '<ex:points xmlns:ex="urn:example:points"><point><name>a</name><x>abc</x>
 ```
 
 ```text
-Unparse Error: 'abc' is not a valid xs:int
-Schema context: element x Location line 24 column 15 in .../examples/points/points.dfdl.xsd
+Unparse Error: Cannot convert 'abc' to xs:int: it is not a valid xs:int
+Schema context: element x Location line 28 column 15 in .../examples/points/points.dfdl.xsd
 ```
 
 ### Run TDML test suites

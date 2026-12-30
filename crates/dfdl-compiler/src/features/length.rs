@@ -69,7 +69,7 @@ pub fn lower(
                 )));
             }
             let prefix = crate::features::simple::lower_prefix_element(l, &q, g)?;
-            let includes_prefix_length = ps.yes_no("prefixIncludesPrefixLength", false)?;
+            let includes_prefix_length = ps.req_yes_no("prefixIncludesPrefixLength")?;
             // Spec 12.3.5.1: when the prefix counts its own length, it is in the units of the
             // element.
             if includes_prefix_length
