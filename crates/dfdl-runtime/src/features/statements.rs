@@ -200,9 +200,19 @@ pub fn after_error(st: &mut PState<'_>, s: &Statements, current: Option<NodeRef>
 
 /// Matches a regular expression at the current position; returns the end of the match.
 pub fn pattern_matches(st: &PState<'_>, tc: &TextCtx, pattern: &DfdlRegex, what_: &str) -> PResult<Option<u64>> {
-    let (text, ends) = decode_ahead(st, tc, st.pos, 1 << 16);
-    let len = pattern.match_len(&text).map_err(|m| st.pe_for(what_, m))?;
-    Ok(len.map(|n| ends[text[..n].chars().count()]))
+    // Most matches are short, so this decodes more text only if the match can depend on it:
+    // if the pattern does not match, or if the match ends where the text ends.
+    let most = st.schema.tunables.maximum_regex_match_length_in_characters;
+    let mut max = most.min(1 << 16);
+    loop {
+        let (text, ends) = decode_ahead(st, tc, st.pos, max);
+        let len = pattern.match_len(&text).map_err(|m| st.pe_for(what_, m))?;
+        let all_data = ends.len() <= max;
+        if all_data || max == most || len.is_some_and(|n| n < text.len()) {
+            return Ok(len.map(|n| ends[text[..n].chars().count()]));
+        }
+        max = most;
+    }
 }
 
 /// Decodes up to `max` characters from `pos`. `ends[i]` is the bit position after `i`

@@ -106,6 +106,8 @@ pub struct Tunables {
     pub max_skip_length_in_bytes: u64,
     /// The largest length of an xs:hexBinary value in bytes.
     pub max_hex_binary_length_in_bytes: u64,
+    /// The most characters that a pattern (dfdl:lengthPattern, dfdl:testPattern) sees.
+    pub maximum_regex_match_length_in_characters: usize,
     /// The range of dfdl:binaryDecimalVirtualPoint.
     pub min_binary_decimal_virtual_point: i32,
     pub max_binary_decimal_virtual_point: i32,
@@ -130,6 +132,7 @@ impl Default for Tunables {
             max_valid_year: 9999,
             max_skip_length_in_bytes: 1024,
             max_hex_binary_length_in_bytes: (1 << 30) - 1,
+            maximum_regex_match_length_in_characters: 1 << 20,
             min_binary_decimal_virtual_point: -200,
             max_binary_decimal_virtual_point: 200,
             require_text_bidi_property: false,
@@ -155,6 +158,9 @@ impl Tunables {
             "maxValidYear" => self.max_valid_year = parse(name, value)?,
             "maxSkipLengthInBytes" => self.max_skip_length_in_bytes = parse(name, value)?,
             "maxHexBinaryLengthInBytes" => self.max_hex_binary_length_in_bytes = parse(name, value)?,
+            "maximumRegexMatchLengthInCharacters" => {
+                self.maximum_regex_match_length_in_characters = parse(name, value)?
+            }
             "minBinaryDecimalVirtualPoint" => self.min_binary_decimal_virtual_point = parse(name, value)?,
             "maxBinaryDecimalVirtualPoint" => self.max_binary_decimal_virtual_point = parse(name, value)?,
             "requireTextBidiProperty" => self.require_text_bidi_property = parse(name, value)?,

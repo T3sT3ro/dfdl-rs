@@ -15,8 +15,10 @@ impl DfdlRegex {
     pub fn new(pattern: &str) -> Result<DfdlRegex, String> {
         let invalid = |m: String| format!("The pattern contained invalid syntax: {m}");
         check_portable(pattern).map_err(invalid)?;
-        let anchored =
-            fancy_regex::Regex::new(&format!("{ANCHOR}{pattern})")).map_err(|e| invalid(describe(&e, pattern)))?;
+        let anchored = fancy_regex::RegexBuilder::new(&format!("{ANCHOR}{pattern})"))
+            .backtrack_limit(BACKTRACK_LIMIT)
+            .build()
+            .map_err(|e| invalid(describe(&e, pattern)))?;
         Ok(DfdlRegex { source: pattern.to_string(), anchored })
     }
 
@@ -48,6 +50,10 @@ impl fmt::Debug for DfdlRegex {
 
 /// The text before the pattern in the compiled expression, which matches only at the start.
 const ANCHOR: &str = "^(?:";
+
+/// The most backtracking steps of one match. A lazy pattern with look-ahead, such as the ones
+/// that find the end of the image data in a JPEG file, needs one step for each byte.
+const BACKTRACK_LIMIT: usize = 100_000_000;
 
 /// Describes a syntax error. Where Java names the error, the description starts with that
 /// name, because DFDL patterns follow Java and ICU.
@@ -150,6 +156,12 @@ mod tests {
         let re = DfdlRegex::new(r"\d\d(?=\D+)").unwrap();
         assert_eq!(re.match_len("12ab").unwrap(), Some(2));
         assert_eq!(re.match_len("123").unwrap(), None);
+    }
+
+    #[test]
+    fn long_lazy_match() {
+        let text = "a".repeat(3_000_000) + "b";
+        assert_eq!(DfdlRegex::new("[a-z]*?(?=b)").unwrap().match_len(&text).unwrap(), Some(3_000_000));
     }
 
     #[test]
