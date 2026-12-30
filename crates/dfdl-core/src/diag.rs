@@ -71,11 +71,13 @@ pub struct Diagnostic {
     pub component: Option<String>,
     /// The data position in bits, for processing errors.
     pub bit_pos: Option<u64>,
+    /// The name of the [`Check`](crate::rules::Check) that reported it, if any.
+    pub rule: Option<&'static str>,
 }
 
 impl Diagnostic {
     pub fn new(kind: DiagKind, message: impl Into<String>) -> Self {
-        Diagnostic { kind, message: message.into(), schema_loc: None, component: None, bit_pos: None }
+        Diagnostic { kind, message: message.into(), schema_loc: None, component: None, bit_pos: None, rule: None }
     }
 
     pub fn sde(message: impl Into<String>) -> Self {
@@ -115,6 +117,9 @@ impl Diagnostic {
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.kind.label(), self.message)?;
+        if let Some(r) = self.rule {
+            write!(f, " [{r}]")?;
+        }
         if let Some(c) = &self.component {
             write!(f, "\nSchema context: {c}")?;
         }
