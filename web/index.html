@@ -22,10 +22,18 @@
     <section>
       <header>
         <h2>Schema</h2>
+        <fieldset>
+          <label><input type="radio" name="schema-view" value="tree" checked>Tree</label>
+          <label><input type="radio" name="schema-view" value="source">Source</label>
+        </fieldset>
         <label>Main file <select id="main"></select></label>
         <label>Root <select id="root"></select></label>
       </header>
-      <nav id="schema-tree" class="tree" aria-label="Schema"></nav>
+      <nav id="schema-tree" class="tree" data-view="tree" aria-label="Schema"></nav>
+      <div class="source" data-view="source">
+        <label>File <select id="source-file"></select></label>
+        <textarea id="source-text" wrap="off" spellcheck="false" autocapitalize="off" aria-label="Schema source"></textarea>
+      </div>
     </section>
 
     <section>
