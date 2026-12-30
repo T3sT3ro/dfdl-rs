@@ -54,7 +54,6 @@ org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario4_12_re
 org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario4_7_req_term
 org/apache/daffodil/section07/escapeScheme/escapeScenarios.tdml: scenario4_9_req_term
 org/apache/daffodil/section07/escapeScheme/escapeScheme.tdml: cannot load
-org/apache/daffodil/section07/escapeScheme/escapeSchemeUnparse.tdml: parseDelimitedEscapedString04
 org/apache/daffodil/section07/escapeScheme/escapeSchemeUnparse.tdml: runtimeUnparseDelimiterEscapeConflict
 org/apache/daffodil/section07/property_syntax/PropertySyntax.tdml: encodingEmptyFail
 org/apache/daffodil/section07/variables/variables.tdml: defineVariable_nonConstantExpression_setVar_err2

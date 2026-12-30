@@ -246,8 +246,12 @@ pub struct Scan {
 }
 
 /// Scans text from the current position up to the next in-scope delimiter, applying an
-/// escape scheme (spec 13.2.1) if one is given.
-pub fn scan(st: &PState<'_>, tc: &TextCtx, escape: Option<(&EscapeScheme, Option<char>, Option<char>)>) -> Scan {
+/// escape scheme (spec 13.2.1) if one is given. An escape block that has no end is an error.
+pub fn scan(
+    st: &PState<'_>,
+    tc: &TextCtx,
+    escape: Option<(&EscapeScheme, Option<char>, Option<char>)>,
+) -> Result<Scan, String> {
     let mut text = String::new();
     let mut p = st.pos;
     if let Some((es, ..)) = escape
@@ -275,22 +279,28 @@ pub fn scan(st: &PState<'_>, tc: &TextCtx, escape: Option<(&EscapeScheme, Option
                 // Content after the block end continues to the next delimiter.
                 let rest = scan_plain(st, tc, p, None);
                 text.push_str(&rest.text);
-                return Scan { text, end: rest.end, found_delimiter: rest.found_delimiter };
+                return Ok(Scan { text, end: rest.end, found_delimiter: rest.found_delimiter });
             }
             match char_at(st, tc, q) {
                 Some((c, n)) => {
                     inner.push(c);
                     q += n;
                 }
-                None => break,
+                // Delimiters are not recognized before the end of the block, so the content
+                // has no end.
+                None => {
+                    return Err(format!(
+                        "The escape block that starts with '{}' has no end: '{}' was not found",
+                        es.block_start, es.block_end
+                    ));
+                }
             }
         }
-        // No block end: treat the data as unescaped text.
     }
     let esc = escape.filter(|e| e.0.kind == dfdl_core::props::EscapeKind::EscapeCharacter).map(|e| (e.1, e.2));
     let s = scan_plain(st, tc, p, esc);
     text.push_str(&s.text);
-    Scan { text, end: s.end, found_delimiter: s.found_delimiter }
+    Ok(Scan { text, end: s.end, found_delimiter: s.found_delimiter })
 }
 
 fn scan_plain(st: &PState<'_>, tc: &TextCtx, mut p: u64, esc: Option<(Option<char>, Option<char>)>) -> Scan {

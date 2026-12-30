@@ -320,7 +320,7 @@ fn simple(
                 Region::Delimited => {
                     let (esc, esc_esc) = escape_chars(st, e, s, node)?;
                     let es = s.text.as_ref().and_then(|t| t.escape_scheme.as_ref());
-                    let sc = markup::scan(st, tc, es.map(|es| (es, esc, esc_esc)));
+                    let sc = markup::scan(st, tc, es.map(|es| (es, esc, esc_esc))).map_err(|m| st.pe_for(what, m))?;
                     st.pos = sc.end;
                     sc.text
                 }
@@ -398,7 +398,7 @@ fn delimited_binary(
     let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
     let raw = TextCtx { charset: Charset::Iso8859_1, ..*tc };
     let start = st.pos;
-    let sc = markup::scan(st, &raw, None);
+    let sc = markup::scan(st, &raw, None).map_err(|m| st.pe_for(what, m))?;
     if s.prim != PrimType::HexBinary {
         st.pos = start;
         return binary::parse(st, s, sc.end - start, NodeRef::Real(node), what);
