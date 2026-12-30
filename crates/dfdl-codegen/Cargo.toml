@@ -16,6 +16,7 @@ regex-syntax.workspace = true
 dfdl.workspace = true
 dfdl-tdml.workspace = true
 mlua.workspace = true
+roxmltree.workspace = true
 
 [lints]
 workspace = true

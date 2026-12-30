@@ -230,6 +230,7 @@ dependencies = [
  "dfdl-tdml",
  "mlua",
  "regex-syntax",
+ "roxmltree",
 ]
 
 [[package]]
