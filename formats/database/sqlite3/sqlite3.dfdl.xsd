@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An SQLite 3 database as the sequence of its pages. Kaitai's definition describes only the first
+     page. A page of a table or an index has its cells in the order in which they are in the file. If
+     there are free areas between them, or other content that is not a cell, the schema gives the
+     cells as bytes. Pages with other content are given as bytes too. The unparser does not calculate
+     the offsets and page numbers, because they depend on the whole database. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
+           xmlns:sqlite="urn:dfdl-rs:formats:sqlite3"
+           xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_be"
+           targetNamespace="urn:dfdl-rs:formats:sqlite3">
+  <xs:include schemaLocation="/org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
+  <xs:import namespace="urn:dfdl-rs:formats:vlq_base128_be"
+             schemaLocation="../../common/vlq_base128_be/vlq_base128_be.dfdl.xsd"/>
+
+  <xs:annotation>
+    <xs:appinfo source="http://www.ogf.org/dfdl/">
+      <dfdl:format ref="sqlite:GeneralFormat" representation="binary" byteOrder="bigEndian" encoding="ISO-8859-1"
+                   lengthKind="implicit" occursCountKind="implicit"
+                   binaryBooleanTrueRep="1" binaryBooleanFalseRep="0"/>
+      <dfdl:defineVariable name="len_page" type="xs:unsignedInt"/>
+      <dfdl:defineVariable name="usable" type="xs:unsignedInt"/>
+      <dfdl:defineVariable name="min_local" type="xs:unsignedInt"/>
+      <dfdl:defineVariable name="encoding" type="xs:string"/>
+      <dfdl:defineVariable name="ofs_page" type="xs:unsignedInt" defaultValue="0"/>
+    </xs:appinfo>
+  </xs:annotation>
+
+  <xs:element name="sqlite3">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="header" dfdl:initiator="SQLite%SP;format%SP;3%NUL;">
+          <xs:complexType>
+            <xs:sequence>
+            <!-- The number 1 stands for 65536. -->
+            <xs:element name="len_page_mod" type="xs:unsignedShort">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:setVariable ref="sqlite:len_page" value="{ if (. eq 1) then 65536 else . }"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+            <!-- 1: legacy, 2: write-ahead log -->
+            <xs:element name="write_version" type="xs:unsignedByte"/>
+            <xs:element name="read_version" type="xs:unsignedByte"/>
+            <xs:element name="reserved_space" type="xs:unsignedByte">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:setVariable ref="sqlite:usable" value="{ $sqlite:len_page - . }"/>
+                  <dfdl:setVariable ref="sqlite:min_local" value="{ ($sqlite:len_page - . - 12) * 32 idiv 255 - 23 }"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="max_payload_frac" type="xs:unsignedByte"/>
+            <xs:element name="min_payload_frac" type="xs:unsignedByte"/>
+            <xs:element name="leaf_payload_frac" type="xs:unsignedByte"/>
+            <xs:element name="file_change_counter" type="xs:unsignedInt"/>
+            <xs:element name="num_pages" type="xs:unsignedInt"/>
+            <xs:element name="first_freelist_trunk_page" type="xs:unsignedInt"/>
+            <xs:element name="num_freelist_pages" type="xs:unsignedInt"/>
+            <xs:element name="schema_cookie" type="xs:unsignedInt"/>
+            <xs:element name="schema_format" type="xs:unsignedInt"/>
+            <xs:element name="def_page_cache_size" type="xs:unsignedInt"/>
+            <xs:element name="largest_root_page" type="xs:unsignedInt"/>
+            <!-- 1: UTF-8, 2: UTF-16LE, 3: UTF-16BE -->
+            <xs:element name="text_encoding" type="xs:unsignedInt">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:setVariable ref="sqlite:encoding" value="{ if (. eq 2) then 'UTF-16LE' else if (. eq 3) then 'UTF-16BE' else 'UTF-8' }"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+            <xs:element name="user_version" type="xs:unsignedInt"/>
+            <xs:element name="is_incremental_vacuum" type="xs:unsignedInt"/>
+            <xs:element name="application_id" type="xs:unsignedInt"/>
+            <xs:element name="reserved" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:length="20"/>
+            <xs:element name="version_valid_for" type="xs:unsignedInt"/>
+            <xs:element name="sqlite_version_number" type="xs:unsignedInt"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="root_page" dfdl:lengthKind="explicit" dfdl:length="{ $sqlite:len_page - 100 }">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:newVariableInstance ref="sqlite:ofs_page" defaultValue="100"/>
+                </xs:appinfo>
+              </xs:annotation>
+              <xs:group ref="sqlite:btree_page"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <xs:element name="pages" minOccurs="0" maxOccurs="unbounded" dfdl:lengthKind="explicit" dfdl:length="{ $sqlite:len_page }">
+          <xs:annotation>
+            <xs:appinfo source="http://www.ogf.org/dfdl/">
+              <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+            </xs:appinfo>
+          </xs:annotation>
+          <xs:complexType>
+            <xs:sequence>
+              <xs:choice>
+                <xs:sequence>
+                  <xs:annotation>
+                    <xs:appinfo source="http://www.ogf.org/dfdl/">
+                      <dfdl:discriminator testKind="pattern" testPattern="[\x02\x05\x0A\x0D]"/>
+                    </xs:appinfo>
+                  </xs:annotation>
+                  <xs:sequence>
+                    <xs:annotation>
+                      <xs:appinfo source="http://www.ogf.org/dfdl/">
+                        <dfdl:newVariableInstance ref="sqlite:ofs_page" defaultValue="0"/>
+                      </xs:appinfo>
+                    </xs:annotation>
+                    <xs:group ref="sqlite:btree_page"/>
+                  </xs:sequence>
+                </xs:sequence>
+                <!-- A page with overflowing data, a page of the list of free pages, or a pointer map -->
+                <xs:element name="other_page" type="sqlite:bytes"/>
+              </xs:choice>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:group name="btree_page">
+    <xs:sequence>
+      <!-- 2: interior page of an index, 5: of a table, 10: leaf page of an index, 13: of a table -->
+      <xs:element name="page_type" type="xs:unsignedByte"/>
+      <xs:element name="first_freeblock" type="xs:unsignedShort"/>
+      <xs:sequence dfdl:hiddenGroupRef="sqlite:num_cells"/>
+      <!-- The start of the cells. The number 0 stands for 65536. -->
+      <xs:element name="ofs_cells" type="xs:unsignedShort"/>
+      <xs:element name="num_frag_free_bytes" type="xs:unsignedByte"/>
+      <xs:element name="right_ptr" type="xs:unsignedInt" minOccurs="0" dfdl:occursCountKind="expression" dfdl:occursCount="{ if (../page_type lt 10) then 1 else 0 }"/>
+      <xs:element name="ofs_body" type="xs:unsignedShort" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_cells }"/>
+      <xs:element name="unallocated" type="xs:hexBinary" dfdl:lengthKind="explicit"
+                  dfdl:length="{ (if (../ofs_cells eq 0) then 65536 else ../ofs_cells) - $sqlite:ofs_page - (if (../page_type lt 10) then 12 else 8) - 2 * ../num_cells }"/>
+      <xs:choice>
+        <xs:sequence>
+          <xs:element name="cells" type="sqlite:cell" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ ../num_cells }"/>
+          <xs:sequence>
+            <xs:annotation>
+              <xs:appinfo source="http://www.ogf.org/dfdl/">
+                <dfdl:assert testKind="pattern" testPattern="\z" message="There is other data between or after the cells"/>
+              </xs:appinfo>
+            </xs:annotation>
+          </xs:sequence>
+        </xs:sequence>
+        <xs:element name="cell_content" type="sqlite:bytes"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:group name="num_cells">
+    <xs:sequence>
+      <xs:element name="num_cells" type="xs:unsignedShort"
+                  dfdl:outputValueCalc="{ fn:count(../ofs_body) }"/>
+    </xs:sequence>
+  </xs:group>
+
+  <xs:complexType name="cell">
+    <xs:choice dfdl:choiceDispatchKey="{ xs:string(../page_type) }">
+      <xs:element name="table_leaf" type="sqlite:cell_table_leaf" dfdl:choiceBranchKey="13"/>
+      <xs:element name="table_interior" type="sqlite:cell_table_interior" dfdl:choiceBranchKey="5"/>
+      <xs:element name="index_leaf" type="sqlite:cell_index_leaf" dfdl:choiceBranchKey="10"/>
+      <xs:element name="index_interior" type="sqlite:cell_index_interior" dfdl:choiceBranchKey="2"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="cell_table_leaf">
+    <xs:sequence>
+      <xs:element name="len_payload" type="vlq:vlq_base128_be"/>
+      <xs:element name="row_id" type="vlq:vlq_base128_be"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len_payload/value gt $sqlite:usable - 35) then 'overflow' else 'local' }">
+        <xs:element name="payload" type="sqlite:cell_payload" dfdl:choiceBranchKey="local"
+                    dfdl:lengthKind="explicit" dfdl:length="{ ../len_payload/value }"/>
+        <!-- The rest of the payload is on other pages. -->
+        <xs:sequence dfdl:choiceBranchKey="overflow">
+          <xs:element name="local_payload" type="xs:hexBinary" dfdl:lengthKind="explicit"
+                      dfdl:length="{ if ($sqlite:min_local + (../len_payload/value - $sqlite:min_local) mod ($sqlite:usable - 4) le $sqlite:usable - 35) then $sqlite:min_local + (../len_payload/value - $sqlite:min_local) mod ($sqlite:usable - 4) else $sqlite:min_local }"/>
+          <xs:element name="first_overflow_page" type="xs:unsignedInt"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="cell_table_interior">
+    <xs:sequence>
+      <xs:element name="left_child_page" type="xs:unsignedInt"/>
+      <xs:element name="row_id" type="vlq:vlq_base128_be"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="cell_index_leaf">
+    <xs:sequence>
+      <xs:element name="len_payload" type="vlq:vlq_base128_be"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len_payload/value gt ($sqlite:usable - 12) * 64 idiv 255 - 23) then 'overflow' else 'local' }">
+        <xs:element name="payload" type="sqlite:cell_payload" dfdl:choiceBranchKey="local"
+                    dfdl:lengthKind="explicit" dfdl:length="{ ../len_payload/value }"/>
+        <!-- The rest of the payload is on other pages. -->
+        <xs:sequence dfdl:choiceBranchKey="overflow">
+          <xs:element name="local_payload" type="xs:hexBinary" dfdl:lengthKind="explicit"
+                      dfdl:length="{ if ($sqlite:min_local + (../len_payload/value - $sqlite:min_local) mod ($sqlite:usable - 4) le ($sqlite:usable - 12) * 64 idiv 255 - 23) then $sqlite:min_local + (../len_payload/value - $sqlite:min_local) mod ($sqlite:usable - 4) else $sqlite:min_local }"/>
+          <xs:element name="first_overflow_page" type="xs:unsignedInt"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="cell_index_interior">
+    <xs:sequence>
+      <xs:element name="left_child_page" type="xs:unsignedInt"/>
+      <xs:element name="len_payload" type="vlq:vlq_base128_be"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./len_payload/value gt ($sqlite:usable - 12) * 64 idiv 255 - 23) then 'overflow' else 'local' }">
+        <xs:element name="payload" type="sqlite:cell_payload" dfdl:choiceBranchKey="local"
+                    dfdl:lengthKind="explicit" dfdl:length="{ ../len_payload/value }"/>
+        <!-- The rest of the payload is on other pages. -->
+        <xs:sequence dfdl:choiceBranchKey="overflow">
+          <xs:element name="local_payload" type="xs:hexBinary" dfdl:lengthKind="explicit"
+                      dfdl:length="{ if ($sqlite:min_local + (../len_payload/value - $sqlite:min_local) mod ($sqlite:usable - 4) le ($sqlite:usable - 12) * 64 idiv 255 - 23) then $sqlite:min_local + (../len_payload/value - $sqlite:min_local) mod ($sqlite:usable - 4) else $sqlite:min_local }"/>
+          <xs:element name="first_overflow_page" type="xs:unsignedInt"/>
+        </xs:sequence>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- A row of a table, or an entry of an index. -->
+  <xs:complexType name="cell_payload">
+    <xs:sequence>
+      <xs:element name="len_header_and_len" type="vlq:vlq_base128_be"/>
+      <xs:element name="column_serials" dfdl:lengthKind="explicit"
+                  dfdl:length="{ ../len_header_and_len/value - dfdl:valueLength(../len_header_and_len, 'bytes') }">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="entries" type="vlq:vlq_base128_be" minOccurs="0" maxOccurs="unbounded">
+              <xs:annotation>
+                <xs:appinfo source="http://www.ogf.org/dfdl/">
+                  <dfdl:discriminator testKind="pattern" testPattern="[\x00-\xFF]"/>
+                </xs:appinfo>
+              </xs:annotation>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="column_contents" type="sqlite:column_content" minOccurs="0" maxOccurs="unbounded" dfdl:occursCountKind="expression" dfdl:occursCount="{ fn:count(../column_serials/entries) }"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="column_content">
+    <xs:sequence>
+      <xs:element name="serial_type" type="xs:unsignedLong"
+                  dfdl:inputValueCalc="{ ../../column_serials/entries[dfdl:occursIndex()]/value }"/>
+      <xs:choice dfdl:choiceDispatchKey="{ if (./serial_type eq 0) then 'null' else if (./serial_type le 6) then 'int' else if (./serial_type eq 7) then 'float' else if (./serial_type le 9) then 'constant' else if (./serial_type lt 12) then 'reserved' else if (./serial_type mod 2 eq 0) then 'blob' else 'str' }">
+        <!-- NULL -->
+        <xs:sequence dfdl:choiceBranchKey="null"/>
+        <xs:element name="as_int" type="xs:long" dfdl:lengthKind="explicit" dfdl:choiceBranchKey="int"
+                    dfdl:length="{ if (../serial_type le 4) then ../serial_type else if (../serial_type eq 5) then 6 else 8 }"/>
+        <xs:element name="as_float" type="xs:double" dfdl:choiceBranchKey="float"/>
+        <!-- The number 0 for the type 8, and 1 for the type 9 -->
+        <xs:sequence dfdl:choiceBranchKey="constant"/>
+        <xs:element name="as_blob" type="xs:hexBinary" dfdl:lengthKind="explicit" dfdl:choiceBranchKey="blob"
+                    dfdl:length="{ (../serial_type - 12) idiv 2 }"/>
+        <xs:element name="as_str" type="xs:string" dfdl:lengthKind="explicit" dfdl:choiceBranchKey="str"
+                    dfdl:encoding="{ $sqlite:encoding }" dfdl:length="{ (../serial_type - 13) idiv 2 }"/>
+      </xs:choice>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- All bytes up to the end of the enclosing element. -->
+  <xs:simpleType name="bytes" dfdl:lengthKind="delimited">
+    <xs:restriction base="xs:hexBinary"/>
+  </xs:simpleType>
+</xs:schema>
