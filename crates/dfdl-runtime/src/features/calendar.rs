@@ -11,6 +11,7 @@ use dfdl_core::value::{civil_from_days, days_from_civil, days_in_month};
 use dfdl_core::{Calendar, PrimType, Value};
 use dfdl_ir::calendar_pattern::Token;
 use dfdl_ir::text::TextCalendar;
+use dfdl_ir::time_zone::TimeZone;
 
 mod names;
 
@@ -55,8 +56,9 @@ pub fn parse(text: &str, prim: PrimType, c: &TextCalendar, language: &str) -> Re
     let fields = read_fields(text, &tokens, c, names::names(language), strict).map_err(fail)?;
     let mut cal = resolve(&fields, c, prim, strict).map_err(fail)?;
     // Daffodil does not give times the UTC zone from calendarTimeZone, only other zones.
-    if cal.tz_minutes.is_none() && (prim != PrimType::Time || c.time_zone != Some(0)) {
-        cal.tz_minutes = c.time_zone;
+    let default = c.time_zone.as_ref().filter(|z| prim != PrimType::Time || **z != TimeZone::Offset(0));
+    if let Some(zone) = fields.tz.as_ref().or(default) {
+        cal = in_zone(cal, zone, prim, strict).map_err(fail)?;
     }
     Ok(match prim {
         PrimType::Date => Value::Date(Calendar { hour: 0, minute: 0, second: 0, nanos: 0, ..cal }),
@@ -112,7 +114,7 @@ struct Fields {
     minute: Option<i64>,
     second: Option<i64>,
     nanos: Option<u32>,
-    tz: Option<i32>,
+    tz: Option<TimeZone>,
 }
 
 /// True for fields that are read as digits.
@@ -404,7 +406,7 @@ fn read_fields(
                     if z.is_none() && letter == 'V' && n == 1 { r.name(["unk"]).map(|_| 0) } else { z }
                 };
                 let z = z.ok_or_else(|| unexpected(&r, "a time zone"))?;
-                f.tz = Some(z);
+                f.tz = Some(TimeZone::Offset(z));
             }
             other => return Err(format!("the pattern letter '{other}' is not supported yet")),
         }
@@ -494,8 +496,23 @@ fn resolve(f: &Fields, c: &TextCalendar, prim: PrimType, strict: bool) -> Result
         minute: (secs / 60 % 60) as u8,
         second: (secs % 60) as u8,
         nanos: f.nanos.unwrap_or(0),
-        tz_minutes: f.tz,
+        tz_minutes: None,
     })
+}
+
+/// Gives a local time the offset that a time zone has at that time. A time that the clocks
+/// skipped is an error in strict mode. In lax mode it moves forward, as in ICU.
+fn in_zone(local: Calendar, zone: &TimeZone, prim: PrimType, strict: bool) -> Result<Calendar, String> {
+    let offset = zone.offset_at(&local);
+    let cal = if offset.skipped == 0 || prim == PrimType::Date {
+        local
+    } else if strict {
+        let time = format!("{:02}:{:02}", local.hour, local.minute);
+        return Err(format!("the time {time} does not exist on this day, because the clocks were set forward"));
+    } else {
+        local.plus_seconds(offset.skipped as i64 * 60, 0)
+    };
+    Ok(Calendar { tz_minutes: Some(offset.minutes), ..cal })
 }
 
 /// Formats a calendar value as text (unparsing), the inverse of [`parse`].
@@ -510,7 +527,8 @@ pub fn format(v: &Value, prim: PrimType, c: &TextCalendar, language: &str) -> Re
     if implicit {
         // The inverse of the parse, which gives a value without a time zone the zone of
         // dfdl:calendarTimeZone.
-        if cal.tz_minutes.is_some() && cal.tz_minutes == c.time_zone {
+        let default = c.time_zone.as_ref().map(|z| z.offset_at(&cal).minutes);
+        if cal.tz_minutes.is_some() && cal.tz_minutes == default {
             let local = Calendar { tz_minutes: None, ..cal };
             let v = match v {
                 Value::Date(_) => Value::Date(local),

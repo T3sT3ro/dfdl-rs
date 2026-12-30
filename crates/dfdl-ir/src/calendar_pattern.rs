@@ -1,6 +1,8 @@
 //! dfdl:calendarPattern (spec 13.11.1): ICU date and time patterns, and the related
 //! calendar properties.
 
+use crate::time_zone::{Daylight, TimeZone};
+
 /// A piece of a calendar pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Token {
@@ -116,34 +118,38 @@ pub fn parse(pattern: &str, kind: Kind, context: &str, digits_only: bool) -> Res
     Ok(tokens)
 }
 
-/// Parses dfdl:calendarTimeZone: an offset from UTC in minutes, or `None` for the empty
-/// string. IANA names are not supported yet and also give `None`.
-pub fn parse_time_zone(v: &str) -> Result<Option<i32>, String> {
+/// Parses dfdl:calendarTimeZone (spec 13.11): `(UTC)([+\-]([01]\d|\d)((([:][0-5]\d){1,2})?))?`,
+/// the ID of an IANA time zone, or the empty string for no time zone.
+pub fn parse_time_zone(v: &str, observe_dst: bool) -> Result<Option<TimeZone>, String> {
     let v = v.trim();
-    if v.is_empty() || v.contains('/') {
+    if v.is_empty() {
         return Ok(None);
     }
-    let bad = || format!("Invalid dfdl:calendarTimeZone '{v}': expected UTC, UTC+hh:mm or an IANA time zone name");
-    let rest = v.strip_prefix("UTC").ok_or_else(bad)?;
-    if rest.is_empty() {
-        return Ok(Some(0));
-    }
-    let sign = match rest.as_bytes()[0] {
-        b'+' => 1,
-        b'-' => -1,
-        _ => return Err(bad()),
+    let zone = match v.strip_prefix("UTC") {
+        Some(offset) => utc_offset(offset).map(TimeZone::Offset),
+        None => TimeZone::iana(v, if observe_dst { Daylight::ByDate } else { Daylight::Never }),
     };
-    let mut parts = rest[1..].split(':');
-    let h: i32 = parts.next().filter(|h| (1..=2).contains(&h.len())).and_then(|h| h.parse().ok()).ok_or_else(bad)?;
-    let m: i32 = match parts.next() {
-        Some(m) if m.len() == 2 => m.parse().ok().filter(|m| *m < 60).ok_or_else(bad)?,
-        None => 0,
-        _ => return Err(bad()),
+    let expected = "expected UTC, UTC+hh:mm or an IANA time zone such as America/New_York";
+    zone.map(Some).ok_or_else(|| format!("Invalid dfdl:calendarTimeZone '{v}': {expected}"))
+}
+
+/// The minutes of the offset after "UTC". Offsets in XML Schema have no seconds, so they are
+/// checked and dropped.
+fn utc_offset(v: &str) -> Option<i32> {
+    let Some(sign) = v.chars().next() else { return Some(0) };
+    let sign = match sign {
+        '+' => 1,
+        '-' => -1,
+        _ => return None,
     };
-    if h > 23 || parts.next().is_some_and(|s| s.len() != 2) {
-        return Err(bad());
-    }
-    Ok(Some(sign * (h * 60 + m)))
+    let number = |s: &str, max: i32| {
+        let digits = s.bytes().all(|b| b.is_ascii_digit());
+        s.parse().ok().filter(|n| digits && *n <= max)
+    };
+    let mut parts = v[1..].split(':');
+    let hours = parts.next().filter(|h| h.len() <= 2).and_then(|h| number(h, 19))?;
+    let rest: Vec<i32> = parts.map(|p| number(p, 59).filter(|_| p.len() == 2)).collect::<Option<_>>()?;
+    (rest.len() <= 2).then(|| sign * (hours * 60 + rest.first().unwrap_or(&0)))
 }
 
 #[cfg(test)]
@@ -174,10 +180,14 @@ mod tests {
 
     #[test]
     fn time_zones() {
-        assert_eq!(parse_time_zone(""), Ok(None));
-        assert_eq!(parse_time_zone("UTC"), Ok(Some(0)));
-        assert_eq!(parse_time_zone("UTC-8"), Ok(Some(-480)));
-        assert_eq!(parse_time_zone("UTC+05:30"), Ok(Some(330)));
-        assert!(parse_time_zone("EST").is_err());
+        let parse = |v| parse_time_zone(v, true);
+        assert_eq!(parse(""), Ok(None));
+        for (v, minutes) in [("UTC", 0), ("UTC-8", -480), ("UTC+05:30", 330), ("UTC-01:30:15", -90)] {
+            assert_eq!(parse(v), Ok(Some(TimeZone::Offset(minutes))), "{v}");
+        }
+        assert!(matches!(parse("America/New_York"), Ok(Some(TimeZone::Iana(_, Daylight::ByDate)))));
+        for v in ["UTC+", "UTC+20", "UTC+1:5", "UTC+1:60", "UTC+1:00:00:00", "UTC++1", "Europe/Atlantis", "5 o'clock"] {
+            assert!(parse(v).is_err(), "{v}");
+        }
     }
 }

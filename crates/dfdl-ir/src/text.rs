@@ -4,6 +4,7 @@ use crate::Prop;
 use crate::calendar_pattern;
 use crate::literals::{EntityRules, Literal, LiteralPart, parse_literal, parse_literal_list};
 use crate::number_pattern::NumberPattern;
+use crate::time_zone::TimeZone;
 use dfdl_core::props::{
     CalendarPatternKind, CheckPolicy, EscapeKind, GenerateEscape, Justification, RoundingMode, TextNumberRep,
     ZonedSignStyle,
@@ -93,8 +94,8 @@ pub struct TextCalendar {
     /// The pattern split into literals and fields; empty for implicit patterns.
     pub tokens: Vec<calendar_pattern::Token>,
     pub check: CheckPolicy,
-    /// dfdl:calendarTimeZone as an offset from UTC in minutes.
-    pub time_zone: Option<i32>,
+    /// dfdl:calendarTimeZone, with dfdl:calendarObserveDST.
+    pub time_zone: Option<TimeZone>,
     /// dfdl:calendarFirstDayOfWeek: 1 for Sunday to 7 for Saturday.
     pub first_day_of_week: u8,
     pub days_in_first_week: u8,

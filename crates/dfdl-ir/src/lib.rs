@@ -20,6 +20,7 @@ pub mod occurs;
 pub mod regex;
 pub mod statements;
 pub mod text;
+pub mod time_zone;
 
 use dfdl_core::props::{EncodingErrorPolicy, Representation};
 use dfdl_core::{PrimType, QName, SchemaLoc, Value};
