@@ -36,11 +36,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
-      # Fails only on failing test cases that conformance/baseline.txt does not list.
+      # These fail only on failing test cases that the baseline does not list.
       - name: Conformance
         run: >-
           cargo run --release -p dfdl-conformance --
           --baseline conformance/baseline.txt --report conformance-report.md
+      - name: Conformance with the daffodil profile
+        run: >-
+          cargo run --release -p dfdl-conformance --
+          --profile daffodil --baseline conformance/baseline-daffodil.txt
       - name: Job summary
         if: always()
         run: if [ -f conformance-report.md ]; then cat conformance-report.md >> "$GITHUB_STEP_SUMMARY"; fi

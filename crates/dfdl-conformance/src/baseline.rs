@@ -17,11 +17,11 @@ pub fn read(text: &str) -> BTreeSet<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(String::from).collect()
 }
 
-/// Writes the failing cases as a baseline.
-pub fn write(failing: &BTreeSet<String>) -> String {
-    let mut s = String::from(
+/// Writes the failing cases as a baseline. `args` are the arguments that write it again.
+pub fn write(failing: &BTreeSet<String>, args: &str) -> String {
+    let mut s = format!(
         "# TDML test cases that fail. A run with --baseline fails only on cases that are not listed here.\n\
-         # Update this file with `cargo run --release -p dfdl-conformance -- --write-baseline conformance/baseline.txt`.\n",
+         # Update this file with `cargo run --release -p dfdl-conformance -- {args}`.\n",
     );
     for f in failing {
         s.push_str(f);
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn write_then_read() {
         let failing = set(&["a.tdml: one", "b.tdml: two"]);
-        assert_eq!(read(&write(&failing)), failing);
+        assert_eq!(read(&write(&failing, "--write-baseline f.txt")), failing);
     }
 
     #[test]

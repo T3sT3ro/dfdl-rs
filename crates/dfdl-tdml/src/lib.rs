@@ -14,6 +14,7 @@ use dfdl::{
     ChainResolver, CompileOptions, Diagnostic, EmbeddedResolver, FileResolver, Functions, Infoset, InputElement,
     Layers, ParseOptions, Processor, SchemaResolver, UnparseOptions, UnparseOutcome, ValidationMode,
 };
+pub use dfdl::{Profile, Rules};
 use dfdl_core::DiagKind;
 use dfdl_core::xml::XmlDocument;
 use std::collections::HashMap;
@@ -54,6 +55,7 @@ pub struct Runner {
     layers: Layers,
     functions: Functions,
     charsets: dfdl::Charsets,
+    rules: dfdl::Rules,
     blobs: Arc<blobs::TestBlobs>,
 }
 
@@ -73,7 +75,14 @@ impl Runner {
             layers: dfdl::extension_layers(),
             functions: Functions::new(),
             charsets: dfdl::Charsets::default(),
+            rules: dfdl::Rules::default(),
         }
+    }
+
+    /// Sets the rules that the schemas are compiled with.
+    pub fn with_rules(mut self, rules: dfdl::Rules) -> Self {
+        self.rules = rules;
+        self
     }
 
     /// Adds layers that the schemas of the tests can use, besides those of the extensions.
@@ -147,6 +156,8 @@ impl Runner {
             ..Default::default()
         };
         opts.tunables = config.tunables.clone();
+        opts.rules = self.rules;
+        opts.rules.deny_warnings |= config.deny_warnings;
         if let Some(p) = config.unqualified_path_step_policy {
             opts.unqualified_path_step_policy = p;
         }

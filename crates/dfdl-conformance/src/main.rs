@@ -11,7 +11,7 @@ mod layers;
 
 use clap::Parser;
 use dfdl_tdml::run::{Listing, SuiteResult, find_files, write_results};
-use dfdl_tdml::{Runner, Status};
+use dfdl_tdml::{Profile, Rules, Runner, Status};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -39,6 +39,10 @@ struct Args {
     /// List each test case that reports the expected kind of error, but with other text
     #[arg(long = "wording")]
     wording: bool,
+
+    /// The profile that the schemas are compiled with: default, strict or daffodil
+    #[arg(long = "profile", value_name = "PROFILE", default_value_t = Profile::Default)]
+    profile: Profile,
 
     /// Fail only on failing test cases that this file does not list
     #[arg(long = "baseline", value_name = "FILE")]
@@ -78,6 +82,7 @@ fn run(args: Args) -> Result<ExitCode, String> {
     }
     std::panic::set_hook(Box::new(|_| {}));
     let runner = Runner::new(args.resources.clone())
+        .with_rules(Rules::profile(args.profile))
         .with_layers(layers::layers())
         .with_functions(&functions::functions())
         .with_charsets(charsets::charsets());
@@ -115,7 +120,12 @@ fn run(args: Args) -> Result<ExitCode, String> {
     let (failures, passing) = case_names(&done, resources);
     let failing: BTreeSet<String> = failures.keys().cloned().collect();
     if let Some(f) = &args.write_baseline {
-        std::fs::write(f, baseline::write(&failing)).map_err(|e| format!("{}: {e}", f.display()))?;
+        let profile = match args.profile {
+            Profile::Default => String::new(),
+            p => format!("--profile {p} "),
+        };
+        let command = format!("{profile}--write-baseline {}", f.display());
+        std::fs::write(f, baseline::write(&failing, &command)).map_err(|e| format!("{}: {e}", f.display()))?;
     }
     let comparison = match &args.baseline {
         Some(f) => {
