@@ -102,3 +102,29 @@ fn encoding_as_a_ccsid() {
     let error = compile("unknown", r#"encoding="ISO-2022-JP""#, &fields(",")).err().unwrap();
     assert!(error.contains("Unsupported encoding 'ISO-2022-JP'"), "{error}");
 }
+
+fn prefixed(length: u32, includes: &str) -> String {
+    format!(
+        r#"<xs:simpleType name="len" dfdl:lengthKind="explicit" dfdl:length="{length}"
+               dfdl:textNumberPattern="{:0>1$}">
+             <xs:restriction base="xs:unsignedInt"/>
+           </xs:simpleType>
+           <xs:element name="r"><xs:complexType><xs:sequence>
+             <xs:element name="a" type="xs:string" dfdl:lengthKind="prefixed" dfdl:prefixLengthType="len"
+               dfdl:prefixIncludesPrefixLength="{includes}"/>
+           </xs:sequence></xs:complexType></xs:element>"#,
+        0, length as usize
+    )
+}
+
+/// A length prefix with dfdl:lengthUnits 'characters' does not count bytes (spec 12.3.4).
+#[test]
+fn length_prefix_in_characters() {
+    let format = |encoding: &str| format!(r#"encoding="{encoding}" lengthUnits="characters""#);
+    let p = compile("prefix", &format("UTF-8"), &prefixed(1, "no")).unwrap();
+    assert_eq!(round_trip(&p, "4żółć".as_bytes()), ["żółć"]);
+    let p = compile("includes", &format("UTF-8"), &prefixed(2, "yes")).unwrap();
+    assert_eq!(round_trip(&p, "06żółć".as_bytes()), ["żółć"]);
+    let p = compile("eucjp", &format("EUC-JP"), &prefixed(1, "no")).unwrap();
+    assert_eq!(round_trip(&p, b"3\xC6\xFC\x8F\xB0\xA1x"), ["日丂x"]);
+}

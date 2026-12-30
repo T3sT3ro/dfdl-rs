@@ -612,17 +612,17 @@ fn unparse_prefixed(
         let r = unparse_element(st, prefix, pn);
         st.infoset.remove_last(pn);
         r?;
-        let prefix_bits = st.pos - start;
         let content_start = st.pos;
         unparse_content(st, e, node, tc)?;
-        let mut bits = st.pos - content_start;
-        if includes {
-            bits += prefix_bits;
-        }
-        let n = match units {
-            LengthUnits::Bits => bits,
-            LengthUnits::Bytes => bits.div_ceil(8),
-            LengthUnits::Characters => bits / tc.and_then(|tc| tc.charset.fixed_width()).unwrap_or(8) as u64,
+        let from = if includes { start } else { content_start };
+        let bits = st.pos - from;
+        let n = match (units, tc) {
+            (LengthUnits::Bits, _) => bits,
+            (LengthUnits::Bytes, _) => bits.div_ceil(8),
+            (LengthUnits::Characters, Some(tc)) => markup::written_characters(st, tc, from),
+            (LengthUnits::Characters, None) => {
+                return Err(st.sde(what, "lengthUnits 'characters' requires the encoding property"));
+            }
         };
         if n == guess {
             // The range facets of the prefix type are always checked (spec 12.3.4).
