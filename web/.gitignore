@@ -1,3 +1,2 @@
-# Written by scripts/build-web.sh
-/dfdl.wasm
-/examples/
+/node_modules/
+/dist/
