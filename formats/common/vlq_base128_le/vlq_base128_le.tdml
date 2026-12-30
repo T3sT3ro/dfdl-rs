@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tdml:testSuite xmlns:tdml="http://www.ibm.com/xmlns/dfdl/testData" suiteName="vlq_base128_le"
+                defaultRoundTrip="onePass">
+  <tdml:parserTestCase name="value_0" root="vlq_base128_le" model="vlq_base128_le.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">00</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <vlq:vlq_base128_le xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_le">
+          <value>0</value>
+        </vlq:vlq_base128_le>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="value_127" root="vlq_base128_le" model="vlq_base128_le.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">7f</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <vlq:vlq_base128_le xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_le">
+          <value>127</value>
+        </vlq:vlq_base128_le>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="value_300" root="vlq_base128_le" model="vlq_base128_le.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">ac 02</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <vlq:vlq_base128_le xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_le">
+          <value>300</value>
+        </vlq:vlq_base128_le>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="value_18446744073709551615" root="vlq_base128_le" model="vlq_base128_le.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">ff ff ff ff ff ff ff ff ff 01</tdml:documentPart>
+    </tdml:document>
+    <tdml:infoset>
+      <tdml:dfdlInfoset>
+        <vlq:vlq_base128_le xmlns:vlq="urn:dfdl-rs:formats:vlq_base128_le">
+          <value>18446744073709551615</value>
+        </vlq:vlq_base128_le>
+      </tdml:dfdlInfoset>
+    </tdml:infoset>
+  </tdml:parserTestCase>
+
+  <tdml:parserTestCase name="data_ends" root="vlq_base128_le" model="vlq_base128_le.dfdl.xsd">
+    <tdml:document>
+      <tdml:documentPart type="byte">ff ff</tdml:documentPart>
+    </tdml:document>
+    <tdml:errors>
+      <tdml:error>Parse Error</tdml:error>
+      <tdml:error>the data ends inside it</tdml:error>
+    </tdml:errors>
+  </tdml:parserTestCase>
+</tdml:testSuite>

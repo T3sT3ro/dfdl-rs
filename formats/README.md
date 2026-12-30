@@ -15,6 +15,7 @@ Rules for a format:
 - It works with the profiles `strict`, `default` and `daffodil`, and uses no layers or functions that Daffodil does not have.
 - Elements have the names of the Kaitai format, so that the results can be compared.
 - The unparser computes counts, lengths and signatures, so an infoset can leave them out.
+- Types that several formats need, such as dates and integers of variable length, are in `common`. A schema imports them with a relative path, such as `../../common/dos_datetime/dos_datetime.dfdl.xsd`.
 - Samples are made for this repository, and a comment says how. Do not copy samples that have no license.
 - If the schema follows a `.ksy` file, check its license first. Do not follow files with a copyleft license.
 
