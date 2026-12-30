@@ -367,8 +367,11 @@ fn document(d: Node<'_, '_>) -> Vec<Part> {
 
 fn expected_infoset(d: Node<'_, '_>, tdml_path: &Path) -> Result<ENode, String> {
     if d.attribute("type") == Some("file") {
-        let rel = text_of(d);
-        let p = tdml_path.parent().unwrap_or(Path::new(".")).join(rel.trim());
+        let text = text_of(d);
+        let rel = text.trim();
+        // The path starts at the directory of the suite, or at the resource directory above it.
+        let mut candidates = tdml_path.ancestors().skip(1).map(|dir| dir.join(rel));
+        let p = candidates.find(|p| p.is_file()).ok_or_else(|| format!("The infoset file '{rel}' was not found"))?;
         let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         let doc = roxmltree::Document::parse(&text).map_err(|e| format!("{}: {e}", p.display()))?;
         return Ok(enode(doc.root_element()));
