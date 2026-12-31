@@ -2,10 +2,15 @@
 
 use dfdl::{Options, Processor, Profile, Rules};
 
+/// The warnings, or the error.
 fn compile(name: &str, profile: Profile, body: &str) -> Result<String, String> {
+    compile_schema(name, profile, "", body)
+}
+
+fn compile_schema(name: &str, profile: Profile, attributes: &str, body: &str) -> Result<String, String> {
     let schema = format!(
         r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/"
-             xmlns:fn="http://www.w3.org/2005/xpath-functions">
+             xmlns:fn="http://www.w3.org/2005/xpath-functions" {attributes}>
   <xs:include schemaLocation="org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd"/>
   {body}
 </xs:schema>"#
@@ -116,6 +121,10 @@ fn cases() -> Vec<(&'static str, &'static str, String)> {
         ("6.2.2 enum value", "The value 'Delimited' is not valid for dfdl:lengthKind:",
             simple("string", r#"dfdl:lengthKind="Delimited""#)),
         ("6.3 empty encoding", "Unsupported encoding ''", simple("string", r#"dfdl:encoding="""#)),
+        ("6.3.2 relative path in the default format", "dfdl:terminator in the default dfdl:format has the relative path",
+            format!("{}{}", format(r#"terminator="{ ../a }""#, ""), r#"<xs:element name="r" dfdl:terminator=""><xs:complexType>
+              <xs:sequence dfdl:terminator=""><xs:element name="a" type="xs:string" dfdl:terminator=";"/><xs:element name="b" type="xs:string"/></xs:sequence>
+            </xs:complexType></xs:element>"#)),
         ("7.1.3 two forms", "Property encoding is specified more than once on the",
             annotated("string", r#"<dfdl:element encoding="UTF-8"/>"#, r#"dfdl:encoding="US-ASCII""#)),
         ("7.1.3 element form twice", "Property encoding is specified more than once on the",
@@ -519,4 +528,12 @@ fn schema_definition_errors() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn property_on_the_schema_element() {
+    let result = |profile| compile_schema("schema", profile, r#"dfdl:encoding="UTF-8""#, &simple("string", ""));
+    let m = "The property dfdl:encoding has no effect on xs:schema";
+    assert!(result(Profile::Default).unwrap().contains(m));
+    assert!(result(Profile::Strict).unwrap_err().contains(m));
 }
