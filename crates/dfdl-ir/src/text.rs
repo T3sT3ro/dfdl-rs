@@ -27,6 +27,8 @@ pub struct TextRep {
 pub struct Padding {
     /// The pad character, when trimming or padding applies.
     pub pad_char: Option<char>,
+    /// True if the schema gives the pad character as a byte.
+    pub pad_is_byte: bool,
     pub justification: Option<Justification>,
     /// textTrimKind 'padChar': remove pad characters when parsing.
     pub trim: bool,

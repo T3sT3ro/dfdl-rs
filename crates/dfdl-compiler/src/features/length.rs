@@ -24,12 +24,12 @@ pub fn lower(
             let v = ps.req("length")?;
             let length = ps.prop(v, parse_u64)?;
             let units = ps.length_units()?;
-            check_units(ps, simple, units)?;
+            check_units(ps, simple, units, common)?;
             Length::Explicit { length, units }
         }
         LengthKind::Implicit => match simple {
             None => Length::Implicit,
-            Some(s) => implicit_simple(ps, s)?,
+            Some(s) => implicit_simple(ps, s, common)?,
         },
         LengthKind::Delimited => {
             // Binary data has no delimiters, except for xs:hexBinary and packed decimals
@@ -58,6 +58,8 @@ pub fn lower(
             Length::Delimited
         }
         LengthKind::Pattern => {
+            // The pattern applies to characters (spec 12.3.5).
+            ps.req("encoding")?;
             let p = &ps.req("lengthPattern")?.value;
             let regex = DfdlRegex::new(p).map_err(|e| ps.sde(format!("Invalid lengthPattern: {e}")))?;
             Length::Pattern { regex }
@@ -65,7 +67,7 @@ pub fn lower(
         LengthKind::EndOfParent => Length::EndOfParent,
         LengthKind::Prefixed => {
             let units = ps.length_units()?;
-            check_units(ps, simple, units)?;
+            check_units(ps, simple, units, common)?;
             let v = ps.req("prefixLengthType")?.clone();
             let q = ps.qname(&l.set, &v)?;
             let g = l.set.simple_types.get(&q).cloned().ok_or_else(|| {
@@ -100,18 +102,74 @@ pub fn lower(
     })
 }
 
-fn check_units(ps: &PropSet, simple: Option<&SimpleType>, units: LengthUnits) -> Result<(), Diagnostic> {
-    if let Some(s) = simple {
-        let text = s.representation == Representation::Text;
-        if !text && units == LengthUnits::Characters && s.prim != PrimType::String {
+fn check_units(
+    ps: &PropSet,
+    simple: Option<&SimpleType>,
+    units: LengthUnits,
+    common: &TermCommon,
+) -> Result<(), Diagnostic> {
+    let needs_bytes = match simple {
+        None => Some("a complex element".to_string()),
+        Some(s) if s.representation == Representation::Text || s.prim == PrimType::String => {
+            check_padding(ps, s, units, common)?;
+            Some("an element with text representation".to_string())
+        }
+        Some(_) if units == LengthUnits::Characters => {
             return Err(ps.sde("lengthUnits 'characters' is not allowed for binary representation"));
         }
+        Some(s) => {
+            let b = s.binary.as_ref();
+            let calendar = b.and_then(|b| b.calendar_rep);
+            let binary = b.is_some_and(|b| b.number_rep == BinaryNumberRep::Binary);
+            match (s.prim, calendar) {
+                (_, Some(rep @ (BinaryCalendarRep::BinarySeconds | BinaryCalendarRep::BinaryMilliseconds))) => {
+                    Some(format!("a calendar with binaryCalendarRep '{rep}'"))
+                }
+                (PrimType::Float | PrimType::Double | PrimType::HexBinary, _) => Some(format!("binary {}", s.prim)),
+                (PrimType::Decimal, _) if binary => Some(format!("binary {}", s.prim)),
+                _ => None,
+            }
+        }
+    };
+    if units == LengthUnits::Bits
+        && let Some(what) = needs_bytes
+    {
+        ps.report(Check::LengthUnits, ps.sde(format!("dfdl:lengthUnits 'bits' cannot be used for {what}")))?;
+    }
+    Ok(())
+}
+
+/// The encoding, if a character can have more than one byte or fewer than 8 bits.
+fn multi_byte(common: &TermCommon) -> Option<Charset> {
+    common.encoding.as_ref().and_then(Prop::as_const).copied().filter(|c| c.fixed_width() != Some(8))
+}
+
+/// Padding of a length in bytes needs characters of one byte (spec 12.3.7.1.1, 13.2). Text
+/// whose content is longer than the length is not padded, so other pad characters only have an
+/// effect in some of the data.
+fn check_padding(ps: &PropSet, s: &SimpleType, units: LengthUnits, common: &TermCommon) -> Result<(), Diagnostic> {
+    let Some(p) = s.text.as_ref().map(|t| &t.padding) else { return Ok(()) };
+    let Some(cs) = multi_byte(common).filter(|_| units == LengthUnits::Bytes) else { return Ok(()) };
+    if p.pad && s.prim == PrimType::String && s.facets.min_length.or(s.facets.length).is_some_and(|n| n > 0) {
+        let m = format!(
+            "The minLength facet is in characters, but padding is in bytes, because dfdl:lengthUnits is 'bytes'. The \
+             characters of the encoding {} do not all have one byte",
+            cs.name()
+        );
+        ps.report(Check::LengthUnits, ps.sde(m))?;
+    }
+    if let Some(c) = p.pad_char.filter(|c| !p.pad_is_byte && cs.encoded_bits(*c) != Some(8)) {
+        let m = format!(
+            "With dfdl:lengthUnits 'bytes', the pad character must have one byte, but '{c}' does not in {}",
+            cs.name()
+        );
+        ps.report(Check::LengthUnits, ps.sde(m))?;
     }
     Ok(())
 }
 
 /// Implicit lengths of simple types (spec 12.3.3, Table 19).
-fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
+fn implicit_simple(ps: &PropSet, s: &SimpleType, common: &TermCommon) -> Result<Length, Diagnostic> {
     let bits = |n: u64| Ok(Length::Explicit { length: Prop::Const(n), units: LengthUnits::Bits });
     let not_allowed = || {
         Err(ps.sde(format!(
@@ -137,6 +195,18 @@ fn implicit_simple(ps: &PropSet, s: &SimpleType) -> Result<Length, Diagnostic> {
         return Err(
             ps.sde(format!("minLength and maxLength must be equal for type {ty} with lengthKind='implicit', {min}"))
         );
+    }
+    // Validation and the length would use different units (spec 12.3.3).
+    if s.prim == PrimType::String
+        && ps.get("lengthUnits").is_some_and(|v| v.value.trim() == "bytes")
+        && let Some(cs) = multi_byte(common)
+    {
+        let m = format!(
+            "dfdl:lengthKind 'implicit' for xs:string with dfdl:lengthUnits 'bytes' needs an encoding whose characters \
+             all have one byte, but the encoding is {}. The length is in characters",
+            cs.name()
+        );
+        ps.report(Check::LengthUnits, ps.sde(m))?;
     }
     match (s.prim, s.representation) {
         (PrimType::String, _) => match s.facets.max_length.or(s.facets.length) {

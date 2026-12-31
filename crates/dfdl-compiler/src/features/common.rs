@@ -2,8 +2,8 @@
 
 use crate::lower::Lowerer;
 use crate::props::PropSet;
-use dfdl_core::props::{AlignmentUnits, BitOrder, EncodingErrorPolicy, Utf16Width};
-use dfdl_core::{Diagnostic, PrimType};
+use dfdl_core::props::{AlignmentUnits, BitOrder, DelimiterPolicy, EncodingErrorPolicy, Utf16Width};
+use dfdl_core::{Check, Diagnostic, PrimType};
 use dfdl_io::Charset;
 use dfdl_ir::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_list};
 use dfdl_ir::markup::DelimList;
@@ -260,6 +260,31 @@ fn lower_markup(ps: &PropSet) -> Result<Markup, Diagnostic> {
         ps.yes_no("documentFinalTerminatorCanBeMissing", false)?
     };
     Ok(Markup { initiator, terminator, ignore_case, output_new_line, document_final_terminator_can_be_missing })
+}
+
+/// An element that has an initiator or a terminator cannot require the other one for its
+/// empty or nil representation (spec 12.2, 13.16).
+pub fn check_delimiter_policy(
+    ps: &PropSet,
+    property: &str,
+    policy: DelimiterPolicy,
+    markup: &Markup,
+) -> Result<(), Diagnostic> {
+    let missing = match (policy, &markup.initiator, &markup.terminator) {
+        (DelimiterPolicy::Terminator, Some(_), None) => "terminator",
+        (DelimiterPolicy::Initiator, None, Some(_)) => "initiator",
+        _ => return Ok(()),
+    };
+    // The element has no empty representation if its length is fixed and not 0.
+    let length = ps.get("length").map(|v| v.value.trim());
+    let fixed = ps.get("lengthKind").is_some_and(|v| v.value.trim() == "explicit")
+        && !ps.is_expression("length")
+        && length != Some("0");
+    if fixed && property == "emptyValueDelimiterPolicy" {
+        return Ok(());
+    }
+    let m = format!("dfdl:{property} is '{missing}', but dfdl:{missing} is not defined");
+    ps.report(Check::DelimiterPolicy, ps.sde(m))
 }
 
 /// True if the delimiters of the property contain %NL;, for which the unparser writes

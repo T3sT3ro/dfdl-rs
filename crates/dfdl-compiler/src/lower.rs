@@ -416,6 +416,7 @@ impl Lowerer {
             features::binary::check_packed(&ps, s, common.alignment_bits, &length)?;
             features::binary::check_calendar_length(&ps, s, &length)?;
             features::binary::check_float_length(&ps, s, &length)?;
+            features::binary::check_boolean_length(&ps, s, &length)?;
             if has_rep {
                 features::binary::check_integer_length(&ps, s, &length, &self.opts.tunables)?;
             }
@@ -451,6 +452,11 @@ impl Lowerer {
             } else {
                 dfdl_core::props::DelimiterPolicy::Both
             };
+        common::check_delimiter_policy(&ps, "emptyValueDelimiterPolicy", empty_value_delimiter_policy, &common.markup)?;
+        if let Some(n) = &nil {
+            nil::check_fixed_length(&ps, n, &length)?;
+            common::check_delimiter_policy(&ps, "nilValueDelimiterPolicy", n.delimiter_policy, &common.markup)?;
+        }
         let empty_is_absent = ps.enum_or(
             "emptyElementParsePolicy",
             dfdl_core::props::EmptyElementParsePolicy::parse,

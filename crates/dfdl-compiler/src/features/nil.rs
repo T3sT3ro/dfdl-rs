@@ -4,7 +4,7 @@ use crate::props::PropSet;
 use dfdl_core::props::{DelimiterPolicy, NilKind, Representation};
 use dfdl_core::{Check, Diagnostic};
 use dfdl_ir::literals::{EntityRules, parse_literal, parse_literal_list};
-use dfdl_ir::{Markup, NilSpec};
+use dfdl_ir::{Length, Markup, NilSpec, Prop};
 
 pub fn lower(ps: &PropSet, simple: Option<&dfdl_ir::SimpleType>, markup: &Markup) -> Result<NilSpec, Diagnostic> {
     let kind = ps.req_enum("nilKind", NilKind::parse)?;
@@ -73,6 +73,15 @@ pub fn check_complex(ps: &PropSet) -> Result<(), Diagnostic> {
     }
     if ps.get("nilKind").is_some_and(|k| k.value.trim() != "literalValue") {
         return Err(ps.sde("A nillable complex element must have nilKind 'literalValue'"));
+    }
+    Ok(())
+}
+
+/// nilKind 'literalCharacter' fills the element with a character, so the length must be
+/// fixed (spec 13.16).
+pub fn check_fixed_length(ps: &PropSet, nil: &NilSpec, length: &Length) -> Result<(), Diagnostic> {
+    if nil.kind == NilKind::LiteralCharacter && !matches!(length, Length::Explicit { length: Prop::Const(_), .. }) {
+        return Err(ps.sde("dfdl:nilKind 'literalCharacter' can only be used for an element with a fixed length"));
     }
     Ok(())
 }

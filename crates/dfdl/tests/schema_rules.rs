@@ -77,8 +77,8 @@ fn path_to_another_occurrence_of_a_choice() {
             r#"<xs:element name="r" dfdl:lengthKind="implicit"><xs:complexType><xs:sequence>
                  <xs:element name="chunk" maxOccurs="2" dfdl:lengthKind="implicit"><xs:complexType>
                    <xs:choice dfdl:initiatedContent="yes">
-                     <xs:element name="head" type="xs:int" dfdl:initiator="H" dfdl:length="1"/>
-                     <xs:element name="body" type="xs:string" dfdl:initiator="B" dfdl:length="{{ {path} }}"/>
+                     <xs:element name="head" type="xs:int" dfdl:initiator="H" dfdl:emptyValueDelimiterPolicy="both" dfdl:length="1"/>
+                     <xs:element name="body" type="xs:string" dfdl:initiator="B" dfdl:emptyValueDelimiterPolicy="both" dfdl:length="{{ {path} }}"/>
                    </xs:choice></xs:complexType></xs:element>
                </xs:sequence></xs:complexType></xs:element>"#
         )
