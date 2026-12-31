@@ -2,7 +2,7 @@
 
 use crate::lower::Lowerer;
 use crate::props::PropSet;
-use dfdl_core::props::{AlignmentUnits, BitOrder, DelimiterPolicy, EncodingErrorPolicy, Utf16Width};
+use dfdl_core::props::{AlignmentKind, AlignmentUnits, BitOrder, DelimiterPolicy, EncodingErrorPolicy, Utf16Width};
 use dfdl_core::{Check, Diagnostic, PrimType};
 use dfdl_io::Charset;
 use dfdl_ir::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_list};
@@ -62,6 +62,9 @@ pub fn lower_term_common(
             n * unit_bits
         }
     };
+    let alignment_kind = ps.enum_or("dfdlx:alignmentKind", AlignmentKind::parse, AlignmentKind::Automatic)?;
+    let manual_alignment = alignment_kind == AlignmentKind::Manual;
+    let alignment_bits = if manual_alignment { 1 } else { alignment_bits };
     let skip = |name: &str| -> Result<u64, Diagnostic> {
         let bits = if has_rep { ps.req_u64(name)?.saturating_mul(unit_bits) } else { 0 };
         let limit = l.opts.tunables.max_skip_length_in_bytes.saturating_mul(8);
@@ -120,6 +123,7 @@ pub fn lower_term_common(
         loc: ps.loc.clone(),
         description,
         alignment_bits,
+        manual_alignment,
         leading_skip_bits,
         trailing_skip_bits,
         markup,
@@ -162,7 +166,8 @@ pub fn lower(
         && ps.get("lengthKind").is_some_and(|v| matches!(v.value.trim(), "explicit" | "prefixed"));
     let delimited = ps.get("lengthKind").is_some_and(|v| v.value.trim() == "delimited") && simple.is_some();
     let mut c = lower_term_common(l, ps, description, statements, has_rep, text_content || char_units || delimited)?;
-    if ps.get("alignment").is_some_and(|v| v.value.trim() == "implicit")
+    if !c.manual_alignment
+        && ps.get("alignment").is_some_and(|v| v.value.trim() == "implicit")
         && let Some(b) = simple.and_then(|s| s.binary.as_ref().map(|b| (s.prim, b)))
     {
         c.alignment_bits = implicit_binary_alignment(b.0, b.1);
@@ -176,7 +181,10 @@ pub fn lower(
             "dfdl:trailingSkip is not 0 and dfdl:lengthKind is 'delimited', so a dfdl:terminator must be defined",
         ));
     }
-    if text_content && let Some(Prop::Const(cs)) = &c.encoding {
+    if text_content
+        && !c.manual_alignment
+        && let Some(Prop::Const(cs)) = &c.encoding
+    {
         check_text_alignment(ps, &c, *cs)?;
     }
     Ok(c)

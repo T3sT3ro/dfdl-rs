@@ -610,6 +610,7 @@ impl Generator<'_> {
         if charset.is_bit_packed() && self.delimiters > 0 && matches!(e.length, Length::Delimited) {
             self.refuse(c, format!("delimited text in the encoding {}", charset.name()));
         }
+        t.flag("must_be_aligned", c.manual_alignment);
         t.set("text_align", charset.alignment_bits());
         self.padding(t, s.text.as_ref(), charset);
     }

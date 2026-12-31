@@ -315,7 +315,7 @@ fn simple(
     let what = e.common.description.as_str();
     if s.representation == Representation::Text {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
-        st.align(tc.charset.alignment_bits() as u64)?;
+        tc.align(st)?;
     }
     let region = length::simple_region(st, e, node, tc)?;
     let start = st.pos;
@@ -717,7 +717,7 @@ fn unparse_simple(st: &mut PState<'_>, e: &Element, s: &SimpleType, node: NodeId
     let literal_nil = nil.filter(|n| n.kind != NilKind::LogicalValue);
     if s.representation == Representation::Text || literal_nil.is_some() {
         let tc = tc.ok_or_else(|| st.sde(what, "Property encoding is not defined."))?;
-        st.write_align(tc.charset.alignment_bits() as u64, fill, what)?;
+        tc.write_align(st, fill, what)?;
     }
     let region = unparse_region(st, e, node, tc)?;
     let start = st.pos;

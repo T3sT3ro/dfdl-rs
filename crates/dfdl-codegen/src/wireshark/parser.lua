@@ -1612,7 +1612,10 @@ local function element_body(e, node, initiated, owned)
       for i = math.max(1, #S.points - owned + 1), #S.points do S.points[i].resolved = true end
     end
   end
-  if e.decode then align(e.text_align) end
+  if e.decode then
+    if e.must_be_aligned and S.pos % e.text_align ~= 0 then fail("The text is not aligned") end
+    align(e.text_align)
+  end
   if e.terminator then S.delimiters[#S.delimiters + 1] = e.terminator end
   local n, in_characters = content_length(e, node)
   if e.content then

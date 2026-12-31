@@ -375,3 +375,30 @@ fn length_of_a_binary_number_out_of_range() {
     }
     assert!(parse(&body("unsignedByte", "{ ../n }"), "08a").contains("<v>97</v>"));
 }
+
+/// With dfdlx:alignmentKind 'manual', a Daffodil extension, nothing is aligned. Text that
+/// starts inside a byte is an error.
+#[test]
+fn manual_alignment() {
+    let element = |kind: &str, rep: &str| {
+        format!(
+            r#"<xs:element name="r" xmlns:dfdlx="http://www.ogf.org/dfdl/dfdl-1.0/extensions"
+                 dfdl:lengthKind="implicit"><xs:complexType><xs:sequence>
+                 <xs:element name="a" type="xs:string" dfdl:encoding="X-DFDL-HEX-MSBF" dfdl:length="1"
+                   dfdl:lengthUnits="characters"/>
+                 <xs:element name="b" type="xs:string" dfdl:length="1" dfdl:lengthUnits="characters"
+                   dfdl:alignment="8" dfdl:alignmentUnits="bits" dfdl:fillByte="%#r00;" {rep}
+                   dfdlx:alignmentKind="{kind}"/>
+               </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    let hex = r#"dfdl:encoding="X-DFDL-HEX-MSBF""#;
+    assert!(parse(&element("manual", hex), "A").contains("<b>1</b>"));
+    assert!(parse(&element("automatic", ""), "AB").contains("<b>B</b>"));
+    let p = compile(&element("manual", "")).unwrap();
+    let error = p.parse(b"AB", &ParseOptions::default()).error.unwrap().to_string();
+    assert!(error.contains("must be aligned to 8 bits, but it starts at bit 4"), "{error}");
+    let input = dfdl::from_xml("<r><a>4</a><b>B</b></r>").unwrap();
+    let error = p.unparse(&input, &dfdl::UnparseOptions::default()).error.unwrap().to_string();
+    assert!(error.starts_with("Unparse Error") && error.contains("must be aligned to 8 bits"), "{error}");
+}
