@@ -7,6 +7,7 @@ use dfdl_core::ports::Functions;
 use dfdl_core::props::LengthUnits;
 use dfdl_core::rules::Level;
 use dfdl_core::{Check, Diagnostic, QName, Rules, SchemaLoc};
+use dfdl_expr::ast::Expr;
 use dfdl_expr::{CompiledExpr, StaticContext, UnqualifiedPathStepPolicy};
 use dfdl_ir::Prop;
 use std::cell::RefCell;
@@ -243,6 +244,16 @@ impl PropSet {
         if let Some(Err(err)) = e.constant_result() {
             return Err(self.sde_at(v, format!("Expression '{}' failed: {}", v.value.trim(), err.message)));
         }
+        let local = self.explicit.values().any(|p| std::ptr::eq(p, v));
+        if let (false, Some(name)) = (local, name)
+            && let Some(path) = relative_path(&e.ast)
+        {
+            let m = format!(
+                "dfdl:{name} in the default dfdl:format has the relative path '{path}', which has another meaning for \
+                 each component that uses the format"
+            );
+            self.report(Check::RelativePathInFormat, self.sde_at(v, m))?;
+        }
         let e = Arc::new(e);
         self.compiled.borrow_mut().push((e.clone(), v.loc.clone()));
         Ok(e)
@@ -271,6 +282,19 @@ impl PropSet {
     pub fn length_units(&self) -> Result<LengthUnits, Diagnostic> {
         self.req_enum("lengthUnits", LengthUnits::parse)
     }
+}
+
+/// The first relative path in `e`.
+fn relative_path(e: &Expr) -> Option<String> {
+    let mut found = None;
+    e.walk(&mut |e| {
+        if let (None, Expr::Path(p)) = (&found, e)
+            && !p.absolute
+        {
+            found = Some(p.to_string());
+        }
+    });
+    found
 }
 
 /// The message for a property or an attribute that dfdl-rs does not know, with the name that

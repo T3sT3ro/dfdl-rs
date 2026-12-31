@@ -158,7 +158,9 @@ checks! {
     ByteOrderWithBitOrder = "byte-order-with-bit-order", Spec, [Error, Error, Error],
         "byteOrder 'bigEndian' is used with bitOrder 'leastSignificantBitFirst' (spec 11.3)";
     MisplacedProperty = "misplaced-property", Spec, [Warn, Error, Off],
-        "A DFDL property is on a kind of component that it does not apply to (spec 8.2.2)";
+        "A DFDL property is on a kind of component that it does not apply to (spec 7.1, 8.2.2)";
+    RelativePathInFormat = "relative-path-in-format", Spec, [Warn, Error, Off],
+        "An expression in the default format has a relative path, which depends on where it is used (spec 6.3.2)";
     DelimiterPolicy = "delimiter-policy", Spec, [Warn, Error, Off],
         "The emptyValueDelimiterPolicy or nilValueDelimiterPolicy asks for a delimiter that the element does not have, or not for the initiator that initiatedContent needs (spec 12.2, 13.16)";
     LengthUnits = "length-units", Spec, [Warn, Error, Off],

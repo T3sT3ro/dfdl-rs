@@ -20,6 +20,13 @@ pub fn check_schemas(l: &mut Lowerer) -> Result<(), Diagnostic> {
     let docs: Vec<_> = l.set.docs.iter().map(|d| d.xml.clone()).collect();
     for d in docs {
         check(l, &d.root)?;
+        if let Some(a) = d.root.attrs.iter().find(|a| a.name.ns == ns::DFDL) {
+            let m = format!(
+                "The property dfdl:{} has no effect on xs:schema. Put it on a dfdl:format annotation",
+                a.name.local
+            );
+            l.report(Check::MisplacedProperty, Diagnostic::sde(m).with_loc(Some(d.root.loc.clone())))?;
+        }
         for a in dfdl_annotation_elements(&d.root) {
             let name = a.name.local.as_str();
             if !AT_TOP_LEVEL.contains(&name) {
