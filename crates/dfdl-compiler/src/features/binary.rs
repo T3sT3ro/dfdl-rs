@@ -31,17 +31,59 @@ pub fn check_packed(ps: &PropSet, s: &SimpleType, alignment_bits: u64, length: &
     Ok(())
 }
 
-/// A binary xs:float or xs:double is exactly 4 or 8 bytes long (spec 12.3.7.2.2), so a
-/// length from an expression is a Schema Definition Error, as in Daffodil.
+/// A binary xs:float or xs:double is exactly 4 or 8 bytes long (spec 12.3.7.2.2). A length
+/// from an expression is a Schema Definition Error, as in Daffodil.
 pub fn check_float_length(ps: &PropSet, s: &SimpleType, length: &Length) -> Result<(), Diagnostic> {
-    let float = matches!(s.prim, PrimType::Float | PrimType::Double);
-    if float && s.binary.is_some() && matches!(length, Length::Explicit { length: Prop::Expr(_), .. }) {
-        let bytes = if s.prim == PrimType::Float { 4 } else { 8 };
+    let bytes = match s.prim {
+        PrimType::Float => 4,
+        PrimType::Double => 8,
+        _ => return Ok(()),
+    };
+    if s.binary.is_none() {
+        return Ok(());
+    }
+    if let Some(bits) = constant_bits(length)
+        && bits != bytes * 8
+    {
+        let m = format!(
+            "The length of a binary xs:{} must be {} bits. Length in bits was {bits}",
+            s.prim.xsd_name(),
+            bytes * 8
+        );
+        return Err(ps.sde(m));
+    }
+    if matches!(length, Length::Explicit { length: Prop::Expr(_), .. }) {
         return Err(ps.sde(format!(
             "Floating point binary numbers may not have runtime-specified lengths: a binary xs:{} is always \
              {bytes} bytes long, so dfdl:length must not be an expression",
             s.prim.xsd_name()
         )));
+    }
+    Ok(())
+}
+
+/// The length in bits that dfdl:length gives, unless it is an expression or in characters.
+fn constant_bits(length: &Length) -> Option<u64> {
+    match length {
+        Length::Explicit { length: Prop::Const(n), units: LengthUnits::Bits } => Some(*n),
+        Length::Explicit { length: Prop::Const(n), units: LengthUnits::Bytes } => Some(n.saturating_mul(8)),
+        _ => None,
+    }
+}
+
+/// A binary xs:boolean has from 1 to 32 bits (spec 12.3.7.2.4), in which the values that stand
+/// for true and false must fit.
+pub fn check_boolean_length(ps: &PropSet, s: &SimpleType, length: &Length) -> Result<(), Diagnostic> {
+    let (PrimType::Boolean, Some(b), Some(bits)) = (s.prim, &s.binary, constant_bits(length)) else { return Ok(()) };
+    if !(1..=32).contains(&bits) {
+        return Err(ps.sde(format!("A binary xs:boolean must have a length from 1 to 32 bits, not {bits} bits")));
+    }
+    for (name, v) in [("True", b.boolean_true), ("False", Some(b.boolean_false))] {
+        if let Some(v) = v.filter(|v| v >> bits != 0) {
+            return Err(
+                ps.sde(format!("dfdl:binaryBoolean{name}Rep '{v}' does not fit in the length of {bits} bit(s)"))
+            );
+        }
     }
     Ok(())
 }

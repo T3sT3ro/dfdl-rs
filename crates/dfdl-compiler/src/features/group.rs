@@ -5,7 +5,7 @@ use crate::lower::{BranchKey, Ctx, Lowerer};
 use crate::props::{ChainLink, PropSet, parse_u64};
 use crate::schema_set::DocId;
 use dfdl_core::props::{
-    ChoiceLengthKind, OccursCountKind, SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind,
+    ChoiceLengthKind, DelimiterPolicy, OccursCountKind, SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind,
 };
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
@@ -14,7 +14,7 @@ use dfdl_ir::Prop;
 use dfdl_ir::group::{Choice, Dispatch, Sequence};
 use dfdl_ir::literals::{EntityRules, decode_text_with};
 use dfdl_ir::markup::{Separator, zero_length_initiator};
-use dfdl_ir::{Content, Term};
+use dfdl_ir::{Content, Length, Term};
 use std::sync::Arc;
 
 /// Lowers an xs:sequence or xs:choice. `outer` holds the property links of a group
@@ -112,6 +112,15 @@ pub fn lower_model_group(
             }
             (None, SequenceKind::Unordered) => check_unordered(l, &ps, &children)?,
             (None, SequenceKind::Ordered) => {}
+        }
+        if let Some(Prop::Const(list)) = separator.as_ref().map(|s| &s.delims)
+            && let Some(s) = list.iter().find(|s| s.can_match_empty())
+            && children.iter().any(|(t, _)| is_scanned(l, t))
+        {
+            return Err(ps.sde(format!(
+                "dfdl:separator '{s}' can match zero characters, so it cannot end a child whose length is found by \
+                 scanning for delimiters"
+            )));
         }
         if let Some(sep) = &separator
             && sep.suppression != SeparatorSuppressionPolicy::AnyEmpty
@@ -265,6 +274,23 @@ fn first_elements<'a>(l: &'a Lowerer, t: &Term, hidden: bool, out: &mut Vec<&'a 
     }
 }
 
+/// True if the length of a part of `t` is found by scanning for delimiters.
+fn is_scanned(l: &Lowerer, t: &Term) -> bool {
+    match t {
+        Term::Element(id) => match l.elements.get(id.0 as usize) {
+            Some(Some(e)) if e.input_value_calc.is_some() => false,
+            Some(Some(e)) => match (&e.length, &e.content) {
+                (Length::Delimited, _) => true,
+                (Length::Implicit, Content::Complex(t)) => is_scanned(l, t),
+                _ => false,
+            },
+            _ => false,
+        },
+        Term::Sequence(s) => s.children.iter().any(|t| is_scanned(l, t)),
+        Term::Choice(c) => c.branches.iter().any(|t| is_scanned(l, t)),
+    }
+}
+
 /// With dfdl:initiatedContent 'yes', every child needs an initiator that cannot match
 /// zero-length data (spec 12.2, 14.2.2). The runtime checks initiators from expressions.
 fn check_initiated(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) -> Result<(), Diagnostic> {
@@ -277,6 +303,25 @@ fn check_initiated(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) ->
             Term::Sequence(q) => &q.common,
             Term::Choice(c) => &c.common,
         };
+        // The empty and the nil representation of an element need the initiator too.
+        if let Term::Element(id) = t
+            && let Some(Some(e)) = l.elements.get(id.0 as usize)
+        {
+            let policies = [
+                ("emptyValueDelimiterPolicy", Some(e.empty_value_delimiter_policy)),
+                ("nilValueDelimiterPolicy", e.nil.as_ref().map(|n| n.delimiter_policy)),
+            ];
+            for (name, policy) in policies {
+                if let Some(p @ (DelimiterPolicy::None | DelimiterPolicy::Terminator)) = policy {
+                    let m = format!(
+                        "dfdl:initiatedContent is 'yes', but dfdl:{name} of {} is '{p}', so the element can have no \
+                         initiator",
+                        common.description
+                    );
+                    ps.report(Check::DelimiterPolicy, ps.sde(m))?;
+                }
+            }
+        }
         match &common.markup.initiator {
             None => {
                 return Err(ps.sde(format!(

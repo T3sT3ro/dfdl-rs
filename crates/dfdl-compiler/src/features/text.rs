@@ -40,6 +40,7 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
         let name = format!("text{class}PadCharacter");
         let pc = ps.req(&name)?;
         padding.pad_char = Some(pad_char(ps, &name, &pc.value)?);
+        padding.pad_is_byte = pc.value.trim().starts_with("%#r");
         padding.justification = Some(ps.req_enum(&format!("text{class}Justification"), Justification::parse)?);
     }
     let fixed_length = matches!(ps.get("lengthKind").map(|v| v.value.trim()), Some("explicit" | "implicit"));
