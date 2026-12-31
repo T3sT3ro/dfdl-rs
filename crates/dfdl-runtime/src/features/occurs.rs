@@ -12,17 +12,24 @@ use dfdl_core::props::SeparatorSuppressionPolicy;
 use dfdl_ir::ElementId;
 use dfdl_ir::Term;
 
-/// Parses all occurrences of an element in a sequence (or a choice branch).
-pub fn parse(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, initiated: bool) -> PResult<()> {
+/// Parses all occurrences of an element in a sequence (or a choice branch). `found` becomes
+/// the number of occurrences that are known to exist in the data, also if there is an error.
+pub fn parse(
+    st: &mut PState<'_>,
+    id: ElementId,
+    sep: &mut Option<SepState>,
+    initiated: bool,
+    found: &mut u64,
+) -> PResult<()> {
     let schema = st.schema;
     let e = schema.element(id);
     if e.input_value_calc.is_some() {
         return parse_element(st, id, initiated).map(drop);
     }
     if !e.is_array_or_optional() {
-        return required_item(st, sep, &Item::of(schema, &Term::Element(id)), |st| {
-            parse_element(st, id, initiated).map(drop)
-        });
+        required_item(st, sep, &Item::of(schema, &Term::Element(id)), |st| parse_element(st, id, initiated).map(drop))?;
+        *found = 1;
+        return Ok(());
     }
     let what = e.common.description.as_str();
     let o = &e.occurs;
@@ -39,10 +46,10 @@ pub fn parse(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, ini
         }
         OccursCountKind::Implicit => (o.min, o.max),
         OccursCountKind::Parsed => (0, None),
-        OccursCountKind::StopValue => return stop_value(st, id, sep, initiated),
+        OccursCountKind::StopValue => return stop_value(st, id, sep, initiated, found),
     };
     st.occurs_index.push(0);
-    let r = occurrences(st, id, sep, initiated, required, max);
+    let r = occurrences(st, id, sep, initiated, required, max, found);
     st.occurs_index.pop();
     r
 }
@@ -66,6 +73,7 @@ fn occurrences(
     initiated: bool,
     required: u64,
     max: Option<u64>,
+    found: &mut u64,
 ) -> PResult<()> {
     let item = Item::of(st.schema, &Term::Element(id));
     // The occurrences in the data, and the ones in the infoset, which dfdl:occursIndex()
@@ -83,7 +91,9 @@ fn occurrences(
             let outcome = optional_item(st, sep, &item, |st| {
                 has_value = parse_occurrence(st, id, initiated)?;
                 Ok(())
-            })?;
+            })
+            // An optional occurrence that does not exist is no error.
+            .inspect_err(|_| *found = i + 1)?;
             match outcome {
                 Optional::Absent
                     if max.is_some() && sep.as_ref().is_some_and(|s| s.policy == SeparatorSuppressionPolicy::Never) =>
@@ -100,6 +110,7 @@ fn occurrences(
             }
         }
         i += 1;
+        *found = i;
         index += u64::from(in_infoset);
         let bound = st.schema.tunables.max_occurs_bounds;
         if i > bound {
@@ -128,7 +139,13 @@ fn failed_to_populate(st: &PState<'_>, id: ElementId, index: u64, e: PErr) -> PE
 
 /// occursCountKind 'stopValue': occurrences end with an element whose value is one of
 /// the stop values. That last element is not part of the infoset.
-fn stop_value(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, initiated: bool) -> PResult<()> {
+fn stop_value(
+    st: &mut PState<'_>,
+    id: ElementId,
+    sep: &mut Option<SepState>,
+    initiated: bool,
+    found: &mut u64,
+) -> PResult<()> {
     let e = st.schema.element(id);
     let stops = e.occurs.stop_values.clone();
     st.occurs_index.push(0);
@@ -142,6 +159,7 @@ fn stop_value(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, in
                 node = Some(parse_element(st, id, initiated)?);
                 Ok(())
             })?;
+            *found = i;
             let node = node.expect("set on success");
             if st.infoset.node(node).value.as_ref().is_some_and(|v| is_one_of(v, &stops)) {
                 st.infoset.remove_last(node);

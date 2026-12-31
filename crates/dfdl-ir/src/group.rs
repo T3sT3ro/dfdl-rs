@@ -25,6 +25,8 @@ pub struct Sequence {
     pub children: Vec<Term>,
     /// dfdl:initiatedContent 'yes': a found initiator resolves the point of uncertainty.
     pub initiated_content: bool,
+    /// An ordered sequence that has elements with dfdl:floating 'yes'.
+    pub floating: bool,
     /// The sequence is the target of dfdl:hiddenGroupRef.
     pub hidden: bool,
     /// The layer that transforms the data of the sequence (dfdlx:layer, a Daffodil

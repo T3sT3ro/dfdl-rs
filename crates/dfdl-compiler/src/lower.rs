@@ -398,6 +398,7 @@ impl Lowerer {
         let is_simple = simple_info.is_some();
         occurs::check_stop_values(&ps, &occurs, simple_info.as_ref().map(|s| s.prim))?;
         let common = common::lower(self, &ps, what.clone(), stmts, has_rep, simple_info.as_ref())?;
+        let floating = common::floating(self, &ps, has_rep)?;
         let length = length::lower(self, &ps, simple_info.as_ref(), has_rep, &common)?;
         if let Some(s) = &simple_info {
             features::binary::check_packed(&ps, s, common.alignment_bits, &length)?;
@@ -475,6 +476,7 @@ impl Lowerer {
             rep_type,
             empty_value_delimiter_policy,
             empty_is_absent,
+            floating,
             hidden: ctx.hidden,
         });
         if u.global {

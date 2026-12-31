@@ -279,6 +279,8 @@ pub struct Element {
     pub empty_value_delimiter_policy: dfdl_core::props::DelimiterPolicy,
     /// dfdl:emptyElementParsePolicy is treatAsAbsent.
     pub empty_is_absent: bool,
+    /// dfdl:floating: in an ordered sequence, the occurrences can be at any position.
+    pub floating: bool,
     /// The element is inside a hidden group and is not part of the visible infoset.
     pub hidden: bool,
     /// dfdlx:repType: the data holds a value of another type, which selects the value of

@@ -9,15 +9,24 @@ use dfdl_ir::literals::{EntityRules, LiteralPart, parse_literal, parse_literal_l
 use dfdl_ir::markup::DelimList;
 use dfdl_ir::{FillByte, Markup, NoFillByte, Prop, Statements, TermCommon};
 
-/// Checks that a property that is only supported with the value 'no' does not have another
-/// value. A missing property means 'no' unless `required`.
-fn only_no(ps: &PropSet, name: &str, required: bool) -> Result<(), Diagnostic> {
-    let value = if required { Some(ps.req(name)?) } else { ps.get(name) };
+/// Checks dfdl:textBidi, whose only valid value is 'no' (spec 13.3).
+fn check_text_bidi(ps: &PropSet, required: bool) -> Result<(), Diagnostic> {
+    let value = if required { Some(ps.req("textBidi")?) } else { ps.get("textBidi") };
     match value.map(|v| v.value.trim()) {
         None | Some("no") => Ok(()),
-        Some(v @ "yes") => Err(ps.sde(format!("Property {name}='{v}' is not supported"))),
-        Some(v) => Err(ps.sde(format!("Property {name} must be 'yes' or 'no', not '{v}'"))),
+        Some(v) => Err(ps.sde(format!("Property textBidi must be 'no', not '{v}'"))),
     }
+}
+
+/// dfdl:floating of an element (spec 14.4).
+pub fn floating(l: &Lowerer, ps: &PropSet, has_rep: bool) -> Result<bool, Diagnostic> {
+    if l.opts.tunables.require_floating_property {
+        ps.req("floating")?;
+    }
+    if has_rep {
+        ps.needed("floating", "no")?;
+    }
+    ps.yes_no("floating", false)
 }
 
 /// Builds the common part of a term. `needs_text` is true when the term itself has text
@@ -94,14 +103,12 @@ pub fn lower_term_common(
     } else {
         ps.enum_or("encodingErrorPolicy", EncodingErrorPolicy::parse, EncodingErrorPolicy::Replace)?
     };
-    // Bidirectional text (spec 13.3) and floating elements (spec 14.4) are not supported.
     if has_text {
         ps.needed("textBidi", "no")?;
     }
     if encoding.is_some() {
-        only_no(ps, "textBidi", t.require_text_bidi_property)?;
+        check_text_bidi(ps, t.require_text_bidi_property)?;
     }
-    only_no(ps, "floating", t.require_floating_property)?;
     let utf16 = matches!(encoding, Some(Prop::Const(Charset::Utf16Be | Charset::Utf16Le)));
     let utf16_width = if has_text && utf16 {
         ps.needed_enum("utf16Width", Utf16Width::parse, "fixed")?
@@ -155,9 +162,6 @@ pub fn lower(
         && ps.get("lengthKind").is_some_and(|v| matches!(v.value.trim(), "explicit" | "prefixed"));
     let delimited = ps.get("lengthKind").is_some_and(|v| v.value.trim() == "delimited") && simple.is_some();
     let mut c = lower_term_common(l, ps, description, statements, has_rep, text_content || char_units || delimited)?;
-    if has_rep {
-        ps.needed("floating", "no")?;
-    }
     if ps.get("alignment").is_some_and(|v| v.value.trim() == "implicit")
         && let Some(b) = simple.and_then(|s| s.binary.as_ref().map(|b| (s.prim, b)))
     {

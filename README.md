@@ -46,7 +46,7 @@ The established DFDL processor is [Apache Daffodil](https://daffodil.apache.org)
 | Needs | One program of about 8 MB | Java 17 or later |
 | Runs in | The command line, Rust, the browser (WebAssembly) | The command line, Java, Scala, tools such as Apache NiFi |
 | Where the two differ | Follows the spec, or Daffodil with [`--profile daffodil`](docs/cli.md#profiles-and-rules) | Has its own behavior in some cases |
-| Features of the spec that only one has | Default values when writing, `endOfParent` lengths, stop values, logical nil values, IBM 390 floats, errors for undecodable text | None that we know of |
+| Features of the spec that only one has | Floating elements, default values when writing, `endOfParent` lengths, stop values, logical nil values, IBM 390 floats, errors for undecodable text | None that we know of |
 | Validation | The checks that the spec lists, when reading | Also full XML Schema and Schematron, when reading |
 | Compiled schemas can be saved | No | Yes |
 | Code generation | [Wireshark dissectors](docs/cli.md#generate-a-wireshark-dissector), for a part of DFDL; Rust is planned | C, for a part of DFDL |
@@ -64,7 +64,7 @@ Last update: 2026-12-31.
 
 | Part | Status |
 |---|---|
-| Reading data | ✅ All of DFDL 1.0 that we know of, except floating elements |
+| Reading data | ✅ All of DFDL 1.0 that we know of |
 | Writing data | ✅ The same |
 | Command line, Rust library, [web page](https://dashunderdash.com/dfdl-rs/) | ✅ |
 | Schemas for [27 formats and data types](formats) | ✅ ZIP, gzip, WAV, SQLite, Protocol Buffers and others |
