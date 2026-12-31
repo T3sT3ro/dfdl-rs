@@ -19,9 +19,7 @@ org/apache/daffodil/section02/schema_definition_errors/SchemaDefinitionErrors.td
 org/apache/daffodil/section02/validation_errors/Validation.tdml: checkMaxInclusive_Fail_DateTime_limited
 org/apache/daffodil/section05/facets/Facets.tdml: facetEnum08
 org/apache/daffodil/section05/facets/Facets.tdml: minMaxInEx15
-org/apache/daffodil/section05/simple_types/BitOrder.tdml: bigEndianLeastFirst
 org/apache/daffodil/section05/simple_types/BitOrder.tdml: bitOrderChangeInvalid2Unparser
-org/apache/daffodil/section05/simple_types/BitOrderInvalid.tdml: bitOrderChangeInvalid
 org/apache/daffodil/section05/simple_types/Blobs.tdml: blob_01_insufficient_complex
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin11
 org/apache/daffodil/section05/simple_types/SimpleTypes.tdml: dateTimeBin13

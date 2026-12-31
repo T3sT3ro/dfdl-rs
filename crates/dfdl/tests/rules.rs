@@ -209,22 +209,8 @@ fn limits_of_daffodil() {
     let hex = r#"<xs:element name="r" type="xs:hexBinary" dfdl:representation="binary"/>"#;
     check_daffodil_limit("", hex, "delimited-hexbinary-encoding");
 
-    let int = r#"<xs:element name="r" type="xs:int" dfdl:lengthKind="implicit"/>"#;
-    let format = r#"representation="binary" binaryNumberRep="binary" bitOrder="leastSignificantBitFirst""#;
-    let text = format!(
-        r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/">
-             <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/"><dfdl:format {}/></xs:appinfo></xs:annotation>
-             {int}</xs:schema>"#,
-        FORMAT.replace(r#"representation="text""#, "").replace(r#"bitOrder="mostSignificantBitFirst""#, format)
-    );
-    let doc = Arc::new(dfdl_xml::read_document(&text, "test.dfdl.xsd").unwrap());
-    let compile = |profile| {
-        let opts = CompileOptions { rules: Rules::profile(profile), ..Default::default() };
-        Processor::compile(&FileResolver::new(vec![]), doc.clone(), opts)
-    };
-    assert!(compile(Profile::Strict).is_ok());
-    let e = compile(Profile::Daffodil).map(|_| ()).unwrap_err().to_string();
-    assert!(e.contains("[byte-order-with-bit-order]"), "{e}");
+    let decimals = r#"<xs:element name="r" type="xs:decimal" dfdl:textStandardDecimalSeparator=". ,"/>"#;
+    check_daffodil_limit(&format!(r#"{NUMBERS} textStandardZeroRep="""#), decimals, "unsupported-by-daffodil");
 
     let binary_child = r#"<xs:sequence><xs:element name="a" type="xs:hexBinary" dfdl:representation="binary"
         dfdl:lengthKind="explicit" dfdl:length="1"/></xs:sequence>"#;
@@ -239,6 +225,30 @@ fn limits_of_daffodil() {
         <xs:element name="r"><xs:simpleType><xs:restriction base="t"><xs:maxExclusive value="5"/></xs:restriction>
         </xs:simpleType></xs:element>"#;
     check_daffodil_limit(&format!(r#"{NUMBERS} textStandardZeroRep="""#), types, "inclusive-with-exclusive");
+}
+
+/// Spec 11.3 allows only three of the four combinations of byte order and bit order.
+#[test]
+fn byte_order_with_bit_order() {
+    let int = r#"<xs:element name="r" type="xs:int" dfdl:lengthKind="implicit"/>"#;
+    let format = r#"representation="binary" binaryNumberRep="binary" bitOrder="leastSignificantBitFirst""#;
+    let text = format!(
+        r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:dfdl="http://www.ogf.org/dfdl/dfdl-1.0/">
+             <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/"><dfdl:format {}/></xs:appinfo></xs:annotation>
+             {int}</xs:schema>"#,
+        FORMAT.replace(r#"representation="text""#, "").replace(r#"bitOrder="mostSignificantBitFirst""#, format)
+    );
+    let doc = Arc::new(dfdl_xml::read_document(&text, "test.dfdl.xsd").unwrap());
+    let compile = |rules| {
+        let opts = CompileOptions { rules, ..Default::default() };
+        Processor::compile(&FileResolver::new(vec![]), doc.clone(), opts)
+    };
+    let rule = "byte-order-with-bit-order";
+    for profile in Profile::ALL {
+        let e = compile(rules(*profile, &[])).map(|_| ()).unwrap_err().to_string();
+        assert!(e.contains(&format!("[{rule}]")), "{e}");
+    }
+    assert!(compile(rules(Profile::Default, &[(rule, "off")])).is_ok());
 }
 
 #[test]
