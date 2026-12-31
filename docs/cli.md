@@ -167,10 +167,12 @@ Schema context: element x Location line 29 column 15 in .../points.dfdl.xsd
 - Unicode: UTF-8, UTF-16 and UTF-32
 - ASCII and pages that extend it: ISO-8859-1 to ISO-8859-16, `windows-1250` to `windows-1258`, DOS pages such as `IBM437` and `IBM850`, `KOI8-R`, `KOI8-U`, `macintosh`, `TIS-620`
 - EBCDIC: `IBM037`, `IBM273`, `IBM500`, `IBM1047`, `IBM01140` and others
-- Japanese, Chinese and Korean: `Shift_JIS`, `Windows-31J`, `EUC-JP`, `GB2312`, `GBK`, `GB18030`, `Big5`, `EUC-KR`, `windows-949`
+- Japanese, Chinese and Korean: `Shift_JIS`, `Windows-31J`, `EUC-JP`, `GB2312`, `GBK`, `GB18030`, `Big5`, `Big5-HKSCS`, `EUC-KR`, `windows-949`
 - DFDL and Daffodil encodings that start with `X-DFDL-`
 
 `Shift_JIS` and `EUC-JP` have only the characters of the Japanese standards. Text from Windows usually needs `Windows-31J`.
+
+The encodings `ISO-2022-JP`, `ISO-2022-KR` and `ISO-2022-CN` are not supported. The meaning of their bytes depends on earlier escape sequences, so a parser cannot search such text for delimiters or start in the middle of it.
 
 ## Run TDML test suites
 

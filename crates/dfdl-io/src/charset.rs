@@ -694,6 +694,7 @@ mod tests {
             ("GBK", "€丂", &[0x80, 0x81, 0x40]),
             ("GB18030", "€丂ß😀", &[0xA2, 0xE3, 0x81, 0x40, 0x81, 0x30, 0x89, 0x38, 0x94, 0x39, 0xFC, 0x36]),
             ("Big5", "中文", &[0xA4, 0xA4, 0xA4, 0xE5]),
+            ("Big5-HKSCS", "中啲嘅", &[0xA4, 0xA4, 0x9D, 0xF8, 0x9D, 0xEF]),
             ("EUC-KR", "한글", &[0xC7, 0xD1, 0xB1, 0xDB]),
             ("windows-949", "갂", &[0x81, 0x41]),
         ] {
@@ -703,9 +704,14 @@ mod tests {
             assert_eq!(cs.fixed_width(), None);
         }
         // Characters that only the Windows variant or a larger encoding has.
-        for (name, text) in
-            [("Shift_JIS", "①"), ("Shift_JIS", "～"), ("EUC-JP", "①"), ("GB2312", "丂"), ("EUC-KR", "갂")]
-        {
+        for (name, text) in [
+            ("Shift_JIS", "①"),
+            ("Shift_JIS", "～"),
+            ("EUC-JP", "①"),
+            ("GB2312", "丂"),
+            ("EUC-KR", "갂"),
+            ("Big5", "啲"),
+        ] {
             assert_eq!(encoded(Charset::from_name(name).unwrap(), text), None, "{name} {text}");
         }
         let first = |name: &str, bytes: &[u8]| Charset::from_name(name).unwrap().decode(&BitReader::new(bytes), 0, msb);
