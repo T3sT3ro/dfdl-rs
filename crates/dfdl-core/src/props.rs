@@ -461,6 +461,48 @@ pub fn is_property(name: &str) -> bool {
     PROPERTIES.binary_search(&name).is_ok()
 }
 
+/// True if the spec allows the property on the annotation `kind`: element, simpleType,
+/// sequence, choice or group. Extension properties are always allowed.
+pub fn is_allowed_on(name: &str, kind: &str) -> bool {
+    match name {
+        "ref"
+        | "alignment"
+        | "alignmentUnits"
+        | "bitOrder"
+        | "encoding"
+        | "encodingErrorPolicy"
+        | "fillByte"
+        | "ignoreCase"
+        | "initiator"
+        | "leadingSkip"
+        | "outputNewLine"
+        | "terminator"
+        | "trailingSkip"
+        | "utf16Width" => true,
+        "sequenceKind" | "separator" | "separatorPolicy" | "separatorPosition" | "separatorSuppressionPolicy" => {
+            matches!(kind, "sequence" | "group")
+        }
+        "initiatedContent" => matches!(kind, "sequence" | "choice" | "group"),
+        "hiddenGroupRef" => kind == "sequence",
+        "choiceLength" | "choiceLengthKind" => matches!(kind, "choice" | "group"),
+        "choiceDispatchKey" => kind == "choice",
+        "choiceBranchKey" => kind != "simpleType",
+        "floating"
+        | "inputValueCalc"
+        | "nilKind"
+        | "nilValue"
+        | "nilValueDelimiterPolicy"
+        | "occursCount"
+        | "occursCountKind"
+        | "occursStopValue"
+        | "outputValueCalc"
+        | "useNilForDefault" => kind == "element",
+        // Only a dfdl:format can have it (spec 12.2).
+        "documentFinalTerminatorCanBeMissing" => false,
+        _ => name.contains(':') || matches!(kind, "element" | "simpleType"),
+    }
+}
+
 /// The property that `name` is most likely a misspelling of: the one with the fewest changed
 /// characters, if there are at most two of them.
 pub fn similar_property(name: &str) -> Option<&'static str> {
