@@ -421,3 +421,86 @@ fn rules_for_floating_elements() {
         assert!(e.contains("Schema Definition Error") && e.contains(error), "{name}: {e}");
     }
 }
+
+/// Spec 12.3.6: an element with dfdl:lengthKind 'endOfParent' must be the last component of its
+/// parent.
+#[test]
+fn rules_for_end_of_parent() {
+    let check = |name: &str, content: &str, options: &Options| {
+        let body = format!(
+            r#"<xs:element name="r" dfdl:lengthKind="explicit" dfdl:length="4"><xs:complexType>{content}
+               </xs:complexType></xs:element>"#
+        );
+        compile_with(&format!("end-{name}"), r#"representation="text" lengthKind="endOfParent""#, &body, options)
+            .map(drop)
+    };
+    let a = r#"<xs:element name="a" type="xs:string"/>"#;
+    let calculated = r#"<xs:element name="c" type="xs:int" dfdl:inputValueCalc="{ 1 }"/>"#;
+    let sequence = |props: &str, content: &str| format!("<xs:sequence {props}>{content}</xs:sequence>");
+    let with = |props: &str| sequence("", &a.replace("/>", &format!(" {props}/>")));
+    for (name, content) in [
+        ("nested", sequence("", &sequence("", &format!("{a}{calculated}")))),
+        ("choice", sequence("", &format!("<xs:choice>{a}</xs:choice>"))),
+        ("length", format!(r#"<xs:choice dfdl:choiceLengthKind="explicit" dfdl:choiceLength="2">{a}</xs:choice>"#)),
+    ] {
+        assert_eq!(check(name, &content, &Options::default()), Ok(()), "{name}");
+    }
+    for (name, content, error) in [
+        ("array", with(r#"maxOccurs="2" dfdl:occursCountKind="implicit""#), "it can occur more than once"),
+        ("terminator", with(r#"dfdl:terminator=";""#), "it has a terminator"),
+        ("skip", with(r#"dfdl:trailingSkip="1""#), "its dfdl:trailingSkip is not 0"),
+        (
+            "binary",
+            with("").replace("string", "int").replace("/>", r#" dfdl:representation="binary"/>"#),
+            "a binary xs:int",
+        ),
+        (
+            "last",
+            sequence("", &format!(r#"{a}<xs:element name="b" type="xs:string"/>"#)),
+            "it is followed by the element b",
+        ),
+        ("group", sequence("", &format!("{}{}", sequence("", a), sequence("", ""))), "it is followed by the sequence"),
+        ("end", sequence(r#"dfdl:terminator=";""#, a), "the sequence around it has a terminator"),
+        (
+            "branch",
+            format!(r#"<xs:choice dfdl:trailingSkip="1">{a}</xs:choice>"#),
+            "the dfdl:trailingSkip of the choice around it is not 0",
+        ),
+        ("unordered", sequence(r#"dfdl:sequenceKind="unordered""#, a), "the sequence is unordered"),
+        (
+            "postfix",
+            sequence(r#"dfdl:separator="," dfdl:separatorPosition="postfix""#, a),
+            "the sequence has a postfix separator",
+        ),
+        (
+            "floating",
+            sequence(
+                "",
+                &format!(
+                    r#"{}{a}"#,
+                    r#"<xs:element name="f" type="xs:string" dfdl:floating="yes" dfdl:lengthKind="delimited"/>"#
+                ),
+            ),
+            "the sequence has floating elements",
+        ),
+    ] {
+        let e = check(name, &content, &Options::default()).unwrap_err();
+        assert!(e.contains("Schema Definition Error") && e.contains(error), "{name}: {e}");
+    }
+
+    // dfdl-rs can read the data in these cases.
+    let mut strict = Options::default();
+    strict.compile.rules = dfdl::Rules::profile(dfdl::Profile::Strict);
+    let inner = format!(
+        r#"<xs:element name="e" dfdl:lengthKind="implicit"><xs:complexType>{}</xs:complexType></xs:element>"#,
+        sequence("", a)
+    );
+    for (name, content, error) in [
+        ("implicit", sequence("", &inner), "the length of its parent is not known"),
+        ("encoding", with(r#"dfdl:encoding="UTF-8""#), "its encoding is not a single-byte encoding"),
+    ] {
+        assert_eq!(check(name, &content, &Options::default()), Ok(()), "{name}");
+        let e = check(name, &content, &strict).unwrap_err();
+        assert!(e.contains(error) && e.contains("[end-of-parent]"), "{name}: {e}");
+    }
+}
