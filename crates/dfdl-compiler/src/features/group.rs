@@ -12,6 +12,7 @@ use dfdl_core::xml::XmlElement;
 use dfdl_core::{Check, Diagnostic, QName};
 use dfdl_ir::Prop;
 use dfdl_ir::group::{Choice, Dispatch, Sequence};
+use dfdl_ir::literals::{EntityRules, decode_text_with};
 use dfdl_ir::markup::{Separator, zero_length_initiator};
 use dfdl_ir::{Content, Term};
 use std::sync::Arc;
@@ -482,10 +483,13 @@ fn branch_keys(
             ));
         }
         for key in b.keys.iter().flat_map(|k| k.split_whitespace()) {
-            if keys.iter().any(|(k, _)| k == key) {
+            // Only characters and character entities (spec 15.1.2).
+            let decoded = decode_text_with(key, EntityRules::ESCAPE)
+                .map_err(|m| ps.sde(format!("Invalid dfdl:choiceBranchKey '{key}': {m}")))?;
+            if keys.iter().any(|(k, _)| *k == decoded) {
                 return Err(ps.sde(format!("dfdl:choiceBranchKey '{key}' is not unique: more than one branch uses it")));
             }
-            keys.push((key.to_string(), i));
+            keys.push((decoded, i));
         }
         if let Some(raw) = &b.ranges {
             let bounds = raw
