@@ -4,12 +4,12 @@ use crate::annotations::{self, PropVal};
 use crate::lower::Lowerer;
 use crate::props::PropSet;
 use crate::schema_set::DocId;
-use dfdl_core::Diagnostic;
 use dfdl_core::props::{FailureType, TestKind};
 use dfdl_core::xml::XmlElement;
+use dfdl_core::{Check, Diagnostic};
 use dfdl_ir::regex::DfdlRegex;
 use dfdl_ir::statements::{Assertion, NewVariableInstance, SetVariable, Test};
-use dfdl_ir::{Prop, Statements, VariableId};
+use dfdl_ir::{Statements, VariableId};
 use std::sync::Arc;
 
 /// The kind of component that statement annotations are on.
@@ -130,7 +130,8 @@ pub fn lower(
                             ))
                             .with_loc(Some(a.loc.clone())));
                     }
-                    let value = attr_or_body(ps, a, "value")?.unwrap_or_default();
+                    let value = attr_or_body(ps, a, "value")?
+                        .ok_or_else(|| ps.sde("dfdl:setVariable needs a value").with_loc(Some(a.loc.clone())))?;
                     let value = ps.prop(&pv(value), |s| Ok(s.to_string()))?;
                     st.set_variables.push(SetVariable { var, value, loc: a.loc.clone() });
                 }
@@ -166,7 +167,29 @@ pub fn lower(
     if !st.discriminators.is_empty() && !st.asserts.is_empty() {
         return Err(ps.sde("A component cannot have both a dfdl:discriminator and a dfdl:assert"));
     }
+    if st.asserts.iter().chain(&st.discriminators).any(|a| matches!(a.test, Test::Pattern(_))) {
+        check_pattern_test(ps)?;
+    }
     Ok(st)
+}
+
+/// A test pattern applies to the data where the component starts, so the component needs an
+/// encoding, and nothing can come before its content (spec 7.5, 7.6).
+fn check_pattern_test(ps: &PropSet) -> Result<(), Diagnostic> {
+    ps.req("encoding")?;
+    for (name, allowed) in [("leadingSkip", &["0"][..]), ("alignment", &["1", "implicit"])] {
+        let value = ps.get(name).map(|v| v.value.trim()).filter(|v| !allowed.contains(v));
+        if let Some(v) = value {
+            let m = format!(
+                "A component with a test pattern must have dfdl:{name} '{}', not '{v}', because the pattern applies to \
+                 the data before the {}",
+                allowed[0],
+                if name == "alignment" { "alignment" } else { "skipped data" }
+            );
+            ps.report(Check::PatternTestPosition, ps.sde(m))?;
+        }
+    }
+    Ok(())
 }
 
 fn variable(l: &Lowerer, ps: &PropSet, a: &XmlElement, doc: DocId) -> Result<VariableId, Diagnostic> {
@@ -178,6 +201,3 @@ fn variable(l: &Lowerer, ps: &PropSet, a: &XmlElement, doc: DocId) -> Result<Var
         .map(|i| VariableId(i as u32))
         .ok_or_else(|| ps.sde(format!("Variable {q} is not defined")).with_loc(Some(a.loc.clone())))
 }
-
-#[allow(dead_code)]
-fn unused(_: Prop<String>) {}

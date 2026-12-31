@@ -16,6 +16,7 @@ const DAFFODIL_WARNING: &str = "appinfoDFDLSourceWrong";
 
 /// Checks the annotations of the xs:schema elements.
 pub fn check_schemas(l: &mut Lowerer) -> Result<(), Diagnostic> {
+    check_format_cycles(l)?;
     let docs: Vec<_> = l.set.docs.iter().map(|d| d.xml.clone()).collect();
     for d in docs {
         check(l, &d.root)?;
@@ -34,6 +35,30 @@ pub fn check_schemas(l: &mut Lowerer) -> Result<(), Diagnostic> {
             for c in a.elements().filter(|c| c.name.ns == ns::DFDL) {
                 check_attributes(l, c)?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// A dfdl:ref must not lead back to the format that has it (spec 7.2.2), whether or not the
+/// format is used.
+fn check_format_cycles(l: &Lowerer) -> Result<(), Diagnostic> {
+    let mut formats: Vec<_> = l.set.formats.iter().collect();
+    formats.sort_by_key(|(name, _)| *name);
+    for (name, g) in formats {
+        let mut path = vec![name.clone()];
+        let mut at = g;
+        while let Some(f) = at.xml.first(ns::DFDL, "format")
+            && let Some(r) = f.attr("ref")
+            && let Ok(q) = l.set.resolve_qname(at.doc, &f.scope, r)
+            && let Some(next) = l.set.formats.get(&q)
+        {
+            if path.contains(&q) {
+                let m = format!("The dfdl:ref references form a cycle through the format {q}");
+                return Err(Diagnostic::sde(m).with_loc(Some(f.loc.clone())));
+            }
+            path.push(q);
+            at = next;
         }
     }
     Ok(())

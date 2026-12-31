@@ -157,6 +157,20 @@ checks! {
         "The parent of an element with lengthKind 'endOfParent' has no length of its own, or a length in other units than the element needs (spec 12.3.6)";
     ByteOrderWithBitOrder = "byte-order-with-bit-order", Spec, [Error, Error, Error],
         "byteOrder 'bigEndian' is used with bitOrder 'leastSignificantBitFirst' (spec 11.3)";
+    MisplacedProperty = "misplaced-property", Spec, [Warn, Error, Off],
+        "A DFDL property is on a kind of component that it does not apply to (spec 8.2.2)";
+    DelimiterPolicy = "delimiter-policy", Spec, [Warn, Error, Off],
+        "The emptyValueDelimiterPolicy or nilValueDelimiterPolicy asks for a delimiter that the element does not have, or not for the initiator that initiatedContent needs (spec 12.2, 13.16)";
+    LengthUnits = "length-units", Spec, [Warn, Error, Off],
+        "The lengthUnits cannot be used with the type or the encoding of the element (spec 12.3)";
+    PatternTestPosition = "pattern-test-position", Spec, [Warn, Error, Off],
+        "A component whose assert or discriminator tests a pattern has a leadingSkip or an alignment (spec 7.5, 7.6)";
+    NillableImplicitLength = "nillable-implicit-length", Spec, [Warn, Error, Off],
+        "A nillable complex element has lengthKind 'implicit' (spec 9.4.1)";
+    CalculatedElement = "calculated-element", Spec, [Warn, Error, Off],
+        "An element with inputValueCalc or outputValueCalc is global, or has a default or fixed value (spec 17)";
+    EmptyContentModel = "empty-content-model", Spec, [Warn, Error, Off],
+        "The content model of a complex type is an empty sequence (spec 14.1)";
     UnsupportedByDaffodil = "unsupported-by-daffodil", Daffodil, [Off, Off, Error],
         "The schema uses a feature of the spec that Daffodil does not support";
     AmbiguousPathStep = "ambiguous-path-step", Daffodil, [Off, Off, Error],
