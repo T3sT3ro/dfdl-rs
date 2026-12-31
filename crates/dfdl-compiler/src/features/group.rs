@@ -93,14 +93,29 @@ pub fn lower_model_group(
             // Such a sequence is not positional (spec 14.2).
             sep.suppression = SeparatorSuppressionPolicy::AnyEmpty;
         }
+        let seq_kind = ps.req_enum("sequenceKind", SequenceKind::parse)?;
+        let floating = floating_element(l, &children);
+        match (&floating, seq_kind) {
+            (Some(name), SequenceKind::Unordered) => {
+                return Err(ps.sde(format!(
+                    "An unordered sequence must not contain an element with dfdl:floating 'yes', such as {name}"
+                )));
+            }
+            (Some(_), SequenceKind::Ordered) => {
+                check_floating(l, &ps, &children)?;
+                // The position of an occurrence does not say which element it belongs to, so
+                // the sequence is not positional. The same is implied for an unordered one.
+                if let Some(sep) = &mut separator {
+                    sep.suppression = SeparatorSuppressionPolicy::AnyEmpty;
+                }
+            }
+            (None, SequenceKind::Unordered) => check_unordered(l, &ps, &children)?,
+            (None, SequenceKind::Ordered) => {}
+        }
         if let Some(sep) = &separator
             && sep.suppression != SeparatorSuppressionPolicy::AnyEmpty
         {
             check_positional(l, &ps, &children, sep.suppression == SeparatorSuppressionPolicy::Never)?;
-        }
-        let seq_kind = ps.req_enum("sequenceKind", SequenceKind::parse)?;
-        if seq_kind == SequenceKind::Unordered {
-            check_unordered(l, &ps, &children)?;
         }
         let layer = layer::lower(l, &ps, separator.is_some())?;
         let common = common::lower_term_common(l, &ps, what, stmts, true, separator.is_some())?;
@@ -118,12 +133,18 @@ pub fn lower_model_group(
             separator,
             children: children.into_iter().map(|(t, _)| t).collect(),
             initiated_content,
+            floating: floating.is_some(),
             hidden,
             layer,
         })))
     } else {
         if children.is_empty() {
             return Err(ps.sde("A choice must have at least one branch"));
+        }
+        if let Some(name) = floating_element(l, &children) {
+            return Err(
+                ps.sde(format!("A choice must not contain an element with dfdl:floating 'yes', such as {name}"))
+            );
         }
         for (t, _) in &children {
             if let Term::Element(id) = t
@@ -318,7 +339,6 @@ fn check_positional(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)], n
     Ok(())
 }
 
-/// The restrictions on the members of an unordered sequence (spec 14.3.1).
 /// Unparsing a hidden group fills in its elements, so every required element needs a
 /// default value or dfdl:outputValueCalc (spec 14.6). Of a hidden choice, only the first
 /// branch is unparsed (spec 15.1.4). Elements with dfdl:inputValueCalc have no
@@ -363,6 +383,49 @@ pub fn check_hidden(l: &Lowerer, t: &Term, in_choice: bool) -> Result<(), String
     }
 }
 
+/// The first element of a group that has dfdl:floating 'yes'.
+fn floating_element(l: &Lowerer, children: &[(Term, BranchKey)]) -> Option<String> {
+    children.iter().find_map(|(t, _)| {
+        let Term::Element(id) = t else { return None };
+        let e = l.elements.get(id.0 as usize)?.as_ref()?;
+        e.floating.then(|| e.name.local.clone())
+    })
+}
+
+/// The restrictions on an ordered sequence that has floating elements (spec 14.4).
+fn check_floating(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) -> Result<(), Diagnostic> {
+    let mut names = Vec::new();
+    for (t, _) in children {
+        let Term::Element(id) = t else {
+            return Err(ps.sde(
+                "A sequence that contains an element with dfdl:floating 'yes' must contain only elements, not \
+                 choices or other sequences",
+            ));
+        };
+        let Some(Some(e)) = l.elements.get(id.0 as usize) else { continue };
+        if !e.floating {
+            continue;
+        }
+        if e.is_array_or_optional() && e.occurs.kind != OccursCountKind::Parsed {
+            return Err(ps.sde(format!(
+                "The element {} has dfdl:floating 'yes' and is an optional or array element, so it must have \
+                 dfdl:occursCountKind='parsed'",
+                e.name.local
+            )));
+        }
+        if names.contains(&&e.name) {
+            return Err(ps.sde(format!(
+                "Two elements of a sequence that have dfdl:floating 'yes' have the same name and the same \
+                 namespace: {}",
+                e.name.local
+            )));
+        }
+        names.push(&e.name);
+    }
+    Ok(())
+}
+
+/// The restrictions on the members of an unordered sequence (spec 14.3.1).
 fn check_unordered(l: &Lowerer, ps: &PropSet, children: &[(Term, BranchKey)]) -> Result<(), Diagnostic> {
     if children.is_empty() {
         return Err(ps.sde("Unordered sequences must not be empty"));

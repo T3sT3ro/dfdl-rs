@@ -6,6 +6,7 @@ use crate::features::occurs::parse_occurrence;
 use crate::features::{layer, occurs, parse_term, statements, unparse_term};
 use crate::state::{DelimKind, PErr, PResult, PState, Pou};
 use dfdl_core::Behavior;
+use dfdl_core::infoset::NodeId;
 use dfdl_core::props::{OccursCountKind, SeparatorPosition, SeparatorSuppressionPolicy, SequenceKind};
 use dfdl_ir::literals::Literal;
 use dfdl_ir::markup::zero_length_initiator;
@@ -305,40 +306,53 @@ pub fn has_rep(schema: &Schema, t: &Term) -> bool {
     }
 }
 
-/// An unordered sequence (spec 14.3). Its members are parsed like a repeating choice, and
-/// then the new children are sorted into schema order.
-fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PResult<()> {
-    let what = s.common.description.as_str();
-    let members: Vec<ElementId> = s
-        .children
-        .iter()
-        .filter_map(|c| match c {
+/// The members of a sequence whose elements can be out of order: an unordered sequence, or a
+/// sequence with floating elements.
+struct Members<'s> {
+    what: &'s str,
+    ids: Vec<ElementId>,
+    /// The number of occurrences found so far, by member.
+    counts: Vec<u64>,
+    initiated: bool,
+    parent: NodeId,
+    /// The number of children that the parent had before the sequence.
+    first: usize,
+}
+
+impl<'s> Members<'s> {
+    fn new(st: &PState<'_>, s: &'s Sequence) -> PResult<Members<'s>> {
+        let what = s.common.description.as_str();
+        let id = |t: &Term| match t {
             Term::Element(id) => Some(*id),
             _ => None,
-        })
-        .collect();
-    let parent = st.parent.ok_or_else(|| st.sde(what, "An unordered sequence must be inside an element"))?;
-    let first = st.infoset.node(parent).children.len();
-    let mut counts = vec![0u64; members.len()];
-    let item = Item {
-        can_be_empty: false,
-        array: true,
-        empty_is_absent: false,
-        keeps_empty: false,
-        single_optional: None,
-        group: false,
-    };
-    loop {
+        };
+        let ids: Vec<ElementId> = s.children.iter().filter_map(id).collect();
+        let parent = st.parent.ok_or_else(|| st.sde(what, "The sequence must be inside an element"))?;
+        let first = st.infoset.node(parent).children.len();
+        Ok(Members { what, counts: vec![0; ids.len()], ids, initiated: s.initiated_content, parent, first })
+    }
+
+    /// Parses one occurrence of the first of the members `candidates` that matches the data.
+    /// Returns false if none of them does, or if the occurrence has no data.
+    fn parse_one_of(&mut self, st: &mut PState<'_>, sep: &mut Option<SepState>, candidates: &[usize]) -> PResult<bool> {
+        let item = Item {
+            can_be_empty: false,
+            array: true,
+            empty_is_absent: false,
+            keeps_empty: false,
+            single_optional: None,
+            group: false,
+        };
         let before = st.pos;
         let mut chosen = None;
         let outcome = optional_item(st, sep, &item, |st| {
             let mut failures = Vec::new();
-            for (i, id) in members.iter().enumerate() {
+            for &i in candidates {
                 let m = st.mark();
                 st.pous.push(Pou::default());
                 st.pous_for_next_term = 1;
-                st.occurs_index.push(counts[i] + 1);
-                let r = parse_occurrence(st, *id, s.initiated_content);
+                st.occurs_index.push(self.counts[i] + 1);
+                let r = parse_occurrence(st, self.ids[i], self.initiated);
                 st.occurs_index.pop();
                 let pou = st.pous.pop().expect("pushed above");
                 st.pous_for_next_term = 0;
@@ -364,37 +378,121 @@ fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> P
                     }
                 }
             }
-            Err(st.pe_for(what, format!("No member of the unordered sequence matched: {}", failures.join("; "))))
+            Err(st.pe_for(self.what, format!("No member of the sequence matched: {}", failures.join("; "))))
         })?;
         match (outcome, chosen) {
-            (Optional::Present, Some((i, in_infoset))) => counts[i] += u64::from(in_infoset),
-            _ => break,
+            (Optional::Present, Some((i, in_infoset))) => self.counts[i] += u64::from(in_infoset),
+            _ => return Ok(false),
         }
-        if st.pos == before {
-            break;
+        Ok(st.pos != before)
+    }
+
+    /// Sorts the new children of the parent into schema order, and checks that each member
+    /// that is neither optional nor an array occurs once (spec 14.3.3).
+    fn finish(&self, st: &mut PState<'_>) -> PResult<()> {
+        let position = |decl: u32| self.ids.iter().position(|m| m.0 == decl).unwrap_or(self.ids.len());
+        let mut children = st.infoset.node(self.parent).children[self.first..].to_vec();
+        children.sort_by_key(|c| position(st.infoset.node(*c).decl));
+        st.infoset.node_mut(self.parent).children.truncate(self.first);
+        st.infoset.node_mut(self.parent).children.extend(children);
+        for (id, n) in self.ids.iter().zip(&self.counts) {
+            let e = st.schema.element(*id);
+            if e.is_array_or_optional() {
+                continue;
+            }
+            let name = e.common.description.strip_prefix("element ").unwrap_or(&e.common.description);
+            if *n == 0 {
+                return Err(
+                    st.pe_for(self.what, format!("Scalar Element Error: Required element {name} was not found"))
+                );
+            }
+            if *n > 1 {
+                return Err(st.pe_for(
+                    self.what,
+                    format!("Scalar Element Error: Multiple instances detected for scalar element {name}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// An unordered sequence (spec 14.3). Its members are parsed like a repeating choice, and
+/// then the new children are sorted into schema order.
+fn unordered(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PResult<()> {
+    let mut members = Members::new(st, s)?;
+    let all: Vec<usize> = (0..members.ids.len()).collect();
+    while members.parse_one_of(st, sep, &all)? {}
+    members.finish(st)
+}
+
+/// An ordered sequence with floating elements (spec 14.4). Where the data does not match the
+/// element that comes next in the schema, it can have an occurrence of a floating element.
+fn with_floating(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PResult<()> {
+    let schema = st.schema;
+    let mut members = Members::new(st, s)?;
+    let floating: Vec<usize> = (0..members.ids.len()).filter(|i| schema.element(members.ids[*i]).floating).collect();
+    for (i, &id) in members.ids.clone().iter().enumerate() {
+        let e = schema.element(id);
+        if e.input_value_calc.is_some() {
+            occurs::parse(st, id, sep, s.initiated_content, &mut 0)?;
+            members.counts[i] = 1;
+        } else if e.floating {
+            let mut candidates = vec![i];
+            candidates.extend(floating.iter().filter(|f| **f != i));
+            // A floating element can also come later, so it is no error that it is not here.
+            while (e.is_array_or_optional() || members.counts[i] == 0) && members.parse_one_of(st, sep, &candidates)? {}
+        } else {
+            loop {
+                match expected(st, id, sep, s.initiated_content)? {
+                    Expected::Found => members.counts[i] = 1,
+                    Expected::NotHere(e) => {
+                        if members.parse_one_of(st, sep, &floating)? {
+                            continue;
+                        }
+                        if let Some(e) = e {
+                            return Err(e);
+                        }
+                    }
+                }
+                break;
+            }
         }
     }
-    let position = |decl: u32| members.iter().position(|m| m.0 == decl).unwrap_or(members.len());
-    let mut children = st.infoset.node(parent).children[first..].to_vec();
-    children.sort_by_key(|c| position(st.infoset.node(*c).decl));
-    st.infoset.node_mut(parent).children.truncate(first);
-    st.infoset.node_mut(parent).children.extend(children);
-    for (id, n) in members.iter().zip(&counts) {
-        let e = st.schema.element(*id);
-        if e.occurs.min != 1 || e.occurs.max != Some(1) {
-            continue;
-        }
-        let name = e.common.description.strip_prefix("element ").unwrap_or(&e.common.description);
-        if *n == 0 {
-            return Err(st.pe_for(what, format!("Scalar Element Error: Required element {name} was not found")));
-        }
-        if *n > 1 {
-            return Err(
-                st.pe_for(what, format!("Scalar Element Error: Multiple instances detected for scalar element {name}"))
-            );
-        }
+    while members.parse_one_of(st, sep, &floating)? {}
+    members.finish(st)
+}
+
+/// The outcome of parsing the element that comes next in the schema.
+enum Expected {
+    Found,
+    /// The data has no occurrence at this position, which is an error if one is required.
+    NotHere(Option<PErr>),
+}
+
+/// Parses all occurrences of the element that comes next in a sequence with floating elements.
+/// The element is a point of uncertainty (spec 9.3.3), up to its first occurrence: no floating
+/// element can come between the occurrences of an array.
+fn expected(st: &mut PState<'_>, id: ElementId, sep: &mut Option<SepState>, initiated: bool) -> PResult<Expected> {
+    let m = st.mark();
+    let items = sep.as_ref().map(|s| s.items);
+    st.pous.push(Pou::default());
+    st.pous_for_next_term += 1;
+    let mut found = 0;
+    let r = occurs::parse(st, id, sep, initiated, &mut found);
+    let pou = st.pous.pop().expect("pushed above");
+    st.pous_for_next_term = 0;
+    let error = match r {
+        Ok(()) if found > 0 => return Ok(Expected::Found),
+        Ok(()) => None,
+        Err(e @ PErr::Parse(_)) if !pou.resolved && found == 0 => Some(e),
+        Err(e) => return Err(e),
+    };
+    st.reset(&m);
+    if let (Some(s), Some(items)) = (sep.as_mut(), items) {
+        s.items = items;
     }
-    Ok(())
+    Ok(Expected::NotHere(error))
 }
 
 /// True if a model group can be absent from the data: its initiator and terminator are not
@@ -553,10 +651,13 @@ fn children(st: &mut PState<'_>, s: &Sequence, sep: &mut Option<SepState>) -> PR
     if s.kind == SequenceKind::Unordered {
         return unordered(st, s, sep);
     }
+    if s.floating {
+        return with_floating(st, s, sep);
+    }
     let schema = st.schema;
     for c in &s.children {
         match c {
-            Term::Element(id) => occurs::parse(st, *id, sep, s.initiated_content)?,
+            Term::Element(id) => occurs::parse(st, *id, sep, s.initiated_content, &mut 0)?,
             _ if !has_rep(schema, c) => parse_term(st, c, s.initiated_content)?,
             _ if sep.as_ref().is_some_and(|s| s.policy != SeparatorSuppressionPolicy::Never)
                 && potentially_empty(schema, c) =>

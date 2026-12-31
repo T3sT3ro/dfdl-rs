@@ -781,6 +781,9 @@ impl Generator<'_> {
         if s.kind == SequenceKind::Unordered {
             self.refuse(c, "dfdl:sequenceKind 'unordered'");
         }
+        if s.floating {
+            self.refuse(c, "dfdl:floating 'yes'");
+        }
         if s.separator.is_some() {
             self.refuse(c, "separators");
         }

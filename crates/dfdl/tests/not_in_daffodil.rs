@@ -285,3 +285,139 @@ fn fixed_value_is_validated() {
     let errors = p.parse(b"8", &options).diagnostics;
     assert!(errors[0].to_string().contains("value '8' is not the fixed value '7'"), "{errors:?}");
 }
+
+/// Spec 14.4: a floating element can be anywhere in its sequence. In the infoset, it is at its
+/// place in the schema, and the unparser writes it there.
+#[test]
+fn floating_elements() {
+    let format = r#"representation="text" lengthKind="delimited" occursCountKind="implicit""#;
+    let sequence = |props: &str, elements: &str| {
+        format!(
+            r#"<xs:element name="r"><xs:complexType><xs:sequence {props}>{elements}</xs:sequence></xs:complexType>
+               </xs:element>"#
+        )
+    };
+    let element = |name: &str, props: &str| {
+        let tag = name.to_uppercase();
+        format!(r#"<xs:element name="{name}" type="xs:string" dfdl:initiator="{tag}:" dfdl:terminator=";" {props}/>"#)
+    };
+    let array = r#"minOccurs="0" maxOccurs="unbounded""#;
+    let notes = r#"minOccurs="0" maxOccurs="unbounded" dfdl:floating="yes" dfdl:occursCountKind="parsed""#;
+
+    // A note can be anywhere, except between the occurrences of b.
+    let body = sequence("", &[element("a", ""), element("n", notes), element("b", array), element("c", "")].concat());
+    let p = compile("floating", format, &body);
+    let xml = "<r><a>1</a><n>x</n><n>y</n><b>2</b><b>3</b><c>4</c></r>";
+    round_trip(&p, b"A:1;N:x;N:y;B:2;B:3;C:4;", xml);
+    for data in ["N:x;A:1;N:y;B:2;B:3;C:4;", "A:1;B:2;B:3;N:x;C:4;N:y;", "N:x;N:y;A:1;B:2;B:3;C:4;"] {
+        assert_eq!(parse(&p, data.as_bytes()).as_deref(), Ok(xml), "{data}");
+    }
+    round_trip(&p, b"A:1;C:4;", "<r><a>1</a><c>4</c></r>");
+    for (data, error) in [
+        ("A:1;B:2;N:x;B:3;C:4;", "was looking for the initiator 'C:' but found 'B:3;C:4;'"),
+        ("N:x;B:2;A:1;C:4;", "was looking for the initiator 'A:'"),
+        ("A:1;N:x;", "was looking for the initiator 'C:'"),
+    ] {
+        let e = parse(&p, data.as_bytes()).unwrap_err();
+        assert!(e.contains("Parse Error") && e.contains(error), "{data}: {e}");
+    }
+
+    // A floating element that is not optional occurs once.
+    let once = r#"dfdl:floating="yes""#;
+    let p = compile("floating-one", format, &sequence("", &[element("a", ""), element("f", once)].concat()));
+    round_trip(&p, b"A:1;F:x;", "<r><a>1</a><f>x</f></r>");
+    assert_eq!(parse(&p, b"F:x;A:1;").unwrap(), "<r><a>1</a><f>x</f></r>");
+    assert!(parse(&p, b"A:1;").unwrap_err().contains("Required element f was not found"));
+    assert!(parse(&p, b"F:x;A:1;F:y;").unwrap_err().contains("Multiple instances detected for scalar element f"));
+
+    // With separators. The sequence is not positional, whatever separatorSuppressionPolicy is.
+    let element = |name: &str, props: &str| {
+        let tag = name.to_uppercase();
+        format!(r#"<xs:element name="{name}" type="xs:string" dfdl:initiator="{tag}:" {props}/>"#)
+    };
+    let optional = r#"minOccurs="0""#;
+    let elements = [element("a", optional), element("b", ""), element("f", once)].concat();
+    let props = r#"dfdl:separator="," dfdl:separatorSuppressionPolicy="trailingEmpty""#;
+    let p = compile("floating-separator", format, &sequence(props, &elements));
+    round_trip(&p, b"A:1,B:2,F:x", "<r><a>1</a><b>2</b><f>x</f></r>");
+    for data in ["F:x,A:1,B:2", "A:1,F:x,B:2"] {
+        assert_eq!(parse(&p, data.as_bytes()).unwrap(), "<r><a>1</a><b>2</b><f>x</f></r>", "{data}");
+    }
+    for data in ["F:x,B:2", "B:2,F:x"] {
+        assert_eq!(parse(&p, data.as_bytes()).unwrap(), "<r><b>2</b><f>x</f></r>", "{data}");
+    }
+
+    // The initiator of an array of a known length shows that the array is there.
+    let two = r#"minOccurs="2" maxOccurs="2" dfdl:occursCountKind="fixed""#;
+    let props = r#"dfdl:separator="," dfdl:initiatedContent="yes""#;
+    let p = compile("floating-fixed", format, &sequence(props, &[element("a", two), element("f", once)].concat()));
+    assert_eq!(parse(&p, b"F:x,A:1,A:2").unwrap(), "<r><a>1</a><a>2</a><f>x</f></r>");
+    assert!(parse(&p, b"A:1,F:x,A:2").unwrap_err().contains("Failed to populate a[2]"));
+}
+
+/// Spec 14.4: a parser tries the element at the current position first, and then the floating
+/// elements in the order of the schema. A sequence of floating elements is like an unordered one.
+#[test]
+fn order_of_floating_elements() {
+    let byte = |name: &str, props: &str| {
+        format!(
+            r#"<xs:element name="{name}" type="xs:unsignedByte" dfdl:lengthKind="implicit" {props}>
+                 <xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+                   <dfdl:discriminator test="{{ . lt 100 }}"/></xs:appinfo></xs:annotation></xs:element>"#
+        )
+    };
+    let once = r#"dfdl:floating="yes""#;
+    let body = |elements: &[String]| {
+        format!(
+            r#"<xs:element name="r"><xs:complexType><xs:sequence>{}</xs:sequence></xs:complexType></xs:element>"#,
+            elements.concat()
+        )
+    };
+    let p = compile("floating-order", r#"representation="binary""#, &body(&[byte("a", once), byte("b", once)]));
+    round_trip(&p, &[1, 2], "<r><a>1</a><b>2</b></r>");
+
+    // A discriminator of the element at the position says that it exists, so its error is final.
+    let a = byte("a", "").replace(". lt 100", "true()");
+    let a = format!(
+        r#"<xs:element name="a"><xs:complexType><xs:sequence>{a}{}</xs:sequence></xs:complexType>
+                       </xs:element>"#,
+        byte("z", "").replace("discriminator", "assert")
+    );
+    let p = compile("floating-final", r#"representation="binary""#, &body(&[a, byte("f", once)]));
+    let e = parse(&p, &[1, 200, 3]).unwrap_err();
+    assert!(e.contains("Assertion failed"), "{e}");
+}
+
+#[test]
+fn rules_for_floating_elements() {
+    let element =
+        |name: &str, props: &str| format!(r#"<xs:element name="{name}" type="xs:string" dfdl:length="1" {props}/>"#);
+    let floating = r#"dfdl:floating="yes""#;
+    let (a, f) = (element("a", ""), element("f", floating));
+    let group = |kind: &str, content: &str| format!("<xs:{kind}>{content}</xs:{kind}>");
+    let cases = [
+        (
+            "unordered",
+            format!(r#"<xs:sequence dfdl:sequenceKind="unordered">{a}{f}</xs:sequence>"#),
+            "An unordered sequence must not contain an element with dfdl:floating 'yes', such as f",
+        ),
+        (
+            "choice",
+            group("choice", &[a.clone(), f.clone()].concat()),
+            "A choice must not contain an element with dfdl:floating 'yes', such as f",
+        ),
+        ("group", group("sequence", &[f.clone(), group("sequence", &a)].concat()), "must contain only elements"),
+        (
+            "kind",
+            group("sequence", &element("f", &format!(r#"{floating} minOccurs="0" dfdl:occursCountKind="implicit""#))),
+            "must have dfdl:occursCountKind='parsed'",
+        ),
+        ("names", group("sequence", &[f.clone(), a, f].concat()), "have the same name and the same namespace: f"),
+    ];
+    for (name, content, error) in cases {
+        let body = format!(r#"<xs:element name="r"><xs:complexType>{content}</xs:complexType></xs:element>"#);
+        let format = r#"representation="text" lengthKind="explicit""#;
+        let e = compile_with(&format!("floating-{name}"), format, &body, &Options::default()).unwrap_err();
+        assert!(e.contains("Schema Definition Error") && e.contains(error), "{name}: {e}");
+    }
+}
