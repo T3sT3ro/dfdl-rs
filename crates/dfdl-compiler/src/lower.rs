@@ -8,7 +8,7 @@ use crate::annotations::{self, PropMap};
 use crate::features::{self, common, group, length, nil, occurs, paths, simple, statements};
 use crate::props::{ChainLink, PropSet};
 use crate::schema_set::{DocId, Global, SchemaSet};
-use dfdl_core::props::{LengthKind, LengthUnits};
+use dfdl_core::props::{LengthKind, LengthUnits, is_allowed_on, is_property};
 use dfdl_core::qname::ns;
 use dfdl_core::xml::XmlElement;
 use dfdl_core::{Check, Diagnostic, Diagnostics, PrimType, QName, SchemaLoc, Value};
@@ -105,7 +105,12 @@ impl Lowerer {
     /// The DFDL properties that are written on the component `x`.
     pub fn component_props(&mut self, x: &XmlElement, kind: &str, doc: DocId) -> Result<PropMap, Diagnostic> {
         features::appinfo::check(self, x)?;
-        annotations::component_props(x, kind, doc)
+        let props = annotations::component_props(x, kind, doc)?;
+        for (name, v) in props.iter().filter(|(name, _)| is_property(name) && !is_allowed_on(name, kind)) {
+            let m = format!("The property dfdl:{name} does not apply to {}", annotations::describe_xsd(x));
+            self.report(Check::MisplacedProperty, Diagnostic::sde(m).with_loc(Some(v.loc.clone())))?;
+        }
+        Ok(props)
     }
 
     /// Takes the warnings of `ps`, and the expressions compiled through it, with the current
@@ -159,6 +164,7 @@ impl Lowerer {
             .get(name)
             .cloned()
             .ok_or_else(|| Diagnostic::sde(format!("No global element named {name}")))?;
+        check_global_branch_key(&g.xml)?;
         self.lower_element(
             ElemUse { decl: g.xml, decl_doc: g.doc, global: true, reference: None },
             Ctx { hidden: false, prefix: false },
@@ -303,6 +309,12 @@ impl Lowerer {
             Some(v) => Some(ps.expr(v)?),
             None => None,
         };
+        for name in ["inputValueCalc", "outputValueCalc"] {
+            if u.global && find_prop(&[Some(&*u.decl)], &[ns::DFDL], name).is_some() {
+                let m = format!("dfdl:{name} is not allowed on a global element declaration");
+                ps.report(Check::CalculatedElement, ps.sde(m))?;
+            }
+        }
         if ivc.is_some() && ovc.is_some() {
             return Err(ps.sde("dfdl:inputValueCalc and dfdl:outputValueCalc cannot both be specified"));
         }
@@ -382,7 +394,7 @@ impl Lowerer {
                     return Err(ps.sde("dfdl:inputValueCalc is only allowed on simple elements"));
                 }
                 if nillable {
-                    features::nil::check_complex_nillable(&ps)?;
+                    features::nil::check_complex(&ps)?;
                 }
                 let key = def.attr("name").map(|n| format!("complexType {n}"));
                 if let Some(k) = &key {
@@ -414,8 +426,7 @@ impl Lowerer {
             && simple_info.as_ref().is_some_and(|s| s.prim != PrimType::HexBinary)
             && has_rep
         {
-            let m =
-                "Daffodil does not support dfdl:byteOrder 'bigEndian' with dfdl:bitOrder 'leastSignificantBitFirst'";
+            let m = "dfdl:byteOrder 'bigEndian' cannot be used with dfdl:bitOrder 'leastSignificantBitFirst'";
             ps.report(Check::ByteOrderWithBitOrder, ps.sde(m))?;
         }
         if let (Some(t), dfdl_ir::Length::Pattern { .. }) = (&content, &length)
@@ -454,6 +465,13 @@ impl Lowerer {
         if let Content::Simple(s) = &content {
             for (what, v) in [("default", &default), ("fixed", &fixed)] {
                 let Some(v) = v else { continue };
+                // The value comes from the expression (spec 17).
+                for calc in ["inputValueCalc", "outputValueCalc"] {
+                    if ps.get(calc).is_some() {
+                        let m = format!("An element with dfdl:{calc} cannot have a {what} value");
+                        ps.report(Check::CalculatedElement, ps.sde(m))?;
+                    }
+                }
                 dfdl_core::Value::parse_lexical(s.prim, v).map_err(|m| ps.sde(format!("Invalid {what} value: {m}")))?;
             }
         }
@@ -676,7 +694,14 @@ impl Lowerer {
                 )
                 .with_loc(Some(g.loc.clone())))
             }
-            [g] => Ok(self.lower_term(g, doc, ctx)?.0),
+            [g] => {
+                if g.is(ns::XSD, "sequence") && !g.elements().any(|c| !c.is(ns::XSD, "annotation")) {
+                    let m = "The content model of a complex type is an empty sequence, which has no effective content \
+                             in XML Schema";
+                    self.report(Check::EmptyContentModel, Diagnostic::sde(m).with_loc(Some(g.loc.clone())))?;
+                }
+                Ok(self.lower_term(g, doc, ctx)?.0)
+            }
             [] => Err(Diagnostic::sde("A complex type must contain a sequence, choice or group reference")
                 .with_loc(Some(ct.loc.clone()))),
             _ => Err(Diagnostic::sde("A complex type can contain only one model group").with_loc(Some(ct.loc.clone()))),
@@ -697,12 +722,8 @@ impl Lowerer {
                     ElemUse { decl: Arc::new(x.clone()), decl_doc: doc, global: false, reference: None }
                 };
                 // Spec 15.1: the key of a referenced element is on the reference.
-                if u.global && find_prop(&[Some(&*u.decl)], &[ns::DFDL], "choiceBranchKey").is_some() {
-                    return Err(Diagnostic::sde(
-                        "dfdl:choiceBranchKey cannot be specified on a global element. Put it on the element \
-                         reference instead",
-                    )
-                    .with_loc(Some(u.decl.loc.clone())));
+                if u.global {
+                    check_global_branch_key(&u.decl)?;
                 }
                 let key = branch_key(&[u.reference.as_ref().map(|r| &*r.0), Some(&*u.decl)]);
                 let id = self.lower_element(u, ctx)?;
@@ -882,6 +903,7 @@ fn check_prefix_properties(ps: &PropSet, stmts: &dfdl_ir::Statements, ty: &str) 
     let value = |name: &str| ps.get(name).map(|v| v.value.trim().to_string());
     let forbidden = [
         (value("outputValueCalc").is_some(), "dfdl:outputValueCalc"),
+        (ps.is_expression("length"), "a dfdl:length that is an expression"),
         (value("initiator").is_some_and(|v| !v.is_empty()), "a dfdl:initiator"),
         (value("terminator").is_some_and(|v| !v.is_empty()), "a dfdl:terminator"),
         (value("alignment").is_some_and(|v| v != "1"), "a dfdl:alignment other than 1"),
@@ -894,6 +916,17 @@ fn check_prefix_properties(ps: &PropSet, stmts: &dfdl_ir::Statements, ty: &str) 
     ];
     match forbidden.iter().find(|(has, _)| *has) {
         Some((_, what)) => Err(ps.sde(format!("dfdl:prefixLengthType {ty} must not have {what}"))),
+        None => Ok(()),
+    }
+}
+
+/// Spec 15.1: the branch key of a global element is on the references to it.
+fn check_global_branch_key(e: &XmlElement) -> Result<(), Diagnostic> {
+    match find_prop(&[Some(e)], &[ns::DFDL], "choiceBranchKey") {
+        Some(_) => Err(Diagnostic::sde(
+            "dfdl:choiceBranchKey cannot be specified on a global element. Put it on the element reference instead",
+        )
+        .with_loc(Some(e.loc.clone()))),
         None => Ok(()),
     }
 }

@@ -1,8 +1,8 @@
 //! Nillable elements (spec 13.16).
 
 use crate::props::PropSet;
-use dfdl_core::Diagnostic;
 use dfdl_core::props::{DelimiterPolicy, NilKind, Representation};
+use dfdl_core::{Check, Diagnostic};
 use dfdl_ir::literals::{EntityRules, parse_literal, parse_literal_list};
 use dfdl_ir::{Markup, NilSpec};
 
@@ -65,7 +65,12 @@ pub fn lower(ps: &PropSet, simple: Option<&dfdl_ir::SimpleType>, markup: &Markup
     Ok(NilSpec { kind, literals, logical_values, delimiter_policy, use_nil_for_default })
 }
 
-pub fn check_complex_nillable(ps: &PropSet) -> Result<(), Diagnostic> {
+pub fn check_complex(ps: &PropSet) -> Result<(), Diagnostic> {
+    // The length of the nil representation is 0, which lengthKind 'implicit' cannot give.
+    if ps.get("lengthKind").is_some_and(|k| k.value.trim() == "implicit") {
+        let m = "A nillable complex element must not have dfdl:lengthKind 'implicit'";
+        ps.report(Check::NillableImplicitLength, ps.sde(m))?;
+    }
     if ps.get("nilKind").is_some_and(|k| k.value.trim() != "literalValue") {
         return Err(ps.sde("A nillable complex element must have nilKind 'literalValue'"));
     }

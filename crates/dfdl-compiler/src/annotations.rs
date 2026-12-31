@@ -178,7 +178,7 @@ pub fn component_props(e: &XmlElement, kind: &str, doc: DocId) -> Result<PropMap
     Ok(map)
 }
 
-fn describe_xsd(e: &XmlElement) -> String {
+pub fn describe_xsd(e: &XmlElement) -> String {
     match e.attr("name").or_else(|| e.attr("ref")) {
         Some(n) => format!("xs:{} {n}", e.name.local),
         None => format!("xs:{}", e.name.local),
