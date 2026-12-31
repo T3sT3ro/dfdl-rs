@@ -29,7 +29,7 @@ pub struct SepState {
 
 impl SepState {
     fn parse_sep(&self, st: &mut PState<'_>) -> PResult<bool> {
-        st.align(self.tc.charset.alignment_bits() as u64)?;
+        self.tc.align(st)?;
         let Some((_, end)) = markup::match_longest(st, &self.tc, &self.lits, st.pos) else { return Ok(false) };
         // Spec 12.2: across all delimiter candidates, the longest match is found. A longer
         // delimiter of an enclosing component at the same position is not this separator.

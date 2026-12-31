@@ -20,6 +20,7 @@ pub enum MultiByte {
     Gbk,
     Gb18030,
     Big5,
+    Big5Hkscs,
     EucKr,
     Windows949,
 }
@@ -53,8 +54,11 @@ const JIS: &[(char, char)] = &[
 /// A code for private use, which web browsers read as a space.
 const A3A0: [u8; 2] = [0xA3, 0xA0];
 
+/// Second codes of characters in Big5-HKSCS. They are only read, never written.
+const OLD_HKSCS: [u32; 9] = [0x8FCC, 0x92C8, 0x9644, 0x96ED, 0xC6D7, 0xFB48, 0xFBF9, 0xFC6C, 0xFE52];
+
 /// In the order of [`MultiByte`].
-static ENCODINGS: [Encoding; 9] = [
+static ENCODINGS: [Encoding; 10] = [
     Encoding {
         charset: MultiByte::ShiftJis,
         name: "Shift_JIS",
@@ -137,6 +141,17 @@ static ENCODINGS: [Encoding; 9] = [
             _ => false,
         },
         changes: &[('\u{FFED}', '\u{2593}')], // dark shade
+    },
+    Encoding {
+        charset: MultiByte::Big5Hkscs,
+        name: "Big5-HKSCS",
+        aliases: &["CSBIG5HKSCS"],
+        ccsid: 1375,
+        base: encoding_rs::BIG5,
+        // Four of its codes are a letter with a combining accent. They stand for two
+        // characters, so `Encoding::decode` does not have them.
+        has: |_| true,
+        changes: &[],
     },
     Encoding {
         charset: MultiByte::EucKr,
@@ -267,6 +282,9 @@ impl Encoding {
             let changed = change.map_or(c, |(_, to)| *to);
             let number = bytes.iter().fold(0, |n, b| n << 8 | *b as u32);
             all.by_bytes.insert(number, changed);
+            if self.charset == MultiByte::Big5Hkscs && OLD_HKSCS.contains(&number) {
+                return;
+            }
             // Some characters have two codes. The one that encoding_rs writes comes first.
             if !all.by_char.contains_key(&changed) || self.encode(c).as_deref() == Some(bytes) {
                 all.by_char.insert(changed, number);

@@ -155,6 +155,10 @@ struct UnparseArgs {
     #[arg(short = 'I', long = "infoset-type", value_name = "TYPE", default_value = "xml")]
     infoset_type: InfosetType,
 
+    /// Check facets and occurrence bounds after unparsing
+    #[arg(long)]
+    validate: bool,
+
     /// Unparse each of the infosets that NUL characters separate, one after the other
     #[arg(long)]
     stream: bool,
@@ -409,7 +413,8 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
     let Some(p) = compile(&args.schema, Some(root))? else { return Ok(ExitCode::FAILURE) };
     // Relative blob URIs are relative to the current directory.
     let blobs = dfdl::Blobs(Some(Arc::new(FileBlobs::new(std::env::temp_dir()))));
-    let opts = UnparseOptions { variables: variables(&args.schema), match_local_names: json, blobs };
+    let validation = if args.validate { ValidationMode::Limited } else { ValidationMode::Off };
+    let opts = UnparseOptions { validation, variables: variables(&args.schema), match_local_names: json, blobs };
     let mut output = Output::new(args.output.as_deref());
     let mut printed = BTreeSet::new();
     let mut first = Some(first);
@@ -432,6 +437,9 @@ fn unparse(args: UnparseArgs) -> Result<ExitCode, String> {
                 out.bit_len,
                 8 - out.bit_len % 8
             );
+        }
+        if out.diagnostics.iter().any(|d| d.kind == DiagKind::ValidationError) {
+            return Ok(ExitCode::FAILURE);
         }
     }
     Ok(ExitCode::SUCCESS)

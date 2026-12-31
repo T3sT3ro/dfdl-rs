@@ -211,6 +211,10 @@ dfdl_enum!(
     ParseUnparsePolicy { Both = "both", ParseOnly = "parseOnly", UnparseOnly = "unparseOnly" }
 );
 dfdl_enum!(
+    /// dfdlx:alignmentKind, a Daffodil extension: 'manual' turns dfdl:alignment off.
+    AlignmentKind { Automatic = "automatic", Manual = "manual" }
+);
+dfdl_enum!(
     /// yes/no valued properties
     YesNo { Yes = "yes", No = "no" }
 );
@@ -302,6 +306,7 @@ pub fn property_values(name: &str) -> Option<Vec<&'static str>> {
         "emptyElementParsePolicy" | "dfdlx:emptyElementParsePolicy" => {
             all(EmptyElementParsePolicy::ALL, EmptyElementParsePolicy::as_str)
         }
+        "dfdlx:alignmentKind" => all(AlignmentKind::ALL, AlignmentKind::as_str),
         "dfdlx:parseUnparsePolicy" => all(ParseUnparsePolicy::ALL, ParseUnparsePolicy::as_str),
         "ignoreCase"
         | "documentFinalTerminatorCanBeMissing"
@@ -348,6 +353,7 @@ const PROPERTIES: &[&str] = &[
     "choiceLength",
     "choiceLengthKind",
     "decimalSigned",
+    "dfdlx:alignmentKind",
     "dfdlx:choiceBranchKeyRanges",
     "dfdlx:emptyElementParsePolicy",
     "dfdlx:layer",

@@ -242,6 +242,8 @@ pub struct TermCommon {
     pub description: String,
     /// Required alignment in bits; 1 means none.
     pub alignment_bits: u64,
+    /// dfdlx:alignmentKind is 'manual': nothing is aligned, not even text.
+    pub manual_alignment: bool,
     pub leading_skip_bits: u64,
     pub trailing_skip_bits: u64,
     pub markup: Markup,

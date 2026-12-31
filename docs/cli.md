@@ -72,7 +72,7 @@ Other options:
 - `-I json` writes the infoset as JSON, in the format of Daffodil: arrays are JSON arrays, and names have no namespaces.
 - `-o FILE` writes the infoset to a file. `-` stands for stdin or stdout.
 - `-D NAME=VALUE` sets an external variable, and `-T NAME=VALUE` sets a Daffodil tunable such as `maxOccursBounds`.
-- `--validate` checks facets and occurrence counts.
+- `--validate` checks facets and occurrence counts. `dfdl unparse` has this option too, and also checks the values that it calculates.
 - `--stream` parses again where each parse ends, until the data ends, for data that holds many records. NUL characters separate the infosets. `dfdl unparse --stream` reads such infosets and writes their data one after the other.
 - `--resources DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in. It defines every property, which helps because DFDL has no default values: if no format defines a property that the data needs, `dfdl` prints a warning or an error.
 - `--profile` and `--rule` set how strict `dfdl` is; see [below](#profiles-and-rules).
@@ -167,10 +167,12 @@ Schema context: element x Location line 29 column 15 in .../points.dfdl.xsd
 - Unicode: UTF-8, UTF-16 and UTF-32
 - ASCII and pages that extend it: ISO-8859-1 to ISO-8859-16, `windows-1250` to `windows-1258`, DOS pages such as `IBM437` and `IBM850`, `KOI8-R`, `KOI8-U`, `macintosh`, `TIS-620`
 - EBCDIC: `IBM037`, `IBM273`, `IBM500`, `IBM1047`, `IBM01140` and others
-- Japanese, Chinese and Korean: `Shift_JIS`, `Windows-31J`, `EUC-JP`, `GB2312`, `GBK`, `GB18030`, `Big5`, `EUC-KR`, `windows-949`
+- Japanese, Chinese and Korean: `Shift_JIS`, `Windows-31J`, `EUC-JP`, `GB2312`, `GBK`, `GB18030`, `Big5`, `Big5-HKSCS`, `EUC-KR`, `windows-949`
 - DFDL and Daffodil encodings that start with `X-DFDL-`
 
 `Shift_JIS` and `EUC-JP` have only the characters of the Japanese standards. Text from Windows usually needs `Windows-31J`.
+
+The encodings `ISO-2022-JP`, `ISO-2022-KR` and `ISO-2022-CN` are not supported. The meaning of their bytes depends on earlier escape sequences, so a parser cannot search such text for delimiters or start in the middle of it.
 
 ## Run TDML test suites
 

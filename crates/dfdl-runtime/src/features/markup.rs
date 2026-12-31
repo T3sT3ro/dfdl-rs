@@ -25,6 +25,36 @@ pub struct TextCtx {
     pub replace: bool,
     /// Data that is not text in the encoding is an error instead of U+FFFD (parsing).
     pub decoding_errors: bool,
+    /// dfdlx:alignmentKind is 'manual': text that is not aligned is an error.
+    pub manual_alignment: bool,
+}
+
+impl TextCtx {
+    /// Moves to the next position where the encoding can have a character (parsing).
+    pub fn align(&self, st: &mut PState<'_>) -> PResult<()> {
+        self.check_alignment(st).map_err(|m| st.pe(m))?;
+        st.align(self.charset.alignment_bits() as u64)
+    }
+
+    /// Fills the data up to the next position where the encoding can have a character
+    /// (unparsing).
+    pub fn write_align(&self, st: &mut PState<'_>, fill: FillByte, what: &str) -> PResult<()> {
+        self.check_alignment(st).map_err(|m| st.ue_for(what, m))?;
+        st.write_align(self.charset.alignment_bits() as u64, fill, what)
+    }
+
+    fn check_alignment(&self, st: &PState<'_>) -> Result<(), String> {
+        let bits = self.charset.alignment_bits() as u64;
+        if !self.manual_alignment || st.pos.is_multiple_of(bits) {
+            return Ok(());
+        }
+        Err(format!(
+            "Text in the encoding {} must be aligned to {bits} bits, but it starts at bit {}, and \
+             dfdlx:alignmentKind is 'manual'",
+            self.charset.name(),
+            st.pos
+        ))
+    }
 }
 
 /// The encoding of a term. Fails with an SDE if the term has none.
@@ -59,6 +89,7 @@ pub fn text_ctx(st: &PState<'_>, c: &TermCommon, current: Option<NodeRef>) -> PR
         decoding_errors: c.encoding_error_policy == EncodingErrorPolicy::Error
             && (c.utf16_variable || !matches!(charset, Charset::Utf16Be | Charset::Utf16Le))
             && !st.schema.rules.like_daffodil(Behavior::DecodingErrors),
+        manual_alignment: c.manual_alignment,
     })
 }
 
@@ -213,7 +244,7 @@ pub fn new_line(st: &PState<'_>, p: &Prop<String>, current: Option<NodeRef>, wha
 /// Parses required markup (an initiator, terminator or separator). Returns false if it
 /// is not present.
 pub fn parse_markup(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal]) -> PResult<bool> {
-    st.align(tc.charset.alignment_bits() as u64)?;
+    tc.align(st)?;
     match match_longest(st, tc, list, st.pos) {
         Some((_, end)) => {
             st.pos = end;
@@ -487,7 +518,7 @@ pub fn write_text(st: &mut PState<'_>, tc: &TextCtx, s: &str, what: &str) -> PRe
 pub fn write_delim(st: &mut PState<'_>, tc: &TextCtx, list: &[Literal], new_line: &str, what: &str) -> PResult<()> {
     let Some(lit) = list.first() else { return Ok(()) };
     // Delimiters are text, aligned like the characters of their encoding.
-    st.write_align(tc.charset.alignment_bits() as u64, tc.fill, what)?;
+    tc.write_align(st, tc.fill, what)?;
     write_literal(st, tc, lit, new_line, what)
 }
 

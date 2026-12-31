@@ -24,7 +24,7 @@ use std::sync::Arc;
 pub enum ValidationMode {
     #[default]
     Off,
-    /// Check facets and occurrence bounds of the infoset after parsing.
+    /// Check facets and occurrence bounds of the infoset after parsing or unparsing.
     Limited,
     /// Like [`ValidationMode::Limited`]. Full XML Schema validation is not implemented.
     Full,
@@ -120,6 +120,8 @@ pub fn parse(schema: &Schema, root: ElementId, data: &[u8], bit_len: u64, opts: 
 
 #[derive(Clone, Debug, Default)]
 pub struct UnparseOptions {
+    /// Checks the infoset with the default and calculated values (spec 9.6).
+    pub validation: ValidationMode,
     /// Values for external variables (spec 7.7.1).
     pub variables: Vec<ExternalVariable>,
     /// Match the elements of the input by local name only, for infosets without namespaces
@@ -136,7 +138,7 @@ pub struct UnparseOutcome {
     pub data: Vec<u8>,
     /// The number of bits written. The last byte may be used only in part.
     pub bit_len: u64,
-    /// Warnings.
+    /// Warnings and validation errors.
     pub diagnostics: Vec<Diagnostic>,
     /// The error that ended the unparse, if any.
     pub error: Option<Diagnostic>,
@@ -162,7 +164,11 @@ pub fn unparse(schema: &Schema, root: ElementId, input: &InputElement, opts: &Un
         Err(PErr::Parse(d)) | Err(PErr::Sde(d)) => Some(d),
     };
     let out = std::mem::take(&mut st.out);
-    UnparseOutcome { bit_len: out.bit_len(), data: out.into_bytes(), diagnostics: st.warnings, error }
+    let mut diagnostics = std::mem::take(&mut st.warnings);
+    if error.is_none() && opts.validation != ValidationMode::Off {
+        diagnostics.extend(features::validation::validate(&st));
+    }
+    UnparseOutcome { bit_len: out.bit_len(), data: out.into_bytes(), diagnostics, error }
 }
 
 /// Reports the problems of the schema that only matter for unparsing.
