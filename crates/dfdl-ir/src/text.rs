@@ -2,7 +2,7 @@
 
 use crate::Prop;
 use crate::calendar_pattern;
-use crate::literals::{EntityRules, Literal, LiteralPart, parse_literal, parse_literal_list};
+use crate::literals::{EntityRules, Literal, LiteralPart, decode_text_with, parse_literal, parse_literal_list};
 use crate::number_pattern::NumberPattern;
 use crate::time_zone::TimeZone;
 use dfdl_core::props::{
@@ -133,11 +133,7 @@ pub fn calendar_language(v: &str) -> Result<String, String> {
 /// Character classes and byte entities are not allowed. `allow_empty` permits an empty value.
 pub fn plain_text(prop: &str, v: &str, allow_empty: bool) -> Result<String, String> {
     if v.is_empty() {
-        return if allow_empty {
-            Ok(String::new())
-        } else {
-            Err(format!("{prop} cannot be empty; it must be exactly 1 character"))
-        };
+        return if allow_empty { Ok(String::new()) } else { Err(format!("{prop} cannot be empty")) };
     }
     let lit = parse_literal(v, EntityRules::DELIMITER)?;
     let mut out = String::new();
@@ -157,12 +153,19 @@ pub fn plain_text(prop: &str, v: &str, allow_empty: bool) -> Result<String, Stri
     Ok(out)
 }
 
+/// The value of dfdl:escapeCharacter or dfdl:escapeEscapeCharacter: exactly one character.
+pub fn escape_char(v: &str) -> Result<String, String> {
+    let s = decode_text_with(v.trim(), EntityRules::ESCAPE)?;
+    if s.chars().count() == 1 { Ok(s) } else { Err(format!("An escape character must be 1 character, not '{s}'")) }
+}
+
 /// The value of a property that is a separator in numbers: exactly one character.
 pub fn separator_char(prop: &str, v: &str) -> Result<char, String> {
-    let t = plain_text(prop, v.trim(), false)?;
+    let t = plain_text(prop, v.trim(), true)?;
     let mut cs = t.chars();
     match (cs.next(), cs.next()) {
         (Some(c), None) => Ok(c),
+        (None, _) => Err(format!("{prop} cannot be empty; it must be exactly 1 character")),
         _ => Err(format!("Invalid {prop} '{t}': Length of string must be exactly 1 character")),
     }
 }
@@ -181,6 +184,9 @@ pub fn decimal_separators(v: &str) -> Result<Vec<char>, String> {
 /// classes are allowed; %NL; and byte entities are not.
 pub fn zero_reps(v: &str) -> Result<Vec<Literal>, String> {
     let lits = parse_literal_list(v, EntityRules::DELIMITER)?;
+    if let Some(l) = lits.iter().find(|l| l.can_match_empty()) {
+        return Err(format!("textStandardZeroRep contains '{l}', which can match an empty string"));
+    }
     for p in lits.iter().flat_map(|l| &l.parts) {
         match p {
             LiteralPart::Byte(b) => {

@@ -161,7 +161,7 @@ impl Parser<'_> {
         while matches!(self.chars.get(j), Some('P' | 'V')) {
             j += 1;
         }
-        matches!(self.chars.get(j), Some('0'..='9' | '#'))
+        matches!(self.chars.get(j), Some('0'..='9' | '#' | '@'))
     }
 
     fn affix(&mut self) -> Result<Affix, String> {
@@ -328,6 +328,18 @@ impl Parser<'_> {
             }
             np.has_exponent = true;
             np.min_exp_digits = exp_digits;
+        }
+        if np.significant_digits {
+            // Spec 13.6.1.3.
+            let other = [
+                (np.has_decimal_point, "a decimal point"),
+                (np.min_int > 0, "'0'"),
+                (after_v, "'V'"),
+                (np.leading_p > 0 || np.trailing_p > 0, "'P'"),
+            ];
+            if let Some((_, what)) = other.iter().find(|(has, _)| *has) {
+                return Err(format!("A pattern with '@' cannot have {what}"));
+            }
         }
         if after_v && !is_v_integer(&v_digits) {
             return Err("With 'V', the digits must be '#', then digits 0-9 then 'V' then digits 0-9; \

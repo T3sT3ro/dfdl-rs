@@ -246,11 +246,7 @@ fn lower_markup(ps: &PropSet) -> Result<Markup, Diagnostic> {
         ps.yes_no("ignoreCase", false)?
     };
     let output_new_line = match ps.get("outputNewLine") {
-        Some(v) => ps.prop(v, |s| {
-            dfdl_ir::literals::parse_literal(s, EntityRules::DELIMITER)
-                .map(|l| l.unparse_text("\n"))
-                .map_err(|m| format!("Invalid dfdl:outputNewLine: {m}"))
-        })?,
+        Some(v) => ps.prop(v, dfdl_ir::markup::new_line)?,
         None => {
             if ["initiator", "terminator"].iter().any(|p| uses_new_line(ps, p)) {
                 ps.needed_to_unparse("outputNewLine", "%LF;");

@@ -260,7 +260,7 @@ fn escape_chars(
             Some(dfdl_ir::Prop::Const(s)) => Ok(s.chars().next()),
             Some(p) => {
                 let s = expr_ctx::prop(st, p, Some(NodeRef::Real(node)), what, expr_ctx::to_string)?;
-                let s = dfdl_ir::literals::decode_text(&s).map_err(|m| st.sde(what, m))?;
+                let s = dfdl_ir::text::escape_char(&s).map_err(|m| st.sde(what, m))?;
                 Ok(s.chars().next())
             }
         }

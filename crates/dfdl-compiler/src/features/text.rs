@@ -119,7 +119,7 @@ fn pad_byte(ps: &PropSet, name: &str, b: u8) -> Result<char, Diagnostic> {
 }
 
 /// A zoned number uses a subset of the pattern language (spec 13.6.1.2).
-fn check_zoned_pattern(ps: &PropSet, pattern: &str, prim: PrimType, check: CheckPolicy) -> Result<(), Diagnostic> {
+fn check_zoned_symbols(ps: &PropSet, pattern: &str, prim: PrimType) -> Result<(), Diagnostic> {
     // Spec 13.6: zoned is not supported for float and double numbers.
     if matches!(prim, PrimType::Float | PrimType::Double) {
         return Err(ps.sde(format!(
@@ -138,6 +138,22 @@ fn check_zoned_pattern(ps: &PropSet, pattern: &str, prim: PrimType, check: Check
             "The '{c}' symbol may not be used in dfdl:textNumberPattern '{pattern}' with dfdl:textNumberRep 'zoned'"
         )));
     }
+    // The digits of a zoned number are bytes with the same low bits as in ASCII or EBCDIC.
+    if let Some(Prop::Const(cs)) = ps.get("encoding").map(|_| lower_encoding(ps)).transpose()? {
+        let mut units = Vec::new();
+        cs.encode('0', |unit, _| units.push(unit));
+        if units != [0x30] && cs.ebcdic().is_none() {
+            return Err(ps.sde(format!(
+                "dfdl:textNumberRep 'zoned' needs an encoding that is compatible with ASCII or EBCDIC, not {}",
+                cs.name()
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The sign of a zoned number is at the start or at the end (spec 13.6.1.2).
+fn check_zoned_sign(ps: &PropSet, pattern: &str, prim: PrimType, check: CheckPolicy) -> Result<(), Diagnostic> {
     let (starts, ends) = (pattern.starts_with('+'), pattern.len() > 1 && pattern.ends_with('+'));
     if starts && ends {
         return Err(ps.sde("The textNumberPattern may either begin or end with a '+', not both"));
@@ -163,9 +179,15 @@ fn check_zoned_pattern(ps: &PropSet, pattern: &str, prim: PrimType, check: Check
 fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> {
     let rep = ps.req_enum("textNumberRep", TextNumberRep::parse)?;
     let pattern_text = ps.req("textNumberPattern")?.value.clone();
+    let check = ps.req_enum("textNumberCheckPolicy", CheckPolicy::parse)?;
+    if rep == TextNumberRep::Zoned {
+        check_zoned_symbols(ps, &pattern_text, prim)?;
+    }
     let pattern =
         number_pattern::parse(&pattern_text).map_err(|m| ps.sde(format!("Invalid textNumberPattern: {m}")))?;
-    let check = ps.req_enum("textNumberCheckPolicy", CheckPolicy::parse)?;
+    if rep == TextNumberRep::Zoned {
+        check_zoned_sign(ps, &pattern_text, prim, check)?;
+    }
     // Spec 13.6.1.1: 'V' and 'P' are only used with decimal, float and double types.
     let scaled = pattern.virtual_decimals > 0 || pattern.leading_p > 0 || pattern.trailing_p > 0;
     if scaled && !matches!(prim, PrimType::Decimal | PrimType::Float | PrimType::Double) {
@@ -174,9 +196,6 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
              xs:double, not with {prim}",
             pattern_text.trim()
         )));
-    }
-    if rep == TextNumberRep::Zoned {
-        check_zoned_pattern(ps, &pattern_text, prim, check)?;
     }
     let base = if rep == TextNumberRep::Standard { ps.req_u64("textStandardBase")? as u32 } else { 10 };
     if ![2, 8, 10, 16].contains(&base) {
@@ -225,7 +244,10 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
             ps.needed_to_unparse("textNumberRoundingMode", "roundHalfEven");
             ps.needed_to_unparse("textNumberRoundingIncrement", "0");
             let mode = ps.enum_or("textNumberRoundingMode", RoundingMode::parse, RoundingMode::HalfEven)?;
-            let inc = ps.str_or("textNumberRoundingIncrement", "0").trim().parse::<f64>().unwrap_or(0.0);
+            let inc = ps.str_or("textNumberRoundingIncrement", "0").trim();
+            let inc = inc.parse::<f64>().ok().filter(|n| *n >= 0.0).ok_or_else(|| {
+                ps.sde(format!("dfdl:textNumberRoundingIncrement must be a number that is not negative, not '{inc}'"))
+            })?;
             Some((mode, inc))
         }
     };
@@ -402,7 +424,7 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
             Some(s) if !s.trim().is_empty() => {
                 let pv =
                     crate::annotations::PropVal { value: s, loc: es.loc.clone(), scope: es.scope.clone(), doc: g.doc };
-                Ok(Some(ps.prop(&pv, |t| decode_text_with(t.trim(), EntityRules::ESCAPE))?))
+                Ok(Some(ps.prop(&pv, |t| text::escape_char(t).map_err(|m| format!("dfdl:{n}: {m}")))?))
             }
             _ => Ok(None),
         }
@@ -412,7 +434,7 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
     let dec = |n: &str| -> Result<String, Diagnostic> {
         let Some(s) = get(n) else { return Ok(String::new()) };
         check_space(n, &s)?;
-        decode_text_with(s.trim(), EntityRules::ESCAPE).map_err(|m| ps.sde(m))
+        decode_text_with(s.trim(), EntityRules::ESCAPE).map_err(|m| ps.sde(format!("dfdl:{n}: {m}")))
     };
     let mut extra = Vec::new();
     for s in get("extraEscapedCharacters").unwrap_or_default().split_whitespace() {

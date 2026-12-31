@@ -5,7 +5,7 @@ use crate::state::{DelimFrame, DelimKind, PResult, PState};
 use dfdl_core::Behavior;
 use dfdl_core::props::{EncodingErrorPolicy, EscapeKind, GenerateEscape};
 use dfdl_io::{BitOrder, BitReader, Charset, Decoded};
-use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal, parse_literal_list};
+use dfdl_ir::literals::{EntityRules, Literal, LiteralPart, is_dfdl_whitespace, parse_literal_list};
 use dfdl_ir::markup::DelimList;
 use dfdl_ir::text::EscapeScheme;
 use dfdl_ir::{FillByte, NoFillByte, Prop, TermCommon, fill_character};
@@ -205,9 +205,7 @@ pub fn new_line(st: &PState<'_>, p: &Prop<String>, current: Option<NodeRef>, wha
         Prop::Const(s) => Ok(s.clone()),
         Prop::Expr(e) => {
             let v = expr_ctx::eval(st, e, current, what)?;
-            parse_literal(&v.to_canonical_string(), EntityRules::DELIMITER)
-                .map(|l| l.unparse_text("\n"))
-                .map_err(|m| st.sde(what, format!("Invalid outputNewLine: {m}")))
+            dfdl_ir::markup::new_line(&v.to_canonical_string()).map_err(|m| st.sde(what, m))
         }
     }
 }
