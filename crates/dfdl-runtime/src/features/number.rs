@@ -9,7 +9,6 @@ use dfdl_core::props::{CheckPolicy, TextNumberRep, ZonedSignStyle};
 use dfdl_core::value::check_integer_range;
 use dfdl_core::{PrimType, Value};
 use dfdl_io::{CharTable, Charset};
-use dfdl_ir::Prop;
 use dfdl_ir::number_pattern::{Affix, NumberPattern, PadPosition};
 use dfdl_ir::text::{self, TextNumber};
 use num_bigint::BigInt;
@@ -18,7 +17,8 @@ use std::str::FromStr;
 /// The separators and the exponent symbol, with expressions evaluated.
 #[derive(Debug, Default)]
 pub struct Symbols {
-    pub decimal: Option<char>,
+    /// The decimal separators. Unparsing writes the first one.
+    pub decimal: Vec<char>,
     pub grouping: Option<char>,
     pub exponent: Option<String>,
     /// The encoding, if it is based on EBCDIC. The zone nibble of the byte with the sign then
@@ -29,13 +29,18 @@ pub struct Symbols {
 /// Evaluates the separator properties of `n` for the element `node`.
 pub fn symbols(st: &PState<'_>, n: &TextNumber, charset: Charset, node: NodeId, what: &str) -> PResult<Symbols> {
     let cur = Some(NodeRef::Real(node));
-    let sep = |p: &Option<Prop<char>>, name: &str| -> PResult<Option<char>> {
-        p.as_ref()
-            .map(|p| expr_ctx::prop(st, p, cur, what, |v| text::separator_char(name, &v.to_canonical_string())))
-            .transpose()
+    let decimal = match &n.decimal_separator {
+        Some(p) => expr_ctx::prop(st, p, cur, what, |v| text::decimal_separators(&v.to_canonical_string()))?,
+        None => Vec::new(),
     };
-    let decimal = sep(&n.decimal_separator, "textStandardDecimalSeparator")?;
-    let grouping = sep(&n.grouping_separator, "textStandardGroupingSeparator")?;
+    let grouping = n
+        .grouping_separator
+        .as_ref()
+        .map(|p| {
+            let name = "textStandardGroupingSeparator";
+            expr_ctx::prop(st, p, cur, what, |v| text::separator_char(name, &v.to_canonical_string()))
+        })
+        .transpose()?;
     let exponent = n
         .exponent_rep
         .as_ref()
@@ -50,7 +55,7 @@ pub fn symbols(st: &PState<'_>, n: &TextNumber, charset: Charset, node: NodeId, 
         || is_expr(n.grouping_separator.as_ref().map(|p| p.as_const().is_none()))
         || is_expr(n.exponent_rep.as_ref().map(|p| p.as_const().is_none()));
     if dynamic {
-        text::check_distinct(n, decimal.map(String::from), grouping.map(String::from), exponent.clone())
+        text::check_distinct(n, Some(&decimal), grouping.map(String::from), exponent.clone())
             .map_err(|m| st.sde(what, m))?;
     }
     Ok(Symbols { decimal, grouping, exponent, ebcdic: charset.ebcdic() })
@@ -256,7 +261,7 @@ fn normalize(body: &str, p: &NumberPattern, sym: &Symbols, lax: bool, ci: bool) 
         let int_part = mantissa && !in_frac;
         // Many locales group digits with spaces, so lax parsing accepts a space where the
         // pattern has grouping.
-        let space = lax && p.grouping > 0 && int_digits > 0 && c.is_whitespace() && sym.decimal != Some(c);
+        let space = lax && p.grouping > 0 && int_digits > 0 && c.is_whitespace() && !sym.decimal.contains(&c);
         if int_part && (sym.grouping == Some(c) || space) {
             spaces |= sym.grouping != Some(c);
             if int_digits == 0 && !lax {
@@ -267,7 +272,7 @@ fn normalize(body: &str, p: &NumberPattern, sym: &Symbols, lax: bool, ci: bool) 
             rest = &rest[c.len_utf8()..];
             continue;
         }
-        if int_part && sym.decimal == Some(c) {
+        if int_part && sym.decimal.contains(&c) {
             out.push('.');
             in_frac = true;
             rest = &rest[c.len_utf8()..];
@@ -615,7 +620,7 @@ fn format_decimal(
     let mut body = group(&int_digits, p, sym.grouping);
     // A pattern that ends with the decimal point always shows it.
     if !frac.is_empty() || (p.has_decimal_point && p.max_frac == 0) {
-        body.push(sym.decimal.unwrap_or('.'));
+        body.push(sym.decimal.first().copied().unwrap_or('.'));
         body.push_str(&frac);
     }
     if p.has_exponent {
@@ -728,7 +733,7 @@ mod tests {
     }
 
     fn int(pattern: &str, check: CheckPolicy, text: &str) -> Option<String> {
-        let sym = Symbols { decimal: Some('.'), grouping: Some(','), exponent: Some("E".into()), ebcdic: None };
+        let sym = Symbols { decimal: vec!['.'], grouping: Some(','), exponent: Some("E".into()), ebcdic: None };
         parse(text, PrimType::Int, &tn(pattern, check), &sym).ok().map(|v| v.to_canonical_string())
     }
 
@@ -792,7 +797,7 @@ mod tests {
 
     #[test]
     fn engineering_notation() {
-        let sym = Symbols { decimal: Some('.'), grouping: Some(','), exponent: Some("E".into()), ebcdic: None };
+        let sym = Symbols { decimal: vec!['.'], grouping: Some(','), exponent: Some("E".into()), ebcdic: None };
         let f = |pattern: &str, v: &str| {
             let v = Value::Decimal(BigDecimal::from_str(v).unwrap());
             format(&v, PrimType::Decimal, &tn(pattern, CheckPolicy::Strict), &sym).unwrap()

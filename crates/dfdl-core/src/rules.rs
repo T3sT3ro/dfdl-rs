@@ -157,6 +157,8 @@ checks! {
         "The parent of an element with lengthKind 'endOfParent' has no length of its own, or a length in other units than the element needs (spec 12.3.6)";
     ByteOrderWithBitOrder = "byte-order-with-bit-order", Spec, [Error, Error, Error],
         "byteOrder 'bigEndian' is used with bitOrder 'leastSignificantBitFirst' (spec 11.3)";
+    UnsupportedByDaffodil = "unsupported-by-daffodil", Daffodil, [Off, Off, Error],
+        "The schema uses a feature of the spec that Daffodil does not support";
     AmbiguousPathStep = "ambiguous-path-step", Daffodil, [Off, Off, Error],
         "A step of a path matches several required elements";
     DelimitedHexBinaryEncoding = "delimited-hexbinary-encoding", Daffodil, [Off, Off, Error],

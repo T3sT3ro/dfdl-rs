@@ -504,3 +504,87 @@ fn rules_for_end_of_parent() {
         assert!(e.contains(error) && e.contains("[end-of-parent]"), "{name}: {e}");
     }
 }
+
+/// Spec 13.2.1: with 'delimiters', the escape character only has an effect directly before a
+/// delimiter, and dfdl:extraEscapedCharacters does not apply.
+#[test]
+fn escape_character_policy() {
+    let body = |policy: &str| {
+        format!(
+            r##"<xs:annotation><xs:appinfo source="http://www.ogf.org/dfdl/">
+                 <dfdl:defineEscapeScheme name="s"><dfdl:escapeScheme escapeKind="escapeCharacter"
+                   escapeCharacter="\" escapeEscapeCharacter="#" extraEscapedCharacters="?" {policy}/>
+                 </dfdl:defineEscapeScheme>
+               </xs:appinfo></xs:annotation>
+               <xs:element name="r"><xs:complexType><xs:sequence dfdl:separator=",">
+                 <xs:element name="a" type="xs:string" dfdl:escapeSchemeRef="s"/>
+                 <xs:element name="b" type="xs:string" dfdl:escapeSchemeRef="s"/>
+               </xs:sequence></xs:complexType></xs:element>"##
+        )
+    };
+    let format = r#"representation="text" lengthKind="delimited""#;
+    let data = br"a\,b?,c\d#\e";
+    let all = compile("escape-all", format, &body(r#"escapeCharacterPolicy="all""#));
+    assert_eq!(parse(&all, data).unwrap(), r"<r><a>a,b?</a><b>cd\e</b></r>");
+    assert_eq!(unparse(&all, r"<r><a>a,b?</a><b>c\d</b></r>").unwrap(), br"a\,b\?,c#\d");
+    let default = compile("escape-default", format, &body(""));
+    assert_eq!(parse(&default, data).unwrap(), r"<r><a>a,b?</a><b>cd\e</b></r>");
+    let p = compile("escape-delimiters", format, &body(r#"escapeCharacterPolicy="delimiters""#));
+    assert_eq!(parse(&p, data).unwrap(), r"<r><a>a,b?</a><b>c\d\e</b></r>");
+    assert_eq!(unparse(&p, r"<r><a>a,b?</a><b>c\d</b></r>").unwrap(), br"a\,b?,c#\d");
+}
+
+/// Spec 13.6: the decimal separator is a list. The first one is written.
+#[test]
+fn several_decimal_separators() {
+    let body = r##"<xs:element name="r" type="xs:decimal" dfdl:lengthKind="delimited" dfdl:textNumberPattern="0.0#"
+                     dfdl:textStandardDecimalSeparator=", ."/>"##;
+    let p = compile("decimal", r#"representation="text" textNumberRep="standard""#, body);
+    round_trip(&p, b"1,25", "<r>1.25</r>");
+    assert_eq!(parse(&p, b"1.25").unwrap(), "<r>1.25</r>");
+    assert!(parse(&p, b"1.2,5").is_err());
+}
+
+/// Spec 13.2: a pad byte is the byte of the data, not the character with that code. A
+/// character of several bytes consists of the same byte.
+#[test]
+fn pad_bytes() {
+    let body = |encoding: &str, units: &str, length: u8, pad: &str| {
+        format!(
+            r#"<xs:element name="r" type="xs:string" dfdl:encoding="{encoding}" dfdl:lengthKind="explicit"
+                 dfdl:lengthUnits="{units}" dfdl:length="{length}" dfdl:textPadKind="padChar"
+                 dfdl:textTrimKind="padChar" dfdl:textStringPadCharacter="{pad}"
+                 dfdl:textStringJustification="left"/>"#
+        )
+    };
+    let format = r#"representation="text""#;
+    let p = compile("pad-ebcdic", format, &body("ebcdic-cp-us", "bytes", 4, "%#r40;"));
+    round_trip(&p, b"\xc1\xc2\x40\x40", "<r>AB</r>");
+    let p = compile("pad-utf16", format, &body("UTF-16BE", "characters", 3, "%#r20;"));
+    round_trip(&p, b"\0A\x20\x20\x20\x20", "<r>A</r>");
+    let options = Options::default();
+    let e = compile_with("pad-utf8", format, &body("UTF-8", "characters", 3, "%#r20;"), &options).unwrap_err();
+    assert!(e.contains("needs an encoding with a fixed width"), "{e}");
+}
+
+/// Spec 15.1.2: dfdl:choiceBranchKey is a list of string literals.
+#[test]
+fn entities_in_branch_keys() {
+    let body = |key: &str| {
+        format!(
+            r#"<xs:element name="r"><xs:complexType><xs:sequence>
+                 <xs:element name="k" type="xs:string" dfdl:lengthKind="explicit" dfdl:length="3"/>
+                 <xs:choice dfdl:choiceDispatchKey="{{ ./k }}">
+                   <xs:element name="a" type="xs:string" dfdl:choiceBranchKey="{key}"/>
+                   <xs:element name="b" type="xs:string" dfdl:choiceBranchKey="x%%y"/>
+                 </xs:choice>
+               </xs:sequence></xs:complexType></xs:element>"#
+        )
+    };
+    let format = r#"representation="text" lengthKind="delimited""#;
+    let p = compile("branch-key", format, &body("p%SP;q"));
+    assert_eq!(parse(&p, b"p q1").unwrap(), "<r><k>p q</k><a>1</a></r>");
+    assert_eq!(parse(&p, b"x%y2").unwrap(), "<r><k>x%y</k><b>2</b></r>");
+    let e = compile_with("branch-key-class", format, &body("p%WSP;q"), &Options::default()).unwrap_err();
+    assert!(e.contains("Invalid dfdl:choiceBranchKey 'p%WSP;q'"), "{e}");
+}

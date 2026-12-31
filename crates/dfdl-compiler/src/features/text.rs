@@ -1,13 +1,15 @@
 //! Text representation properties (spec 13.2 to 13.6, 13.9, 13.11, 13.12).
 
+use super::common::lower_encoding;
 use crate::lower::Lowerer;
 use crate::props::PropSet;
 use dfdl_core::props::{
-    BinaryCalendarRep, CalendarPatternKind, CheckPolicy, EscapeKind, GenerateEscape, Justification, RoundingMode,
-    TextNumberRep, TextNumberRounding, TextPadKind, TextTrimKind, Weekday, ZonedSignStyle,
+    BinaryCalendarRep, CalendarPatternKind, CheckPolicy, EscapeCharacterPolicy, EscapeKind, GenerateEscape,
+    Justification, RoundingMode, TextNumberRep, TextNumberRounding, TextPadKind, TextTrimKind, Weekday, ZonedSignStyle,
 };
 use dfdl_core::qname::ns;
-use dfdl_core::{Diagnostic, PrimType};
+use dfdl_core::{Check, Diagnostic, PrimType};
+use dfdl_io::{BitOrder, BitReader, Decoded};
 use dfdl_ir::calendar_pattern::Token;
 use dfdl_ir::literals::{EntityRules, LiteralPart, decode_text_with, is_dfdl_whitespace};
 use dfdl_ir::text::{self, EscapeScheme, Padding, TextBoolean, TextCalendar, TextNumber};
@@ -62,7 +64,6 @@ pub fn lower(l: &mut Lowerer, ps: &PropSet, prim: PrimType) -> Result<TextRep, D
     Ok(TextRep { padding, truncate, escape_scheme, number, boolean, calendar })
 }
 
-/// A pad character: one character or one byte entity.
 /// The error for a string literal that holds only whitespace, which DFDL does not allow:
 /// whitespace characters are written with entities such as %SP;.
 pub fn whitespace_literal(ps: &PropSet, name: &str) -> Diagnostic {
@@ -72,6 +73,7 @@ pub fn whitespace_literal(ps: &PropSet, name: &str) -> Diagnostic {
     ))
 }
 
+/// A pad character: one character or one byte entity.
 fn pad_char(ps: &PropSet, name: &str, v: &str) -> Result<char, Diagnostic> {
     if !v.is_empty() && v.trim().is_empty() {
         return Err(whitespace_literal(ps, name));
@@ -84,8 +86,35 @@ fn pad_char(ps: &PropSet, name: &str, v: &str) -> Result<char, Diagnostic> {
     }
     match lit.parts.as_slice() {
         [LiteralPart::Char(c)] => Ok(*c),
-        [LiteralPart::Byte(b)] => Ok(*b as char),
+        [LiteralPart::Byte(b)] => pad_byte(ps, name, *b),
         _ => Err(ps.sde(format!("A pad character must be a string of exactly 1 character, not '{v}'"))),
+    }
+}
+
+/// The character that a pad byte stands for: a character that consists of this byte, or of N
+/// such bytes if the characters of the encoding have N bytes (spec 13.2).
+fn pad_byte(ps: &PropSet, name: &str, b: u8) -> Result<char, Diagnostic> {
+    let Prop::Const(charset) = lower_encoding(ps)? else {
+        // The encoding is not known yet. Most encodings contain the characters of ASCII.
+        return Ok(b as char);
+    };
+    let characters = matches!(ps.get("lengthUnits"), Some(v) if v.value.trim() == "characters")
+        && !matches!(ps.get("lengthKind"), Some(v) if ["delimited", "pattern"].contains(&v.value.trim()));
+    if characters && charset.fixed_width().is_none() {
+        return Err(ps.sde(format!(
+            "dfdl:{name} is a byte, which needs an encoding with a fixed width if dfdl:lengthUnits is \
+             'characters', but {} has a variable width",
+            charset.name()
+        )));
+    }
+    let bytes = [b; 4];
+    match charset.decode(&BitReader::new(&bytes), 0, BitOrder::MostSignificantBitFirst) {
+        Decoded::Char(c, _) => Ok(c),
+        _ => Err(ps.sde(format!(
+            "dfdl:{name} is the byte %#r{b:02X};, which is not a character in {}. dfdl-rs does not support such \
+             pad bytes",
+            charset.name()
+        ))),
     }
 }
 
@@ -157,15 +186,21 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
         return Err(ps.sde(format!("dfdl:textStandardBase=\"{base}\" is only allowed for integer types, not {prim}")));
     }
     let standard = rep == TextNumberRep::Standard && base == 10;
-    let separator =
-        |name: &str| -> Result<Prop<char>, Diagnostic> { ps.prop(ps.req(name)?, |v| text::separator_char(name, v)) };
     let decimal_separator = if standard && (!prim.is_integer() || pattern.has_decimal_point) {
-        Some(separator("textStandardDecimalSeparator")?)
+        Some(ps.prop(ps.req("textStandardDecimalSeparator")?, text::decimal_separators)?)
     } else {
         None
     };
-    let grouping_separator =
-        if standard && pattern.grouping > 0 { Some(separator("textStandardGroupingSeparator")?) } else { None };
+    if decimal_separator.as_ref().and_then(Prop::as_const).is_some_and(|d| d.len() > 1) {
+        let m = "Daffodil does not support more than one character in dfdl:textStandardDecimalSeparator";
+        ps.report(Check::UnsupportedByDaffodil, ps.sde(m))?;
+    }
+    let grouping_separator = if standard && pattern.grouping > 0 {
+        let name = "textStandardGroupingSeparator";
+        Some(ps.prop(ps.req(name)?, |v| text::separator_char(name, v))?)
+    } else {
+        None
+    };
     let exponent_rep = if standard && (matches!(prim, PrimType::Float | PrimType::Double) || pattern.has_exponent) {
         let v = ps.req("textStandardExponentRep")?;
         Some(ps.prop(v, |v| text::plain_text("textStandardExponentRep", v, true))?)
@@ -218,11 +253,10 @@ fn lower_number(ps: &PropSet, prim: PrimType) -> Result<TextNumber, Diagnostic> 
         zoned_sign_style,
     };
     if standard {
-        let c = |p: &Option<Prop<char>>| p.as_ref().and_then(Prop::as_const).map(|c| c.to_string());
         text::check_distinct(
             &n,
-            c(&n.decimal_separator),
-            c(&n.grouping_separator),
+            n.decimal_separator.as_ref().and_then(Prop::as_const).map(Vec::as_slice),
+            n.grouping_separator.as_ref().and_then(Prop::as_const).map(|c| c.to_string()),
             n.exponent_rep.as_ref().and_then(Prop::as_const).cloned(),
         )
         .map_err(|m| ps.sde(m))?;
@@ -395,6 +429,15 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
     }
     let generate =
         get("generateEscapeBlock").and_then(|g| GenerateEscape::parse(&g)).unwrap_or(GenerateEscape::WhenNeeded);
+    let policy = match get("escapeCharacterPolicy") {
+        Some(p) => EscapeCharacterPolicy::parse(&p)
+            .ok_or_else(|| ps.sde(format!("dfdl:escapeCharacterPolicy must be 'all' or 'delimiters', not '{p}'")))?,
+        None => EscapeCharacterPolicy::All,
+    };
+    if policy == EscapeCharacterPolicy::Delimiters {
+        let m = "Daffodil does not support dfdl:escapeCharacterPolicy 'delimiters'";
+        ps.report(Check::UnsupportedByDaffodil, ps.sde(m))?;
+    }
     if kind == EscapeKind::EscapeCharacter && escape_char.is_none() {
         return Err(ps.sde("escapeKind 'escapeCharacter' requires dfdl:escapeCharacter"));
     }
@@ -406,5 +449,6 @@ fn lower_escape_scheme(l: &mut Lowerer, ps: &PropSet) -> Result<Option<EscapeSch
         block_end: dec("escapeBlockEnd")?,
         extra_escaped: extra,
         generate,
+        policy,
     }))
 }

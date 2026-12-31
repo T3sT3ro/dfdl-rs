@@ -6,8 +6,8 @@ use crate::literals::{EntityRules, Literal, LiteralPart, parse_literal, parse_li
 use crate::number_pattern::NumberPattern;
 use crate::time_zone::TimeZone;
 use dfdl_core::props::{
-    CalendarPatternKind, CheckPolicy, EscapeKind, GenerateEscape, Justification, RoundingMode, TextNumberRep,
-    ZonedSignStyle,
+    CalendarPatternKind, CheckPolicy, EscapeCharacterPolicy, EscapeKind, GenerateEscape, Justification, RoundingMode,
+    TextNumberRep, ZonedSignStyle,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -43,7 +43,17 @@ pub struct EscapeScheme {
     pub block_start: String,
     pub block_end: String,
     pub extra_escaped: Vec<char>,
+    /// dfdl:escapeCharacterPolicy. With 'delimiters', the escape character only escapes
+    /// in-scope terminating delimiters.
+    pub policy: EscapeCharacterPolicy,
     pub generate: GenerateEscape,
+}
+
+impl EscapeScheme {
+    /// True if dfdl:escapeCharacterPolicy is 'delimiters'.
+    pub fn only_delimiters(&self) -> bool {
+        self.policy == EscapeCharacterPolicy::Delimiters
+    }
 }
 
 /// Properties of numbers with text representation (spec 13.6).
@@ -56,7 +66,8 @@ pub struct TextNumber {
     pub check: CheckPolicy,
     pub base: u32,
     /// textStandardDecimalSeparator, for types that can have a fraction.
-    pub decimal_separator: Option<Prop<char>>,
+    /// Parsing accepts each of the characters, and unparsing writes the first one.
+    pub decimal_separator: Option<Prop<Vec<char>>>,
     /// textStandardGroupingSeparator, if the pattern has grouping.
     pub grouping_separator: Option<Prop<char>>,
     /// textStandardExponentRep, for xs:float, xs:double and patterns with an exponent.
@@ -146,21 +157,24 @@ pub fn plain_text(prop: &str, v: &str, allow_empty: bool) -> Result<String, Stri
     Ok(out)
 }
 
-/// The value of a separator property: exactly one character.
+/// The value of a property that is a separator in numbers: exactly one character.
 pub fn separator_char(prop: &str, v: &str) -> Result<char, String> {
-    let items: Vec<&str> = v.split_whitespace().collect();
-    match items.as_slice() {
-        [] => Err(format!("{prop} cannot be empty; it must be exactly 1 character")),
-        [one] => {
-            let t = plain_text(prop, one, false)?;
-            let mut cs = t.chars();
-            match (cs.next(), cs.next()) {
-                (Some(c), None) => Ok(c),
-                _ => Err(format!("Invalid {prop} '{t}': Length of string must be exactly 1 character")),
-            }
-        }
-        _ => Err(format!("{prop} has more than one value ('{v}'), which is not supported")),
+    let t = plain_text(prop, v.trim(), false)?;
+    let mut cs = t.chars();
+    match (cs.next(), cs.next()) {
+        (Some(c), None) => Ok(c),
+        _ => Err(format!("Invalid {prop} '{t}': Length of string must be exactly 1 character")),
     }
+}
+
+/// The value of textStandardDecimalSeparator: a list of single characters that are not digits.
+pub fn decimal_separators(v: &str) -> Result<Vec<char>, String> {
+    let prop = "textStandardDecimalSeparator";
+    let one = |v| match separator_char(prop, v)? {
+        c @ '0'..='9' => Err(format!("{prop} cannot be the digit '{c}'")),
+        c => Ok(c),
+    };
+    if v.trim().is_empty() { one(v).map(|c| vec![c]) } else { v.split_whitespace().map(one).collect() }
 }
 
 /// The value of textStandardZeroRep: a list of literals, decoded to text. The whitespace
@@ -183,7 +197,7 @@ pub fn zero_reps(v: &str) -> Result<Vec<Literal>, String> {
 /// requires this; the spec leaves it open). Values not known until parse time are `None`.
 pub fn check_distinct(
     n: &TextNumber,
-    decimal: Option<String>,
+    decimal: Option<&[char]>,
     grouping: Option<String>,
     exponent: Option<String>,
 ) -> Result<(), String> {
@@ -193,7 +207,9 @@ pub fn check_distinct(
             values.push((name, v));
         }
     };
-    add("textStandardDecimalSeparator", decimal);
+    for c in decimal.unwrap_or_default() {
+        add("textStandardDecimalSeparator", Some(c.to_string()));
+    }
     add("textStandardGroupingSeparator", grouping);
     add("textStandardExponentRep", exponent);
     let float_reps = n.decimal_separator.is_some();

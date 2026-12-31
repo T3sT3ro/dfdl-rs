@@ -95,6 +95,10 @@ dfdl_enum!(
     EscapeKind { EscapeCharacter = "escapeCharacter", EscapeBlock = "escapeBlock" }
 );
 dfdl_enum!(
+    /// dfdl:escapeCharacterPolicy (spec 13.2.1)
+    EscapeCharacterPolicy { All = "all", Delimiters = "delimiters" }
+);
+dfdl_enum!(
     /// dfdl:generateEscapeBlock (spec 13.2.1)
     GenerateEscape { Always = "always", WhenNeeded = "whenNeeded" }
 );
@@ -275,8 +279,8 @@ pub fn property_values(name: &str) -> Option<Vec<&'static str>> {
         | "textBooleanJustification"
         | "textCalendarJustification" => all(Justification::ALL, Justification::as_str),
         "escapeKind" => all(EscapeKind::ALL, EscapeKind::as_str),
+        "escapeCharacterPolicy" => all(EscapeCharacterPolicy::ALL, EscapeCharacterPolicy::as_str),
         "generateEscapeBlock" => all(GenerateEscape::ALL, GenerateEscape::as_str),
-        "escapeCharacterPolicy" => Some(vec!["all", "delimiters"]),
         "textNumberRep" => all(TextNumberRep::ALL, TextNumberRep::as_str),
         "textNumberCheckPolicy" | "binaryNumberCheckPolicy" | "calendarCheckPolicy" => {
             all(CheckPolicy::ALL, CheckPolicy::as_str)
