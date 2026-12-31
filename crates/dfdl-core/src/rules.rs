@@ -153,6 +153,8 @@ checks! {
         "A dfdl:setVariable sets a variable whose default value was already used (spec 18.2)";
     UnknownProperty = "unknown-property", Spec, [Warn, Error, Warn],
         "A DFDL property, or an attribute of a DFDL annotation, has a name that dfdl-rs does not know (spec 8.2.2)";
+    EndOfParent = "end-of-parent", Spec, [Warn, Error, Off],
+        "The parent of an element with lengthKind 'endOfParent' has no length of its own, or a length in other units than the element needs (spec 12.3.6)";
     AmbiguousPathStep = "ambiguous-path-step", Daffodil, [Off, Off, Error],
         "A step of a path matches several required elements";
     DelimitedHexBinaryEncoding = "delimited-hexbinary-encoding", Daffodil, [Off, Off, Error],

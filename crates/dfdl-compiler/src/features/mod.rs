@@ -5,6 +5,7 @@ pub mod appinfo;
 pub mod binary;
 pub mod charsets;
 pub mod common;
+pub mod end_of_parent;
 pub mod group;
 pub mod layer;
 pub mod length;

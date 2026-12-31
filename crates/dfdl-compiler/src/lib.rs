@@ -128,6 +128,7 @@ pub fn compile(
     let (mut schema, mut warnings) = l.finish(vec![root], variables);
     schema.parse_unparse_policy = policy;
     features::paths::check(&schema, &exprs, &mut warnings).map_err(one)?;
+    features::end_of_parent::check(&schema, &mut warnings).map_err(one)?;
     Ok(Compiled { schema, warnings })
 }
 
