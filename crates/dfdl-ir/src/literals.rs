@@ -242,7 +242,8 @@ pub fn parse_literal(s: &str, rules: EntityRules) -> Result<Literal, String> {
         if s.contains("%ES;") {
             return Ok(Literal { parts });
         }
-        return Err("A DFDL string literal must not be empty; use %ES;".into());
+        let entity = if rules.allow_es { "; use %ES;" } else { "" };
+        return Err(format!("A DFDL string literal must not be empty{entity}"));
     }
     if parts.len() == 1 && parts[0] == LiteralPart::WspStar && !rules.allow_es {
         return Err("'%WSP*;' cannot be used alone here".into());
