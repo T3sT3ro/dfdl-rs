@@ -66,6 +66,8 @@ org/apache/daffodil/section12/lengthKind/PrefixedTests.tdml: pl_text_string_txt_
 org/apache/daffodil/section12/length_properties/LengthProperties.tdml: LengthProp_06
 org/apache/daffodil/section13/nillable/nillable.tdml: edifact1a
 org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: textNumberRoundingIncrement3
+org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: textStandardDecimalSeparatorOneOnly1
+org/apache/daffodil/section13/text_number_props/TextNumberProps.tdml: textStandardDecimalSeparatorOneOnly2
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: long_form_pad_char
 org/apache/daffodil/section13/text_number_props/TextPad.tdml: short_form_pad_char
 org/apache/daffodil/section13/zoned/pv.tdml: zoned_vpattern_bad_01

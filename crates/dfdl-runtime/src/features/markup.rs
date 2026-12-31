@@ -292,7 +292,7 @@ pub fn scan(
     let mut text = String::new();
     let mut p = st.pos;
     if let Some((es, ..)) = escape
-        && es.kind == dfdl_core::props::EscapeKind::EscapeBlock
+        && es.kind == EscapeKind::EscapeBlock
         && !es.block_start.is_empty()
         && let Some(end) = match_str(st, tc, &es.block_start, p)
     {
@@ -334,18 +334,24 @@ pub fn scan(
             }
         }
     }
-    let esc = escape.filter(|e| e.0.kind == dfdl_core::props::EscapeKind::EscapeCharacter).map(|e| (e.1, e.2));
+    let esc = escape.filter(|e| e.0.kind == EscapeKind::EscapeCharacter).and_then(|(es, ec, ee)| {
+        Some(EscapeChars { escape: ec?, escape_escape: ee, only_delimiters: es.only_delimiters() })
+    });
     let s = scan_plain(st, tc, p, esc)?;
     text.push_str(&s.text);
     Ok(Scan { text, end: s.end, found_delimiter: s.found_delimiter })
 }
 
-fn scan_plain(
-    st: &PState<'_>,
-    tc: &TextCtx,
-    mut p: u64,
-    esc: Option<(Option<char>, Option<char>)>,
-) -> Result<Scan, String> {
+/// The characters of an escape scheme with escapeKind 'escapeCharacter'.
+struct EscapeChars {
+    escape: char,
+    escape_escape: Option<char>,
+    /// escapeCharacterPolicy 'delimiters': an escape character that is not directly before a
+    /// delimiter is part of the text.
+    only_delimiters: bool,
+}
+
+fn scan_plain(st: &PState<'_>, tc: &TextCtx, mut p: u64, esc: Option<EscapeChars>) -> Result<Scan, String> {
     let mut text = String::new();
     loop {
         if delimiter_at(st, tc, p) {
@@ -355,16 +361,16 @@ fn scan_plain(
             return Ok(Scan { text, end: p, found_delimiter: false });
         };
         let n = n as u64;
-        if let Some((Some(e), ee)) = esc {
-            if Some(c) == ee
+        if let Some(e) = &esc {
+            if Some(c) == e.escape_escape
                 && let Some((c2, n2)) = char_at(st, tc, p + n)
-                && c2 == e
+                && c2 == e.escape
             {
-                text.push(e);
+                text.push(c2);
                 p += n + n2;
                 continue;
             }
-            if c == e {
+            if c == e.escape && (!e.only_delimiters || delimiter_at(st, tc, p + n)) {
                 match content_char(st, tc, p + n, st.limit)? {
                     Decoded::Char(c2, n2) => {
                         text.push(c2);
@@ -567,7 +573,7 @@ pub fn escape(st: &PState<'_>, text: &str, es: &EscapeScheme, esc: Option<char>,
             for (i, &c) in chars.iter().enumerate() {
                 if c == ec {
                     out.extend(esc_esc);
-                } else if delimiter_at(i) || es.extra_escaped.contains(&c) {
+                } else if delimiter_at(i) || !es.only_delimiters() && es.extra_escaped.contains(&c) {
                     out.push(ec);
                 }
                 out.push(c);
