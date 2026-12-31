@@ -155,14 +155,14 @@ checks! {
         "A DFDL property, or an attribute of a DFDL annotation, has a name that dfdl-rs does not know (spec 8.2.2)";
     EndOfParent = "end-of-parent", Spec, [Warn, Error, Off],
         "The parent of an element with lengthKind 'endOfParent' has no length of its own, or a length in other units than the element needs (spec 12.3.6)";
+    ByteOrderWithBitOrder = "byte-order-with-bit-order", Spec, [Error, Error, Error],
+        "byteOrder 'bigEndian' is used with bitOrder 'leastSignificantBitFirst' (spec 11.3)";
     AmbiguousPathStep = "ambiguous-path-step", Daffodil, [Off, Off, Error],
         "A step of a path matches several required elements";
     DelimitedHexBinaryEncoding = "delimited-hexbinary-encoding", Daffodil, [Off, Off, Error],
         "A delimited xs:hexBinary has another encoding than ISO-8859-1";
     ParsedSeparatorPolicy = "parsed-separator-policy", Spec, [Warn, Error, Off],
         "A sequence has an array with occursCountKind 'parsed', and its separatorSuppressionPolicy is not 'anyEmpty' (spec 14.2.2)";
-    ByteOrderWithBitOrder = "byte-order-with-bit-order", Daffodil, [Off, Off, Error],
-        "byteOrder 'bigEndian' is used with bitOrder 'leastSignificantBitFirst'";
     PatternWithBinaryChild = "pattern-with-binary-child", Daffodil, [Off, Off, Error],
         "A complex element with lengthKind 'pattern' has binary children";
     CalculatedChoiceBranch = "calculated-choice-branch", Daffodil, [Off, Off, Error],

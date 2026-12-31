@@ -213,7 +213,7 @@ fn check_totals(t: &Totals, trees: usize) {
 #[test]
 fn daffodil_suites() {
     let resources = root().join("conformance/daffodil/resources");
-    check_totals(&compare_suites(&Runner::new(vec![resources.clone()]), &resources), 965);
+    check_totals(&compare_suites(&Runner::new(vec![resources.clone()]), &resources), 963);
 }
 
 #[test]
