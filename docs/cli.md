@@ -72,7 +72,7 @@ Other options:
 - `-I json` writes the infoset as JSON, in the format of Daffodil: arrays are JSON arrays, and names have no namespaces.
 - `-o FILE` writes the infoset to a file. `-` stands for stdin or stdout.
 - `-D NAME=VALUE` sets an external variable, and `-T NAME=VALUE` sets a Daffodil tunable such as `maxOccursBounds`.
-- `--validate` checks facets and occurrence counts.
+- `--validate` checks facets and occurrence counts. `dfdl unparse` has this option too, and also checks the values that it calculates.
 - `--stream` parses again where each parse ends, until the data ends, for data that holds many records. NUL characters separate the infosets. `dfdl unparse --stream` reads such infosets and writes their data one after the other.
 - `--resources DIR` adds a directory that absolute schema locations resolve against. Daffodil's `org/apache/daffodil/xsd/DFDLGeneralFormat.dfdl.xsd`, which many schemas include, is built in. It defines every property, which helps because DFDL has no default values: if no format defines a property that the data needs, `dfdl` prints a warning or an error.
 - `--profile` and `--rule` set how strict `dfdl` is; see [below](#profiles-and-rules).

@@ -47,7 +47,7 @@ The established DFDL processor is [Apache Daffodil](https://daffodil.apache.org)
 | Runs in | The command line, Rust, the browser (WebAssembly) | The command line, Java, Scala, tools such as Apache NiFi |
 | Where the two differ | Follows the spec, or Daffodil with [`--profile daffodil`](docs/cli.md#profiles-and-rules) | Has its own behavior in some cases |
 | Features of the spec that only one has | Floating elements, default values when writing, `endOfParent` lengths, stop values, logical nil values, IBM 390 floats, errors for undecodable text | None that we know of |
-| Validation | The checks that the spec lists, when reading | Also full XML Schema and Schematron, when reading |
+| Validation | The checks that the spec lists, when reading and writing | Also full XML Schema and Schematron, when reading |
 | Compiled schemas can be saved | No | Yes |
 | Code generation | [Wireshark dissectors](docs/cli.md#generate-a-wireshark-dissector), for a part of DFDL; Rust is planned | C, for a part of DFDL |
 | Maturity | New | Used and maintained for years |
